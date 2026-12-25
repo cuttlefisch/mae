@@ -19,7 +19,7 @@ use crate::error::{DeclError, DeclErrorKind as E};
 use crate::model::*;
 use crate::read::{read, Reading};
 use mae_org::Span;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// One frozen native type version (D3, ADR-114 D5's rule): its text is a
 /// `kb-type` note with `:ID: native:NAME` and `:TYPE_VERSION: N`. A release
@@ -145,6 +145,54 @@ pub(crate) fn lookup<'a, T>(
         Some(s) => NameMatch::Found(s),
         None => NameMatch::Unknown,
     }
+}
+
+/// A kind and everything it `:INCLUDES:` (ADR-127 D2).
+#[derive(Debug)]
+pub struct Included<'a> {
+    /// The kind itself, then every kind it includes, directly or not.
+    pub kinds: Vec<&'a Kind>,
+    /// The `:STATE:` keys in force, lower-cased: the closest declaration on
+    /// each `:INCLUDES:` path wins, so what a kind with a `:STATE:` includes
+    /// adds none. More than one is a disagreement.
+    pub states: BTreeSet<String>,
+}
+
+/// [`Included`] for `root`, with `resolve` naming the included kinds. Each
+/// kind is visited once, so an include cycle ends.
+pub fn included<'a>(
+    root: &'a Kind,
+    mut resolve: impl FnMut(&str) -> Option<&'a Kind>,
+) -> Included<'a> {
+    let key = |k: &Kind| mae_names::fold_key(k.decl.name.trim());
+    let mut kinds = Vec::new();
+    let mut states = BTreeSet::new();
+    let mut seen = HashSet::new();
+    // First the kinds reached without passing a `:STATE:`, whose states
+    // count; then what lies behind one.
+    let mut open = vec![root];
+    let mut shadowed = Vec::new();
+    while let Some(k) = open.pop() {
+        if !seen.insert(key(k)) {
+            continue;
+        }
+        kinds.push(k);
+        let next = match k.state.as_deref() {
+            Some(s) => {
+                states.insert(s.trim().to_ascii_lowercase());
+                &mut shadowed
+            }
+            None => &mut open,
+        };
+        next.extend(k.includes.iter().filter_map(|n| resolve(n)));
+    }
+    while let Some(k) = shadowed.pop() {
+        if seen.insert(key(k)) {
+            kinds.push(k);
+            shadowed.extend(k.includes.iter().filter_map(|n| resolve(n)));
+        }
+    }
+    Included { kinds, states }
 }
 
 /// Compose a KB's type notes (`notes`, as read) over `natives`.

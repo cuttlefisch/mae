@@ -129,14 +129,225 @@ STATE         = ns(s) ‖ ns(v) for each distinct non-empty v = trim(lf(value)) 
 A node of a kind with no `:STATE:` has a state hash over its todo state alone; one with neither has
 the hash of an empty state, the same for every such node.
 
-**How the org text maps to the fields** (informative: the projection is ADR-112's, `org_ingest`):
-a node's property drawer is not in its body (the drawer is its properties); a file node's leading
-`#+` keywords are not in its body (`#+title` is the title, `#+filetags` the tags, `#+TODO_STATE`
-the todo state, a field of the state hash), while a `#+begin_…` block is body; a heading node's
-title is its heading text without stars, todo keyword, priority and tags; KB links are kept in store form
-(`[[TARGET?QUERY|DESCRIPTION]]`). **A node's text is its own:** a heading node inside a file is its
-own node with its own hash, and a change in it does not move the file node's hash (the test
-`a_heading_node_edit_moves_its_own_hash_not_its_file_nodes`).
+**How the org text maps to the fields.** The projection is ADR-112's (`org_ingest`); this section
+states what of it an implementation needs to reproduce the hashed fields from org text.
+
+- A node's property drawer is not in its body (the drawer is its properties, as written: links in
+  its values are not rewritten). A file node's `#+title` is the title, `#+filetags` the tags,
+  `#+todo_state` the todo state. A heading node's title is its heading text without stars, todo
+  keyword, priority, `COMMENT` marker and tags; the keyword is its todo state.
+- **A title is plain text** (a heading's, a `#+title`, a list item's): a link reads as its
+  description (else the store form's, else its path); the marks of all six kinds of emphasis,
+  `*bold*`, `/italic/`, `_underline_`, `+strike+`, `=verbatim=` and `~code~`, are dropped and their
+  contents kept; everything else (an entity, a macro, a timestamp, `x^2`) stays as written; then
+  each run of blanks and line ends is one space and the ends are trimmed. This is what a reader of
+  the rendered note reads, so adding emphasis to a title moves no hash.
+- **Todo keywords** of a heading are those of the file's own `#+TODO:`, `#+SEQ_TODO:` and
+  `#+TYP_TODO:` lines when it has any, and otherwise the fixed set `TODO`, `NEXT`, `WAIT`, `DONE`,
+  `CANCELLED`, `DEFERRED` (case-sensitive); a KB's declared vocabulary plays no part. A keyword
+  is followed by a space or the end of the line; in a `#+TODO:` line a `(…)` suffix (`OPEN(o)`) is
+  not part of the word, `|` separates open from done states, and an empty line declares no keywords.
+- **A heading node's tags** are the file's `#+filetags` and the heading's own tags, each once, never
+  those of the headings above it; **this is intended to count in its claim hash.** The tags are the
+  ones the store holds and a reader finds the heading by (Org's file tags apply to every heading),
+  and the store keeps no record of which came from the file: a native KB has no file to inherit
+  from, so leaving inherited tags out would give one node two hashes, one before and one after its
+  KB stops reading files. The cost, accepted: editing `#+filetags` moves the claim hash of every
+  heading and list item node of that file, so their dependents are marked.
+- **`properties`** are the node's drawer lines, keys lower-cased (ASCII). A repeated key keeps its
+  last value, then every `KEY+` value in order, joined by one space; a value of exactly `nil` is no
+  value, and a key left with none is absent. **The node's own `ID` is never among them.** A file
+  node's `KIND` and `ALIASES` are not either (they are fields, not properties); a heading or list
+  item node keeps `kind` and `aliases` among its properties as well. Neither is ever a claim (D1's
+  never-claim list).
+- **The body of a file node** starts after its *leading block* and runs to the first node nested in
+  it (a heading or list item with an `:ID:`), or to the end. The leading block is the run, from the
+  start of the file, of comment lines, the property drawer, `#+KEY: value` keyword lines, and the
+  blank lines among them. It ends at the first other element: text, a heading, a table, a list, or
+  any `#+begin_…` block, a comment block included.
+- **Affiliated keywords** are Org's: `#+caption:`, `#+data:`, `#+header:`, `#+headers:`,
+  `#+label:`, `#+name:`, `#+plot:`, `#+resname:`, `#+result:`, `#+results:`, `#+source:`,
+  `#+srcname:`, `#+tblname:` and `#+attr_…:`, in any letter case; with an element right under them
+  (no blank line, comment or heading between) they are part of that element, so of the body, and
+  otherwise they are plain keywords.
+- **A comment line** is `#` alone or `#` and a space, after optional blanks. It is **not body in a
+  file node's leading block, and body everywhere else**: after the first other element of a file
+  node, in a heading node (also directly under its drawer), in a list item node, in a continuation.
+  `#word` is not a comment line, and a `#+begin_comment` block is always text.
+- **A list item is a node** when it has a property drawer of its own holding an `:ID:`: a drawer
+  named `PROPERTIES`, the item's first element or the one after its first paragraph, whose
+  non-blank lines are all `:KEY: value`. Its title is the text of its first paragraph before the
+  drawer, after `TAG :: ` when the item has a tag (the id when there is neither); its tags are the
+  file's `#+filetags`; its properties are its drawer's; it has no todo state.
+- **The body of a heading node** starts after its heading line, planning line and property drawer;
+  a list item node's after its drawer. Both stop at the first node nested in them; what follows the
+  nested nodes is the continuation. A type note (`:KIND: kb-type`) is one node: everything after its
+  leading block is its body.
+- **Nested nodes and the continuation.** A heading or a list item that is a node ends the body of
+  whatever holds it, at its first line. The holder's continuation is every stretch of its element
+  after that point that no nested node covers, concatenated in order, each in store form: for a list
+  with item nodes among plain items, the plain items between and after them, then what follows the
+  list. A list item node covers its own line and its indented text.
+- **A node's text is its own:** a heading node inside a file is its own node with its own hash, and
+  a change in it does not move the file node's hash (the test
+  `a_heading_node_edit_moves_its_own_hash_not_its_file_nodes`).
+- **A `:noexport:` subtree is text like any other.** Its bytes are in the enclosing node's body or
+  continuation, so they are in the claim hash (and in search). ADR-112 D2 decides that an
+  excluded-tag or `COMMENT` subtree contributes **no node and no link**: a heading in it with an
+  `:ID:` is not a node, and its links give no edge and are kept as written (D1a). So `impact` does
+  not follow them, although the note's claim hash moves with them. The stored edges are derived
+  from the stored body and continuation read alone, so what excludes a subtree there is a
+  `:noexport:` (or `COMMENT`) on a heading inside that text.
+- Links are kept in store form (D1a).
+
+#### D1a. The store form of links (normative)
+
+The stored body and continuation are the file's own bytes with some links rewritten; nothing else
+changes.
+
+**Which links.** A bracket link, `[[PATH]]` or `[[PATH][DESCRIPTION]]`, as Org reads one: PATH holds
+no unescaped `[` or `]`. Everything else is kept byte for byte: plain and angle links, and any
+bracket link in the places below. **A bracket pair that is part of a plain link is no bracket
+link.** Org's plain link (`org-link-plain-re`) is, at the start of a word, a registered link type, a
+`:`, and a path: one or more of either a character other than `][ \t\n()<>`, or a *group*, ending
+in a `/`, a group, or a character that is not punctuation or blank. A group is an opener (`<`, `(`
+or `[`), then any number of such characters or of one nested group holding only such characters,
+then a closer (`]`, `)` or `>`). So in `https://[[id:x][host.name]]/path` the `[[…][…]]` is a group
+of the web address: one plain link, no `id:` link, no edge. A nested group admits no blank, so in
+`https://[[id:x][two words]]/y` the group fails, the plain link is `https://`, and the bracket link
+after it is one, with its edge. An angle link `<https://…>` runs to its `>`, blanks and brackets
+included. After a word that is no link type (`x://[[id:x]]`) there is no plain link.
+The places:
+
+- a table (every link of every row, of any kind);
+- a comment line, a comment or export block, a `src` or `example` block, a fixed-width line,
+  `=verbatim=` or `~code~`; a block is one also when indented in a list item, and only a line
+  holding nothing but its `#+end_…` closes it;
+- an export snippet (`@@html:…@@`), an inline source block, a macro call, a LaTeX fragment;
+- a footnote definition that nothing references (it runs to the next definition, heading or two
+  blank lines, so it can hold more than its line);
+- a drawer other than a property drawer;
+- a `COMMENT` subtree or an excluded-tag (`:noexport:`) subtree;
+- the value of an affiliated keyword other than `#+caption:`, attached to its element;
+- the value of a `#+transclude:` or `#+link:` line, or of an export back-end keyword (`#+ascii:`,
+  `#+beamer:`, `#+html:`, `#+html_head:`, `#+html_head_extra:`, `#+latex:`, `#+latex_header:`,
+  `#+latex_header_extra:`, `#+odt:`, `#+texinfo:`).
+
+A link anywhere else is rewritten: in running text, markup (`*…*`), lists, quote, verse, center
+and dynamic blocks, headings
+of the body that are not nodes, footnote definitions, the property drawers of such headings, a
+`#+caption:`, and the other keyword lines.
+
+**How far `=verbatim=` and `~code~` run** (Org's `org-element--parse-generic-emphasis`, which
+ADR-112 follows). The mark opens after a line start, a blank or one of `-('"{`, with a non-blank
+after it. It closes at the **first** such mark that has a non-blank before it and a blank, one of
+`-.,;:!?'")}\[`, or the line end after it, however many lines on, within the text of one element (a
+paragraph, a heading's title, a table cell). There is no limit of one line end: that limit is
+`org-emphasis-regexp-components`, which Org's highlighting reads and its parser does not. With no
+such close, it is not verbatim and a link after it is read.
+
+**A block needs its end.** A heading (stars at column 0) cannot be inside a block, so a
+`#+begin_…` whose `#+end_…` lies past one is ordinary text and the links after it are read. An
+indented star is not a heading.
+
+**PATH** is read as Org reads it (a line break with the blanks around it becomes one space;
+backslashes before `[`, `]` or the end are halved), and decides the kind, in this order:
+
+1. a file name (`/…`, `~…`, `./…`, `../…`), `(ref)`, `#custom-id`, `*heading`, and a PATH whose
+   scheme is in the closed list below (any letter case) are **not KB links**. The list is `http`,
+   `https`, `mailto`, `eww`, `rmail`, `mhe`, `irc`, `info`, `gnus`, `docview`, `bibtex`, `bbdb`,
+   `w3m`, `doi`, `file+sys`, `file+emacs`, `shell`, `news`, `ftp`, `help`, `file`, `elisp`, `ftps`,
+   `attachment`, `man`, `cite`, `zotero`, `roam`;
+2. everything else is a **KB link**: `id:` (any letter case), a bare id, `concept:x`, a fuzzy name,
+   an unknown scheme (`foo:bar`).
+
+A KB link is parsed as: (after `id:`) the first `|` ends the target (the store form's own
+description); then the first `?` starts the query, to the end; then, **for an `id:` link only**, the
+first `::` ends the id and what follows is Org's search option; then the first `#` starts the
+fragment. Target and fragment are trimmed of TAB, LF, CR and SPACE; an empty fragment is none (an
+empty query is kept, as `?`).
+
+**The rewrite** of a KB link is
+
+```
+"[[" TARGET ( "#" FRAGMENT )? ( "?" QUERY )? ( "|" DESCRIPTION )? "]]"
+```
+
+TARGET and FRAGMENT are the parsed values (so `id:` and the `::search` option are gone); QUERY is
+the text after the first `?` before any `|`, as written; DESCRIPTION is the bracket description as
+written (line breaks kept), else the one after `|` in PATH. So:
+
+| written | stored |
+|---|---|
+| `[[id:x]]` | `[[x]]` |
+| `[[id:x][D]]`, `[[ID:x][D]]` | `[[x\|D]]` |
+| `[[id:x::#A][D]]`, `[[id:x::*A heading][D]]`, `[[id:x::some text][D]]` | `[[x\|D]]` |
+| `[[id:x#2?rel=rests-on][D]]` | `[[x#2?rel=rests-on\|D]]` |
+| `[[id:x::#A?rel=r][D]]` | `[[x?rel=r\|D]]` |
+| `[[concept:x][D]]` | `[[concept:x\|D]]` |
+| `[[x::y][D]]` (no `id:`, so no search option) | `[[x::y\|D]]` |
+
+**A link that is not a KB link** becomes plain text, PATH as written: `DESCRIPTION (PATH)`, or
+`(PATH)` with no description (`[[https://e.org][web]]` is `web (https://e.org)`, `[[file:x.png]]`
+is `(file:x.png)`). A `#+LINK:` abbreviation is expanded to decide the kind, and the PATH shown is
+the one written.
+
+**A rewrite that would not read back is not made.** The replacement, read alone, must be what the
+link was: one link spanning all of it, with the same target, fragment, relation, weight, confidence
+and other query keys for a KB link, and no edge for any other. So a KB link whose target or
+description holds `[` or `]` stays as written, and so does `[[id:#f][D]]` (its store form would be
+a custom-id link). And the rewrite of one text is all or nothing. After every replacement is made,
+the whole rewritten text is read once: it must give the same edges as the text before, in order
+(source node, target, fragment, relation, weight, confidence, other query keys), and hold no link
+this rule would still rewrite. If it does not (a nesting of brackets such as `[[ [[https://e.org]] ]]`
+does this), **none** of that text's links is rewritten.
+
+**Kept as written is not the same as no edge.** An edge is a KB link Org renders as one, read from
+the stored text. For each place a link is kept byte for byte (test
+`each_place_a_link_is_kept_as_written_says_whether_it_is_an_edge`):
+
+| kept as written in | edge |
+|---|---|
+| a table row | **yes** |
+| a plain or angle link (`id:node`, `<id:node>`; a plain link needs two characters of path, so a bare `id:x` is text) | **yes** |
+| a web address, brackets in it included (`https://[[id:x][host]]/path`) | no |
+| a text whose whole rewrite was refused, or a link whose store form would not read back | **yes** |
+| the node's own property drawer, or that of a heading that is no node | **yes**, of the relation the drawer key names, not `references` (ADR-121 D5) |
+| a `:noexport:` or `COMMENT` subtree | no |
+| a comment line; a comment, export, `src` or `example` block; a fixed-width line | no |
+| `=verbatim=`, `~code~`, an export snippet, an inline source block, a macro call, a LaTeX fragment | no |
+| a drawer other than a property drawer; a footnote definition nothing references | no |
+| the value of `#+name:`, `#+results:`, `#+header:` and the other affiliated keywords but `#+caption:`; of an export back-end keyword; of `#+link:` | no |
+| the value of `#+transclude:` | no link edge (it is a transclusion, ADR-112 D2) |
+
+A link that is not in the stored text at all (in a heading's line, or in a keyword of a file node's
+leading block) gives no edge from that node. A link that is not a KB link gives none anywhere.
+
+**The refusal costs no edge:** edges are read from the stored text in either form, so a refused
+text gives the edges it would have given (test `a_refused_rewrite_keeps_every_edge_and_is_counted`).
+It does change which bytes are hashed, so it is reported: `kb_impact` (for the anchor and the reached
+nodes) and `kb_suggestions` (for the listed rows) carry
+`links_kept_as_written: [{id, text, reason}]`, one row per refused text (`body` or
+`continuation`), and `--dump-inputs` puts the same on the node's line. `reason` is the check that
+failed: `kept as written: the rewritten text would give other edges`, or `… would still hold a link
+to rewrite`. Links kept by the rules above (a table, a `:noexport:` subtree) are not refusals and are
+not listed.
+
+**Two passes.** The rule, its all-or-nothing check included, is applied to the whole file, with what
+the file declares, and then again to each node's body and to each continuation piece read alone, with
+only the default settings (excluded tag `noexport`, no `#+LINK:` abbreviations). The second pass is what a later reader of the
+stored body sees; it changes something only where the first could not: when the file-wide rewrite
+was refused as a whole, and where a declaration outside the body (`#+filetags:`,
+`#+EXCLUDE_TAGS:`) had kept a link unread that reads as a link in the body alone. So under
+`#+EXCLUDE_TAGS: private` both are rewritten: a link under a `:noexport:` heading by the first pass
+(the file says `noexport` is not excluded), a link under `:private:` by the second (the body alone
+does not say `private` is).
+
+**What the vectors pin.** The vectors with a `source` pin these rules, the all-or-nothing
+read-back and a list item node among them, one case each: a vector is evidence for its case, not
+for every text the rule covers.
+
+**A body written by an older release** may still hold other forms; the hash is over what is stored.
 
 **Refusals.** No hash is given for a node whose continuation is not known (one materialised from its
 CRDT document and not yet read from its store: hashing it as empty would give a heading node a
@@ -165,10 +376,10 @@ which properties are claims is not known), or for a kind that resolves to two de
   release that adds a scheme re-stamps each fresh pair (old hash equal to the target's old-scheme
   hash) under the new one in the same pass.
 
-**Known limit.** The store form is computed file-wide, all or nothing (`org_ingest::checked_edits`):
-an edit elsewhere in a file can, in a pathological nesting of links, make the store refuse a
-rewrite and keep another node's links as written, which moves that node's stored body and its
-hash. It errs towards a mark that a reader dismisses, never towards a missed change.
+**Known limit.** The store form is all or nothing per text (D1a): an edit that adds a pathological
+nesting of brackets to a node can make the store keep that node's other links as written, which
+moves its stored body and its hash. It errs towards a mark that a reader dismisses, never towards a
+missed change.
 
 **Confidentiality.** A claim hash is unkeyed, so it confirms a guess at a short note's content
 (ADR-116 D3's reason for keying its own hash). It is therefore shown only where the node may be read:
@@ -205,10 +416,13 @@ note reads as before.
   stamping a review must never move the hash other notes compare against. `claim: yes` on a
   property whose `location` is a table, or any other cell text, is `bad-claim` (a table field is
   body text, which the hash covers already).
-- **A kind names its state property** with `:STATE: <key>` in its declaration's drawer (one key;
-  a kind without one inherits the `:STATE:` its included kinds agree on, and two that disagree are
-  refused). The state property is hashed by the state hash only: `claim: yes` on it is `bad-claim`,
-  and a `:STATE:` naming a never-claim key is `reserved-claim`.
+- **A kind names its state property** with `:STATE: <key>` in its declaration's drawer (one key).
+  **The closest declaration on each `:INCLUDES:` path wins:** a kind's own `:STATE:`, else that of
+  each kind it includes, looking further only past a kind that declares none. So where `a` includes
+  `b` (state `x`) and `b` includes `c` (state `y`), `a`'s state is `x`. Two paths that end at
+  different keys are refused. The state property is hashed by the state hash only: `claim: yes` on
+  it is `bad-claim`, whether the row and the `:STATE:` are in one kind or one is inherited, and a
+  `:STATE:` naming a never-claim key is `reserved-claim`.
 
   ```org
   * Kind question
@@ -373,9 +587,9 @@ generation per cause.
 
 | MCP tool | Scheme | Returns |
 |---|---|---|
-| `kb_impact {id, spec, max_nodes?, kb?}` | `(kb-impact ID SPEC [MAX-NODES])` | `{id, spec, relations, depth, max_nodes, max_paths, reached: [{id, hops}], paths: [[{src, dst, rel, origin}]], cycles, truncated, withheld}` |
+| `kb_impact {id, spec, max_nodes?, kb?}` | `(kb-impact ID SPEC [MAX-NODES])` | `{id, spec, relations, depth, max_nodes, max_paths, reached: [{id, hops}], paths: [[{src, dst, rel, origin}]], cycles, truncated, withheld, links_kept_as_written}` |
 | `kb_claim_hash {id, kb?}` | `(kb-claim-hash ID)` | `{id, claim_hash, scheme, state_hash, state_scheme, kind, claim_keys, state_key}` |
-| `kb_suggestions {category?, status?, limit?, kb?}` | `(kb-suggestions [CATEGORY [STATUS [LIMIT]]])` | `{status, category, total, withheld, truncated, suggestions: [{node_id, suggestion_id, category, message, suggested_action, confidence, status, created_at}]}` |
+| `kb_suggestions {category?, status?, limit?, kb?}` | `(kb-suggestions [CATEGORY [STATUS [LIMIT]]])` | `{status, category, total, withheld, truncated, suggestions: [{node_id, suggestion_id, category, message, suggested_action, confidence, status, created_at}], links_kept_as_written}` |
 
 - One payload per read, built in `mae_kb::propagation` and returned by both surfaces; Scheme gets
   it as `(json-decode)` gives it (objects as alists, arrays as vectors), as `lsp_dap.rs` does.
@@ -442,7 +656,9 @@ Each starts with a test that fails.
 
 **Acceptance, every milestone:** a reference implementation outside the engine, written from this
 ADR, gives the expected answer for the fixture KB and for copies of real KBs, and the engine's
-equals it. **Re-derivation:** reimporting an unchanged KB moves no claim hash and raises no mark.
+equals it. For M1 the example `propagation_m1` over a directory of notes prints the engine's answers,
+and `--dump-inputs FILE` writes the exact inputs it hashed, so a disagreement can be placed in the
+projection (D1, D1a) or in the hash. **Re-derivation:** reimporting an unchanged KB moves no claim hash and raises no mark.
 **Downtime:** targets changed while the daemon is stopped are marked when it starts, with no event.
 **Early cutoff:** A rests on B rests on C; change C and only B is marked; mark B still true and A
 never is; edit B and A is. **Replacement:** C changed twice leaves B one row, with the second hash.
@@ -451,13 +667,17 @@ natural ones.
 
 ## Adversarial tests (principle #14), M1
 
-- `claim_hash_matches_the_outside_reference_vectors`: twenty-eight vectors (both hashes, both
-  payloads) computed by an implementation written from D1 alone, outside MAE, with pairs that must
+- `claim_hash_matches_the_outside_reference_vectors`: the vectors (both hashes, both
+  payloads), computed from D1 and not by the engine, with pairs that must
   be equal (normalisation, folding, excluded properties, a status word moved) and pairs that must
   differ (NFC against NFD, bytes moved between fields, the state hash when the status moves, a key
   that is one kind's state and another's claim). A second outside implementation, also from the
-  text alone, agrees on all of them; eleven of them were added to separate the readings of this
-  text that it found (trim sets, the order of the TEXT steps, sort order, lf in values).
+  text alone, agreed on those that existed when it ran; several were added to separate the readings
+  of this text that it found (trim sets, the order of the TEXT steps, sort order, lf in values,
+  comment lines, the store form).
+- `org_sources_project_to_their_vectors_inputs_and_dump_back_to_the_same_hash`: the vectors that
+  carry org source are ingested, and the stored fields and hash equal the vector's (D1, D1a);
+  `a_noexport_subtree_is_text_that_is_hashed_and_carries_no_edge`.
 - `re_ingesting_unchanged_text_moves_no_claim_hash`, `a_crdt_round_trip_through_the_store_moves_no_claim_hash`:
   re-derivation, on the fixture's real files.
 - `stamping_link_checked_moves_no_claim_hash`: the fixture before and after a baseline, with the

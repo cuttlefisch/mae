@@ -312,7 +312,8 @@ pub fn state_hash(node: &Node, spec: &ClaimSpec) -> String {
 /// What a node of `kind` declares for the two hashes, from a KB's type notes
 /// (ADR-127 D2): the `claim: yes` rows of its kind's property schema and of
 /// every kind it `:INCLUDES:` (transitively), and its `:STATE:` (its own, else
-/// the one its included kinds agree on). A kind no type declares has neither.
+/// the one its included kinds agree on; the closest declaration on each path
+/// wins, [`mae_kbtypes::included`]). A kind no type declares has neither.
 /// A KB whose types do not compose, a kind that resolves to two declarations,
 /// or included kinds naming different states, is refused rather than guessed.
 pub fn claim_spec(types: &[Reading], kind: &str) -> Result<ClaimSpec, ClaimError> {
@@ -327,43 +328,25 @@ pub fn claim_spec(types: &[Reading], kind: &str) -> Result<ClaimSpec, ClaimError
             first: c.errors[0].error.kind.code().to_string(),
         });
     }
-    let mut own_state = None;
-    let mut included_states = BTreeSet::new();
-    let mut todo = vec![(kind.to_string(), true)];
-    let mut seen = BTreeSet::new();
-    while let Some((name, own)) = todo.pop() {
-        if !seen.insert(mae_sync::portable_name::fold_key(name.trim())) {
-            continue;
-        }
-        match c.kind(&name) {
-            NameMatch::Found(k) => {
-                spec.claim_keys.extend(
-                    k.item
-                        .properties
-                        .iter()
-                        .filter(|p| p.claim)
-                        .map(|p| key(&p.key)),
-                );
-                if let Some(s) = k.item.state.as_deref() {
-                    if own {
-                        own_state = Some(key(s));
-                    } else {
-                        included_states.insert(key(s));
-                    }
-                }
-                todo.extend(k.item.includes.iter().map(|i| (i.clone(), false)));
-            }
-            NameMatch::Ambiguous => return Err(ClaimError::AmbiguousKind(name)),
-            NameMatch::Unknown => {}
-        }
-    }
-    spec.state_key = match own_state {
-        Some(s) => Some(s),
-        None if included_states.len() > 1 => {
-            return Err(ClaimError::AmbiguousState(kind.to_string()))
-        }
-        None => included_states.into_iter().next(),
+    let root = match c.kind(kind) {
+        NameMatch::Found(k) => &k.item,
+        NameMatch::Ambiguous => return Err(ClaimError::AmbiguousKind(kind.to_string())),
+        NameMatch::Unknown => return Ok(spec),
     };
+    // An included name that clashes or names no kind is a declaration error,
+    // refused above.
+    let inc = mae_kbtypes::included(root, |name| match c.kind(name) {
+        NameMatch::Found(k) => Some(&k.item),
+        _ => None,
+    });
+    for k in &inc.kinds {
+        spec.claim_keys
+            .extend(k.properties.iter().filter(|p| p.claim).map(|p| key(&p.key)));
+    }
+    if inc.states.len() > 1 {
+        return Err(ClaimError::AmbiguousState(kind.to_string()));
+    }
+    spec.state_key = inc.states.first().map(|s| key(s));
     if let Some(s) = &spec.state_key {
         spec.claim_keys.remove(s);
     }

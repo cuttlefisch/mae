@@ -58,7 +58,7 @@ pub(super) fn register_kb_propagation_fns(vm: &mut Vm, shared: &Arc<Mutex<Shared
         "(kb-impact ID SPEC [MAX-NODES]) — who rests on node ID in the primary KB: the bounded \
          reverse closure over the relations SPEC names (`over REL {, REL} [inverse] [depth N]`). \
          Returns the kb_impact payload as an alist: id, spec, relations, depth, max_nodes, \
-         reached (a vector of alists id/hops), paths, cycles, truncated.",
+         reached (a vector of alists id/hops), paths, cycles, truncated, links_kept_as_written.",
         Arity::Variadic(2),
         tier::READ,
         move |args: &[Value]| {
@@ -71,7 +71,9 @@ pub(super) fn register_kb_propagation_fns(vm: &mut Vm, shared: &Arc<Mutex<Shared
             let walk = q
                 .run(store.as_ref())
                 .map_err(|e| LispError::internal(format!("kb-impact: {e}")))?;
-            let mut out = q.to_json(&walk);
+            let mut out = q
+                .to_json(store.as_ref(), &walk)
+                .map_err(|e| LispError::internal(format!("kb-impact: {e}")))?;
             out["withheld"] = serde_json::json!(0);
             Ok(json_to_value(&out))
         },
@@ -101,7 +103,7 @@ pub(super) fn register_kb_propagation_fns(vm: &mut Vm, shared: &Arc<Mutex<Shared
         "(kb-suggestions [CATEGORY [STATUS [LIMIT]]]) — the primary KB's suggestion queue, \
          read-only. STATUS defaults to pending, LIMIT to 100 (at most 1000). Returns the \
          kb_suggestions payload as an alist: status, category, total, withheld, truncated, \
-         suggestions.",
+         suggestions, links_kept_as_written.",
         Arity::Variadic(0),
         tier::READ,
         move |args: &[Value]| {

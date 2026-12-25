@@ -77,7 +77,7 @@ pub fn execute_kb_impact(
     let q = ImpactQuery::new(id, spec, max_nodes)?;
     let mut walk = q.run(store)?;
     let withheld = retain_nodes(&mut walk, shown(editor, store, kb, requester_provider));
-    let mut out = q.to_json(&walk);
+    let mut out = q.to_json(store, &walk)?;
     out["withheld"] = serde_json::json!(withheld);
     serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
 }

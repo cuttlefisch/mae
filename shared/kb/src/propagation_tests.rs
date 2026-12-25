@@ -38,7 +38,7 @@ fn reached(v: &Value) -> Vec<(String, u64)> {
 fn impact(s: &CozoKbStore, id: &str, spec: &str, max: Option<usize>) -> Value {
     let q = ImpactQuery::new(id, spec, max).unwrap();
     let w = q.run(s).unwrap();
-    q.to_json(&w)
+    q.to_json(s, &w).unwrap()
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn withholding_a_node_drops_every_path_that_names_it() {
     let q = ImpactQuery::new("c", "over rests-on depth 3", None).unwrap();
     let mut w = q.run(&s).unwrap();
     assert_eq!(retain_nodes(&mut w, |id| id != "b"), 1);
-    let v = q.to_json(&w);
+    let v = q.to_json(&s, &w).unwrap();
     assert_eq!(reached(&v), [("a".into(), 2)]);
     assert_eq!(v["paths"], json!([]), "both paths pass through b");
 }
@@ -130,4 +130,170 @@ fn suggestions_are_listed_bounded_and_counted() {
     assert_eq!(v["withheld"], 1, "a withheld row is counted, not hidden");
     let v = suggestions_json(&s, None, Some("dismissed"), None, |_| true).unwrap();
     assert_eq!(all(&v), Vec::<String>::new());
+}
+
+/// ADR-127 D1a: the all-or-nothing refusal costs no edge, and the reports say
+/// where it fired. `[[ [[URL]] ]]` is what makes the whole rewrite refused.
+#[test]
+fn a_refused_rewrite_keeps_every_edge_and_is_counted() {
+    let links = "[[id:t?rel=rests-on][the rule]] and [[id:u][it]]";
+    let mut edges = Vec::new();
+    for (trigger, kept) in [("", false), ("[[ [[https://example.org]] ]] ", true)] {
+        let s = CozoKbStore::open_mem().unwrap();
+        let org = format!(":PROPERTIES:\n:ID: n\n:END:\n#+title: N\n{trigger}{links}\n");
+        for n in crate::org_ingest::parse_nodes(&org) {
+            s.insert_node(&n).unwrap();
+        }
+        for id in ["t", "u"] {
+            s.insert_node(&Node::new(id, id, NodeKind::Note, "x"))
+                .unwrap();
+        }
+        let node = s.get_node("n").unwrap().unwrap();
+        assert_eq!(node.body.contains("[[id:"), kept, "{}", node.body);
+        let reason = crate::org_ingest::KEPT_OTHER_EDGES;
+        let (rows, want) = if kept {
+            (
+                vec![("body", reason)],
+                json!([{"id": "n", "text": "body", "reason": reason}]),
+            )
+        } else {
+            (vec![], json!([]))
+        };
+        assert_eq!(links_kept_as_written(&node), rows);
+        let mut found = Vec::new();
+        for (target, spec) in [("t", "over rests-on"), ("u", "over references")] {
+            let v = impact(&s, target, spec, None);
+            assert_eq!(reached(&v), [("n".into(), 1)], "{spec}");
+            assert_eq!(v["links_kept_as_written"], want, "{spec}");
+            found.push(v["paths"].clone());
+        }
+        edges.push(found);
+    }
+    assert_eq!(edges[0], edges[1], "the same edges, refused or not");
+}
+
+/// ADR-127 D1a, the edge list: "kept byte for byte" and "gives no edge" are
+/// different sets. One fixture per place a link is kept as written; `{L}` is
+/// the link to `t`.
+#[test]
+fn each_place_a_link_is_kept_as_written_says_whether_it_is_an_edge() {
+    const L: &str = "[[id:tx][the rule]]";
+    let edge = |org_after_drawer: &str, drawer: &str, spec: &str| {
+        let s = CozoKbStore::open_mem().unwrap();
+        let org = format!(":PROPERTIES:\n:ID: n\n{drawer}:END:\n#+title: N\n{org_after_drawer}");
+        for n in crate::org_ingest::parse_nodes(&org) {
+            s.insert_node(&n).unwrap();
+        }
+        s.insert_node(&Node::new("tx", "tx", NodeKind::Note, "x"))
+            .unwrap();
+        let body = s.get_node("n").unwrap().unwrap().body;
+        let v = impact(&s, "tx", spec, None);
+        (body, reached(&v) == [("n".to_string(), 1)])
+    };
+    // (place, the text with the link in it, is it an edge)
+    let places: &[(&str, &str, bool)] = &[
+        ("table row", "| a | {L} |\n", true),
+        ("indented table row", "  | {L} |\n", true),
+        ("plain link", "See id:tx now.\n", true),
+        ("angle link", "See <id:tx> now.\n", true),
+        (
+            "inside a web address",
+            "x https://[[id:tx][host]]/p\n",
+            false,
+        ),
+        ("noexport subtree", "x\n* A :noexport:\n{L}\n", false),
+        ("COMMENT subtree", "x\n* COMMENT A\n{L}\n", false),
+        ("comment line", "x\n# {L}\n", false),
+        (
+            "comment block",
+            "#+begin_comment\n{L}\n#+end_comment\n",
+            false,
+        ),
+        (
+            "export block",
+            "#+begin_export html\n{L}\n#+end_export\n",
+            false,
+        ),
+        ("src block", "#+begin_src text\n{L}\n#+end_src\n", false),
+        (
+            "example block",
+            "#+begin_example\n{L}\n#+end_example\n",
+            false,
+        ),
+        ("fixed width", "x\n: {L}\n", false),
+        ("verbatim", "x ={L}= y\n", false),
+        ("code", "x ~{L}~ y\n", false),
+        ("export snippet", "x @@html:{L}@@\n", false),
+        ("inline source", "x src_sh{echo {L}}\n", false),
+        ("macro", "x {{{m({L})}}}\n", false),
+        ("latex fragment", "x ${L}$\n", false),
+        ("drawer", "x\n:LOGBOOK:\n{L}\n:END:\n", false),
+        ("unreferenced footnote", "x\n\n[fn:u] {L}\n", false),
+        ("name value", "x\n\n#+name: {L}\ny\n", false),
+        ("results value", "x\n\n#+results: {L}\n: y\n", false),
+        (
+            "header value",
+            "x\n\n#+header: {L}\n#+begin_src sh\n#+end_src\n",
+            false,
+        ),
+        ("export keyword value", "x\n#+html: {L}\n", false),
+        ("transclude value", "x\n#+transclude: {L}\n", false),
+        ("link keyword value", "x\n#+link: k {L}\n", false),
+    ];
+    let mut wrong = Vec::new();
+    for (place, text, want) in places {
+        let (body, got) = edge(&text.replace("{L}", L), "", "over references");
+        let link = if text.contains("{L}") { L } else { "id:tx" };
+        assert!(
+            body.contains(link),
+            "{place}: not kept as written: {body:?}"
+        );
+        if got != *want {
+            wrong.push((*place, got));
+        }
+    }
+    assert_eq!(wrong, Vec::<(&str, bool)>::new(), "(place, is an edge)");
+
+    // A drawer value is an edge of the relation its key names, not of
+    // `references`: the node's own drawer, and an id-less heading's.
+    let value = format!(":rests: {L}\n");
+    let under = format!("x\n* A\n:PROPERTIES:\n{value}:END:\n");
+    for (text, drawer) in [("x\n", value.as_str()), (under.as_str(), "")] {
+        assert!(edge(text, drawer, "over rests").1, "{text:?} {drawer:?}");
+    }
+    assert!(!edge("x\n", &value, "over references").1);
+
+    // Not in the stored text: a leading-block keyword.
+    let (body, got) = edge(&format!("#+author: {L}\ny\n"), "", "over references");
+    assert!(!body.contains("id:tx") && !got, "{body:?}");
+    // Nor in a heading node's own line.
+    let s = CozoKbStore::open_mem().unwrap();
+    let org = format!("* A {L}\n:PROPERTIES:\n:ID: h\n:END:\ny\n");
+    for n in crate::org_ingest::parse_nodes(&org) {
+        s.insert_node(&n).unwrap();
+    }
+    s.insert_node(&Node::new("tx", "tx", NodeKind::Note, "x"))
+        .unwrap();
+    assert!(reached(&impact(&s, "tx", "over references", None)).is_empty());
+}
+
+/// A shape reported as tripping the refusal: `#+title`, `#+language`,
+/// headings that are no nodes, a src block, plain id links in list items and
+/// prose. It does not. What keeps such a note's links as written is a heading
+/// the export leaves out (ADR-112 D2), and that is no refusal.
+#[test]
+fn a_procedure_note_is_rewritten_unless_its_heading_is_excluded() {
+    for (tag, sep) in [("", "\n"), ("", "\r\n"), (" :noexport:", "\n")] {
+        let org = format!(
+            ":PROPERTIES:\n:ID: n\n:END:\n#+title: Step\n#+language: es\n\n\
+             * Before{tag}\n- Open [[id:a][the valve]] first.\n- Then [[id:b][the log]].\n\n\
+             * Do{tag}\n#+begin_src sh\necho ok\n#+end_src\nRead [[id:c][step two]] after.\n"
+        )
+        .replace('\n', sep);
+        let nodes = crate::org_ingest::parse_nodes(&org);
+        let body = &nodes[0].body;
+        let as_written = body.matches("[[id:").count();
+        assert_eq!(as_written, if tag.is_empty() { 0 } else { 3 }, "{body:?}");
+        assert_eq!(links_kept_as_written(&nodes[0]), vec![], "{body:?}");
+    }
 }

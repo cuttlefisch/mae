@@ -198,8 +198,12 @@ filter = "test(a_rewrite_that_changes_its_context_is_refused)"
 ref = "a replacement checked alone can still read otherwise in its place"
 [[mutant.edit]]
 file = "shared/kb/src/org_ingest.rs"
-find = '''    if settled {'''
-replace = '''    if settled || !settled {'''
+find = '''    if edge_keys(&rsem) != edge_keys(sem) {
+        Err(KEPT_OTHER_EDGES)
+    } else if !store_edits(&result, &rdoc, &rsem).is_empty() {'''
+replace = '''    if false {
+        Err(KEPT_OTHER_EDGES)
+    } else if false && !store_edits(&result, &rdoc, &rsem).is_empty() {'''
 
 [[mutant]]
 id = "kb-org-ingest/body-edits-from-file-start"

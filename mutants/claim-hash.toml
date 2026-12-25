@@ -181,8 +181,8 @@ filter = "test(a_kind_s_spec_comes_from_its_schema_what_it_includes_and_its_stat
 ref = "a kind's claim keys include what it :INCLUDES:"
 [[mutant.edit]]
 file = "shared/kb/src/claim.rs"
-find = '''                todo.extend(k.item.includes.iter().map(|i| (i.clone(), false)));'''
-replace = '''                let _ = &k.item.includes;'''
+find = '''    for k in &inc.kinds {'''
+replace = '''    for k in inc.kinds.iter().take(1) {'''
 
 [[mutant]]
 id = "claim-hash/refused-types-read-as-none"
@@ -241,3 +241,77 @@ replace = '''        CozoKbStore::list_suggestions(self, category, status).map(|
             v.truncate(1);
             v
         })'''
+
+# D1a / D2, from the outside comparison and the review.
+
+[[mutant]]
+id = "claim-hash/dumped-input-drops-continuation"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(org_sources_project_to_their_vectors_inputs_and_dump_back_to_the_same_hash)"
+ref = "--dump-inputs writes exactly what was hashed"
+[[mutant.edit]]
+file = "shared/kb/src/propagation.rs"
+find = '''        "body": node.body,
+        "continuation": node.continuation_text(),'''
+replace = '''        "body": node.body.trim_end(),
+        "continuation": node.continuation_text(),'''
+
+[[mutant]]
+id = "claim-hash/farthest-state-counts"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(the_closest_state_declaration_wins_along_includes)"
+ref = "the closest :STATE: on an :INCLUDES: path wins"
+[[mutant.edit]]
+file = "shared/kbtypes/src/compose.rs"
+find = '''                &mut shadowed
+            }'''
+replace = '''                &mut open
+            }'''
+
+[[mutant]]
+id = "claim-hash/inherited-state-claim-dropped-silently"
+runner = "editor"
+targets = ["-p", "mae-kbtypes", "--lib"]
+filter = "test(a_claim_on_an_inherited_state_key_is_bad_claim_not_dropped)"
+ref = "a claim on an inherited :STATE: key is bad-claim"
+[[mutant.edit]]
+file = "shared/kbtypes/src/refs.rs"
+find = '''        names.inherited_state(&k.source, &k.item, errors);'''
+replace = ''''''
+
+[[mutant]]
+id = "claim-hash/scheme-primitive-not-sensitive"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(eval_scheme_denies_each_propagation_primitive_while_a_kb_is_restricted)"
+ref = "eval_scheme naming a propagation primitive is refused while a KB is restricted (ADR-127 D8)"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''    "kb-claim-hash",'''
+replace = ''''''
+
+[[mutant]]
+id = "claim-hash/store-form-drops-the-query"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(org_sources_project_to_their_vectors_inputs_and_dump_back_to_the_same_hash)"
+ref = "the store form keeps the ADR-030 query (ADR-127 D1a)"
+[[mutant.edit]]
+file = "shared/kb/src/org_ingest.rs"
+find = '''        out.push('?');
+        out.push_str(q);'''
+replace = '''        let _ = q;'''
+
+[[mutant]]
+id = "claim-hash/kept-links-not-reported"
+runner = "editor"
+targets = ["-p", "mae-kb", "--features", "crdt", "--lib"]
+filter = "test(a_refused_rewrite_keeps_every_edge_and_is_counted)"
+ref = "a note whose links stay as written is named in the report (ADR-127 D1a)"
+[[mutant.edit]]
+file = "shared/kb/src/propagation.rs"
+find = '''                .map(|(text, reason)| json!({"id": id, "text": text, "reason": reason})),'''
+replace = '''                .map(|(text, reason)| json!({"id": id, "text": text, "reason": reason}))
+                .take(0),'''

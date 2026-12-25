@@ -1575,6 +1575,40 @@ mod tests {
     }
 
     #[test]
+    fn the_propagation_reads_keep_their_residency_shapes() {
+        // ADR-127 D8. An entry dropped from the classifier, or given a weaker
+        // shape, fails here.
+        for (tool, shape) in [
+            ("kb_claim_hash", ToolResidencyShape::SingleTarget),
+            ("kb_impact", ToolResidencyShape::SingleTargetFilterable),
+            ("kb_suggestions", ToolResidencyShape::SingleTargetFilterable),
+        ] {
+            assert_eq!(classify_kb_tool(tool), Some(shape), "{tool}");
+        }
+    }
+
+    #[test]
+    fn eval_scheme_denies_each_propagation_primitive_while_a_kb_is_restricted() {
+        let editor = editor_with_restricted_primary();
+        for code in [
+            "(kb-impact \"n\" \"over references\")",
+            "(kb-claim-hash \"n\")",
+            "(kb-suggestions)",
+        ] {
+            let decision = check_kb_residency(
+                &editor,
+                "eval_scheme",
+                &serde_json::json!({ "code": code }),
+                Some("claude"),
+            );
+            assert!(
+                matches!(decision, ResidencyDecision::Deny(_)),
+                "{code}: {decision:?}"
+            );
+        }
+    }
+
+    #[test]
     fn eval_scheme_allows_unrelated_code_even_with_a_restricted_kb() {
         // No false-positive: an eval_scheme call that never references any
         // sensitive primitive must still work normally, even while a KB is

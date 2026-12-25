@@ -22,8 +22,8 @@ mod tables;
 pub mod tree;
 
 pub use compose::{
-    compose, ComposeError, Composition, DeclClass, NameMatch, NativeType, Replacement, Schema,
-    Sourced, NATIVE_CATALOG, NATIVE_PREFIX,
+    compose, included, ComposeError, Composition, DeclClass, Included, NameMatch, NativeType,
+    Replacement, Schema, Sourced, NATIVE_CATALOG, NATIVE_PREFIX,
 };
 pub use error::{DeclError, DeclErrorKind};
 pub use model::*;

@@ -70,10 +70,18 @@ impl ImpactQuery {
     }
 
     /// The payload: the query, then what the walk found.
-    pub fn to_json(&self, w: &Walk) -> Value {
+    /// `links_kept_as_written` names those of the anchor and the reached
+    /// nodes whose stored links are as written (ADR-127 D1a). `w` is what may
+    /// be shown: withhold ([`retain_nodes`]) before calling this.
+    pub fn to_json(&self, store: &dyn KbStore, w: &Walk) -> Result<Value, String> {
         let edge =
             |e: &TypedEdge| json!({"src": e.src, "dst": e.dst, "rel": e.rel, "origin": e.origin});
-        json!({
+        let kept = kept_rows(
+            store,
+            std::iter::once(self.id.as_str()).chain(w.reached.iter().map(|(id, _)| id.as_str())),
+        )?;
+        Ok(json!({
+            "links_kept_as_written": kept,
             "id": self.id,
             "spec": self.spec_text,
             "relations": self.spec.rels,
@@ -84,7 +92,7 @@ impl ImpactQuery {
             "paths": w.paths.iter().map(|p| p.iter().map(edge).collect::<Vec<_>>()).collect::<Vec<_>>(),
             "cycles": w.cycles,
             "truncated": w.truncated,
-        })
+        }))
     }
 }
 
@@ -104,6 +112,30 @@ pub fn retain_nodes(w: &mut Walk, keep: impl Fn(&str) -> bool) -> usize {
     before - w.reached.len()
 }
 
+/// The fields of `node` that its two hashes were computed over, as the
+/// `input` object of
+/// `docs/verification/fixtures/claim-hash/vectors.json`, so that an
+/// implementation outside MAE can hash exactly the same inputs. `claim` is
+/// [`crate::claim::claim_hash_in`]'s answer for the same node. It carries the
+/// node's title and text.
+pub fn claim_input_json(node: &crate::Node, claim: &crate::claim::Claim) -> Value {
+    let properties: serde_json::Map<String, Value> = node
+        .properties
+        .iter()
+        .map(|(k, v)| (k.clone(), json!(v)))
+        .collect();
+    json!({
+        "title": node.title,
+        "todo_state": node.todo_state,
+        "tags": node.tags,
+        "properties": properties,
+        "claim_keys": claim.claim_keys,
+        "state_key": claim.state_key,
+        "body": node.body,
+        "continuation": node.continuation_text(),
+    })
+}
+
 /// The `kb_claim_hash` payload: both hashes (ADR-127 D1) and what they
 /// were computed over.
 pub fn claim_json(c: &crate::claim::Claim) -> Value {
@@ -117,6 +149,44 @@ pub fn claim_json(c: &crate::claim::Claim) -> Value {
         "claim_keys": c.claim_keys,
         "state_key": c.state_key,
     })
+}
+
+/// The texts of `node` whose links are stored as written because the whole
+/// rewrite was refused (ADR-127 D1a): `(text, reason)`, `text` being `body`
+/// or `continuation`, `reason` the check that failed
+/// ([`crate::org_ingest::store_form_refusal`]).
+pub fn links_kept_as_written(node: &crate::Node) -> Vec<(&'static str, &'static str)> {
+    [
+        ("body", node.body.as_str()),
+        ("continuation", node.continuation_text()),
+    ]
+    .into_iter()
+    .filter_map(|(name, text)| {
+        crate::org_ingest::store_form_refusal(text).map(|reason| (name, reason))
+    })
+    .collect()
+}
+
+/// The `links_kept_as_written` rows of a report over `ids`: one
+/// `{id, text, reason}` for each refused text of each node
+/// ([`links_kept_as_written`]).
+fn kept_rows<'a>(
+    store: &dyn KbStore,
+    ids: impl IntoIterator<Item = &'a str>,
+) -> Result<Vec<Value>, String> {
+    let ids: std::collections::BTreeSet<&str> = ids.into_iter().collect();
+    let mut out = Vec::new();
+    for id in ids {
+        let Some(node) = store.get_node(id).map_err(|e| e.to_string())? else {
+            continue;
+        };
+        out.extend(
+            links_kept_as_written(&node)
+                .into_iter()
+                .map(|(text, reason)| json!({"id": id, "text": text, "reason": reason})),
+        );
+    }
+    Ok(out)
 }
 
 /// The `kb_suggestions` payload: rows by `status` (default `pending`) and
@@ -140,6 +210,7 @@ pub fn suggestions_json(
     let total = rows.len();
     let (shown, withheld): (Vec<_>, Vec<_>) = rows.iter().partition(|s| keep(&s.node_id));
     let items: Vec<Value> = shown.iter().take(limit).map(|s| s.to_json()).collect();
+    let kept = kept_rows(store, shown.iter().take(limit).map(|s| s.node_id.as_str()))?;
     Ok(json!({
         "status": status.unwrap_or(crate::hygiene::STATUS_PENDING),
         "category": category,
@@ -147,6 +218,7 @@ pub fn suggestions_json(
         "withheld": withheld.len(),
         "truncated": shown.len() > limit,
         "suggestions": items,
+        "links_kept_as_written": kept,
     }))
 }
 

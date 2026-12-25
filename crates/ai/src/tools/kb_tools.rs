@@ -757,7 +757,7 @@ pub(super) fn kb_propagation_tool_definitions() -> Vec<ToolDefinition> {
     vec![
         ToolDefBuilder::new(
             "kb_impact",
-            "Who rests on a KB node: the bounded reverse closure over the relations a path spec names (ADR-121 D6.1, e.g. `over rests-on depth 3`). Returns {id, spec, relations, depth, max_nodes, reached: [{id, hops}], paths: [[{src, dst, rel, origin}]], cycles, truncated, withheld}. `truncated` true means a budget ran out and the answer is incomplete. A missing node or a bad spec is an error, never an empty impact. Requires the CozoDB backend.",
+            "Who rests on a KB node: the bounded reverse closure over the relations a path spec names (ADR-121 D6.1, e.g. `over rests-on depth 3`). Returns {id, spec, relations, depth, max_nodes, reached: [{id, hops}], paths: [[{src, dst, rel, origin}]], cycles, truncated, withheld, links_kept_as_written: [{id, text, reason}]} (nodes of the answer whose stored links are as written, ADR-127 D1a). `truncated` true means a budget ran out and the answer is incomplete. A missing node or a bad spec is an error, never an empty impact. Requires the CozoDB backend.",
         )
         .prop("id", "string", "The node whose dependents to find")
         .prop("spec", "string", "Path spec: `over REL {, REL} [inverse] [depth N]` (depth 1 to 16, 1 when absent)")
@@ -777,7 +777,7 @@ pub(super) fn kb_propagation_tool_definitions() -> Vec<ToolDefinition> {
         .build(),
         ToolDefBuilder::new(
             "kb_suggestions",
-            "The KB's suggestion queue as stored (hygiene findings and, later, review marks). Returns {status, category, total, withheld, truncated, suggestions: [{node_id, suggestion_id, category, message, suggested_action, confidence, status, created_at}]}. Read-only: accepting or dismissing is not done here.",
+            "The KB's suggestion queue as stored (hygiene findings and, later, review marks). Returns {status, category, total, withheld, truncated, suggestions: [{node_id, suggestion_id, category, message, suggested_action, confidence, status, created_at}], links_kept_as_written: [{id, text, reason}]} (listed nodes whose stored links are as written, ADR-127 D1a). Read-only: accepting or dismissing is not done here.",
         )
         .prop("category", "string", "Only this category (e.g. orphan, broken_link)")
         .prop("status", "string", "pending (default), accepted or dismissed")

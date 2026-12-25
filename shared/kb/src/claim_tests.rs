@@ -19,6 +19,102 @@ fn keys<const N: usize>(k: [&str; N]) -> ClaimSpec {
     ClaimSpec::claims(k)
 }
 
+type Fields = (
+    String,
+    String,
+    String,
+    Vec<String>,
+    Vec<(String, String)>,
+    ClaimSpec,
+    Option<String>,
+);
+
+/// The fields of a vector's `input` object.
+fn input_fields(i: &serde_json::Value) -> Fields {
+    let s = |k: &str| i[k].as_str().unwrap_or("").to_string();
+    let strings = |k: &str| -> Vec<String> {
+        i[k].as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t.as_str().unwrap().to_string())
+            .collect()
+    };
+    let props = i["properties"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string()))
+        .collect();
+    let mut claim = ClaimSpec::claims(strings("claim_keys"));
+    if let Some(st) = i["state_key"].as_str() {
+        claim = claim.with_state(st);
+    }
+    (
+        s("title"),
+        s("body"),
+        s("continuation"),
+        strings("tags"),
+        props,
+        claim,
+        i["todo_state"].as_str().map(str::to_string),
+    )
+}
+
+fn payload_of(i: &serde_json::Value) -> Vec<u8> {
+    let (title, body, continuation, tags, props, claim, _) = input_fields(i);
+    claim_payload(
+        &title,
+        tags.iter().map(String::as_str),
+        props.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+        &claim,
+        &body,
+        &continuation,
+    )
+}
+
+/// ADR-127 D1/D1a: the vectors with a `source` pin how org text becomes the
+/// hashed fields (comment lines, the store form of links, `:noexport:`), and
+/// `claim_input_json` (the example's `--dump-inputs`) writes exactly the
+/// input that hashes to the node's claim hash.
+#[test]
+fn org_sources_project_to_their_vectors_inputs_and_dump_back_to_the_same_hash() {
+    let doc: serde_json::Value = serde_json::from_str(VECTORS).unwrap();
+    let mut sources = 0;
+    for v in doc["vectors"].as_array().unwrap() {
+        let Some(org) = v["source"]["org"].as_str() else {
+            continue;
+        };
+        sources += 1;
+        let name = v["name"].as_str().unwrap();
+        let id = v["source"]["node"].as_str().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("v.org"), org).unwrap();
+        let store = ingest(dir.path());
+        let node = store.get_node(id).unwrap().expect(name);
+        let c = claim_hash_in(&store, id).unwrap();
+        let dumped: serde_json::Value =
+            serde_json::from_str(&crate::propagation::claim_input_json(&node, &c).to_string())
+                .unwrap();
+        assert_eq!(dumped, v["input"], "{name}: the hashed fields");
+        assert_eq!(c.hash, v["claim_hash"], "{name}");
+        assert_eq!(
+            claim_hash_of_payload(&payload_of(&dumped)),
+            c.hash,
+            "{name}"
+        );
+        if let Some(want) = v["edge_to_t"].as_bool() {
+            store
+                .insert_node(&Node::new("t", "t", crate::NodeKind::Note, "x"))
+                .unwrap();
+            let q =
+                crate::propagation::ImpactQuery::new("t", "over references depth 1", None).unwrap();
+            let reached = q.run(&store).unwrap().reached;
+            assert_eq!(reached.iter().any(|(n, _)| n == id), want, "{name}: edge");
+        }
+    }
+    assert!(sources > 0);
+}
+
 #[test]
 fn claim_hash_matches_the_outside_reference_vectors() {
     let doc: serde_json::Value = serde_json::from_str(VECTORS).unwrap();
@@ -32,39 +128,15 @@ fn claim_hash_matches_the_outside_reference_vectors() {
     for v in vectors {
         let name = v["name"].as_str().unwrap();
         let i = &v["input"];
-        let s = |k: &str| i[k].as_str().unwrap_or("").to_string();
-        let tags: Vec<String> = i["tags"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t.as_str().unwrap().to_string())
-            .collect();
-        let props: Vec<(String, String)> = i["properties"]
-            .as_object()
-            .unwrap()
-            .iter()
-            .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string()))
-            .collect();
-        let mut claim = ClaimSpec::claims(
-            i["claim_keys"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|k| k.as_str().unwrap().to_string()),
-        );
-        if let Some(st) = i["state_key"].as_str() {
-            claim = claim.with_state(st);
-        }
-        let todo = i["todo_state"].as_str();
+        let (title, body, continuation, tags, props, claim, todo) = input_fields(i);
+        let s = |k: &str| match k {
+            "title" => title.clone(),
+            "body" => body.clone(),
+            _ => continuation.clone(),
+        };
+        let todo = todo.as_deref();
         let pairs = || props.iter().map(|(k, v)| (k.as_str(), v.as_str()));
-        let payload = claim_payload(
-            &s("title"),
-            tags.iter().map(String::as_str),
-            pairs(),
-            &claim,
-            &s("body"),
-            &s("continuation"),
-        );
+        let payload = payload_of(i);
         assert_eq!(hex::encode(&payload), v["payload_hex"], "{name}: payload");
         let h = claim_hash_of_payload(&payload);
         assert_eq!(h, v["claim_hash"], "{name}: hash");
@@ -610,4 +682,82 @@ fn a_question_answered_moves_its_state_hash_only() {
     q.body = "Asked at the desk; one renewal is enough.".into();
     store.update_node(&q).unwrap();
     assert_ne!(claim_hash_in(&store, "q").unwrap().hash, before.hash);
+}
+
+#[test]
+fn the_closest_state_declaration_wins_along_includes() {
+    let kind = |name: &str, extra: &str| {
+        format!("* Kind {name}\n:PROPERTIES:\n:DECL: kind\n:NAME: {name}\n{extra}:END:\n\n")
+    };
+    let head = &TYPE_NOTE[..TYPE_NOTE.find("* Kind decision").unwrap()];
+    let note = [
+        head.to_string(),
+        kind("task", ":INCLUDES: tracked\n"),
+        kind("tracked", ":INCLUDES: dated\n:STATE: progress\n"),
+        kind("dated", ":STATE: age\n"),
+        kind("mixed", ":INCLUDES: tracked dated\n"),
+        kind("loop-a", ":INCLUDES: loop-b\n"),
+        kind("loop-b", ":INCLUDES: loop-a\n:STATE: progress\n"),
+    ]
+    .concat();
+    let r = mae_kbtypes::read(&note);
+    let one = std::slice::from_ref(&r);
+    let state = |k: &str| claim_spec(one, k).map(|s| s.state_key);
+    assert_eq!(state("task").unwrap().as_deref(), Some("progress"));
+    assert_eq!(state("tracked").unwrap().as_deref(), Some("progress"));
+    assert_eq!(state("dated").unwrap().as_deref(), Some("age"));
+    // `dated` is also included directly here, so its state is as close.
+    assert_eq!(
+        state("mixed"),
+        Err(ClaimError::AmbiguousState("mixed".into()))
+    );
+    assert_eq!(state("loop-a").unwrap().as_deref(), Some("progress"));
+}
+
+/// ADR-127 D1 with ADR-112 D2: a `:noexport:` subtree is the enclosing node's
+/// text, so it is hashed (and searched), but its links are no edges and are
+/// stored as written.
+#[test]
+fn a_noexport_subtree_is_text_that_is_hashed_and_carries_no_edge() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |evidence: &str| {
+        std::fs::write(
+            dir.path().join("a.org"),
+            format!(
+                ":PROPERTIES:\n:ID: a\n:END:\n#+title: A\n\nSee [[id:b]].\n\
+                 * Evidence :noexport:\n- {evidence}\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("c.org"),
+            ":PROPERTIES:\n:ID: b\n:END:\n#+title: B\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("d.org"),
+            ":PROPERTIES:\n:ID: c\n:END:\n#+title: C\n",
+        )
+        .unwrap();
+        ingest(dir.path())
+    };
+    let s = write("rests on [[id:c]]");
+    let a = s.get_node("a").unwrap().unwrap();
+    assert_eq!(
+        a.body,
+        "See [[b]].\n* Evidence :noexport:\n- rests on [[id:c]]\n"
+    );
+    let edges_into = |id: &str| {
+        let q = crate::propagation::ImpactQuery::new(id, "over references depth 1", None).unwrap();
+        q.run(&s).unwrap().reached.len()
+    };
+    assert_eq!(edges_into("b"), 1);
+    assert_eq!(
+        edges_into("c"),
+        0,
+        "ADR-112 D2: no edge from a noexport subtree"
+    );
+    let before = claim_hash_in(&s, "a").unwrap().hash;
+    let s = write("rests on [[id:c]], and says more");
+    assert_ne!(claim_hash_in(&s, "a").unwrap().hash, before);
 }

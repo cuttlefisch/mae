@@ -269,7 +269,7 @@ pub fn parse_nodes(text: &str) -> Vec<Node> {
 /// source); a node's are its own, never also its ancestors'.
 pub fn parse_file(text: &str) -> OrgParseResult {
     let (doc, sem) = derive(text);
-    let edits = checked_edits(text, &doc, &sem);
+    let edits = checked_edits(text, &doc, &sem).unwrap_or_default();
     match type_note(&sem) {
         Some(file) => whole(text, &sem, file, &edits),
         None => split(text, &sem, &edits),
@@ -444,32 +444,51 @@ struct Edit {
 /// the edges of `text`. Idempotent.
 pub fn store_body(text: &str) -> String {
     let (doc, sem) = derive(text);
-    let edits = checked_edits(text, &doc, &sem);
+    let edits = checked_edits(text, &doc, &sem).unwrap_or_default();
     apply_edits(text, 0..text.len(), &edits)
 }
 
+/// Which check of the all-or-nothing rewrite ([`store_body`], ADR-127 D1a)
+/// refused `text`, leaving every link of it as written; `None` when it did
+/// not. Asked of stored text (a body or continuation); it says nothing of
+/// edges, which read the same in either form.
+pub fn store_form_refusal(text: &str) -> Option<&'static str> {
+    if !text.contains("[[") {
+        return None;
+    }
+    let (doc, sem) = derive(text);
+    checked_edits(text, &doc, &sem).err()
+}
+
+/// The reasons of [`store_form_refusal`].
+pub const KEPT_OTHER_EDGES: &str = "kept as written: the rewritten text would give other edges";
+/// See [`KEPT_OTHER_EDGES`].
+pub const KEPT_STILL_REWRITABLE: &str =
+    "kept as written: the rewritten text would still hold a link to rewrite";
+
 /// [`store_edits`], kept only if the whole rewritten text makes the same
 /// edges from the same nodes and has nothing left to rewrite; otherwise
-/// none. Each replacement is checked alone, but text around it can still
-/// change how it reads: a flattened `[[https://e.org]]` inside `[[ ]]`
-/// makes a new link, and one after `id:` makes a plain id link of its
-/// description. Rewriting all or nothing keeps [`store_body`] idempotent
-/// (a second pass finds no edit, or makes the same refusal) at the cost of
-/// one more parse, and a body refused keeps its links as written, which
-/// every reader of stored bodies also accepts.
-fn checked_edits(text: &str, doc: &Document, sem: &Semantics) -> Vec<Edit> {
+/// the check that failed, and nothing is rewritten. Each replacement is
+/// checked alone, but text around it can still change how it reads: a
+/// flattened `[[https://e.org]]` inside `[[ ]]` makes a new link, and one
+/// after `id:` makes a plain id link of its description. Rewriting all or
+/// nothing keeps [`store_body`] idempotent (a second pass finds no edit, or
+/// makes the same refusal) at the cost of one more parse, and a body refused
+/// keeps its links as written, which every reader of stored bodies also
+/// accepts.
+fn checked_edits(text: &str, doc: &Document, sem: &Semantics) -> Result<Vec<Edit>, &'static str> {
     let edits = store_edits(text, doc, sem);
     if edits.is_empty() {
-        return edits;
+        return Ok(edits);
     }
     let result = apply_edits(text, 0..text.len(), &edits);
     let (rdoc, rsem) = derive(&result);
-    let settled =
-        edge_keys(&rsem) == edge_keys(sem) && store_edits(&result, &rdoc, &rsem).is_empty();
-    if settled {
-        edits
+    if edge_keys(&rsem) != edge_keys(sem) {
+        Err(KEPT_OTHER_EDGES)
+    } else if !store_edits(&result, &rdoc, &rsem).is_empty() {
+        Err(KEPT_STILL_REWRITABLE)
     } else {
-        Vec::new()
+        Ok(edits)
     }
 }
 

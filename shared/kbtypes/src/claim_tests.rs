@@ -117,3 +117,78 @@ fn a_kind_names_its_state_property_and_it_cannot_also_be_a_claim() {
         None
     );
 }
+
+/// A map type note (ADR-121 D16) with the given kinds, each
+/// `(name, includes, state, claim rows)`.
+fn map(kinds: &[(&str, &str, &str, &[&str])]) -> String {
+    let mut text = String::from(
+        ":PROPERTIES:\n:ID: type:claims\n:KIND: kb-type\n:TYPE_VERSION: 1\n\
+         :MAP: in\n:MAP_FACET: layer\n:END:\n#+title: Claims\n\n\
+         * Vocabulary layer\n:PROPERTIES:\n:DECL: kind\n:NAME: layer\n\
+         :VOCABULARY: closed\n:FACET: ordered\n:END:\n\
+         ** Desk\n:PROPERTIES:\n:ID: layer:desk\n:ORDER: 1\n:END:\n\n",
+    );
+    for (name, includes, state, claims) in kinds {
+        text.push_str(&format!(
+            "* Kind {name}\n:PROPERTIES:\n:DECL: kind\n:NAME: {name}\n"
+        ));
+        for (key, value) in [("INCLUDES", includes), ("STATE", state)] {
+            if !value.is_empty() {
+                text.push_str(&format!(":{key}: {value}\n"));
+            }
+        }
+        text.push_str(
+            ":END:\n| property | required | value | claim |\n\
+             |----------+----------+-------+-------|\n",
+        );
+        for key in *claims {
+            text.push_str(&format!("| {key} | no | string | yes |\n"));
+        }
+        text.push('\n');
+    }
+    text
+}
+
+fn composed(kinds: &[(&str, &str, &str, &[&str])]) -> Vec<DeclErrorKind> {
+    let r = read(&map(kinds));
+    compose(&[r], &[], NATIVE_CATALOG)
+        .errors
+        .iter()
+        .map(|e| e.error.kind)
+        .collect()
+}
+
+#[test]
+fn a_claim_on_an_inherited_state_key_is_bad_claim_not_dropped() {
+    const NONE: &[&str] = &[];
+    // The row is here, the state is included, at any depth.
+    assert_eq!(
+        composed(&[
+            ("a", "b", "", &["Status"]),
+            ("b", "c", "", NONE),
+            ("c", "", "status", NONE),
+        ]),
+        [DeclErrorKind::BadClaim]
+    );
+    // The state is here, the row is included.
+    assert_eq!(
+        composed(&[("a", "b", "status", NONE), ("b", "", "", &["STATUS"])]),
+        [DeclErrorKind::BadClaim]
+    );
+    // A shadowed state is not in force: `b`'s closer one is, so `y` is a claim.
+    assert_eq!(
+        composed(&[
+            ("a", "b", "", &["y"]),
+            ("b", "c", "x", NONE),
+            ("c", "", "y", NONE),
+        ]),
+        Vec::new()
+    );
+    // Two states disagree (refused when hashed), and an unrelated key is fine.
+    assert_eq!(composed(&[("a", "", "status", &["owner"])]), Vec::new());
+    // A cycle ends.
+    assert_eq!(
+        composed(&[("a", "b", "", &["owner"]), ("b", "a", "", NONE)]),
+        Vec::new()
+    );
+}
