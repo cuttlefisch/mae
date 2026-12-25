@@ -145,8 +145,8 @@ filter = "test(re_registering_cannot_reopen_a_restricted_kb)"
 ref = "#1266: unregister and re-register must not lift a restriction"
 [[mutant.edit]]
 file = "crates/mae/src/ai_residency.rs"
-find = '''| "kb_set_ai_residency" => Registry,'''
-replace = '''| "kb_set_ai_residency" => NonContent,'''
+find = '''| "kb_set_policy" => Registry,'''
+replace = '''| "kb_set_policy" => NonContent,'''
 
 [[mutant]]
 id = "ai-residency/registry-ungated-classifier"
@@ -156,8 +156,8 @@ filter = "test(registry_tools_are_withheld_only_while_a_kb_is_restricted)"
 ref = "#1266: registry tools are withheld while a KB is restricted"
 [[mutant.edit]]
 file = "crates/mae/src/ai_residency.rs"
-find = '''| "kb_set_ai_residency" => Registry,'''
-replace = '''| "kb_set_ai_residency" => NonContent,'''
+find = '''| "kb_set_policy" => Registry,'''
+replace = '''| "kb_set_policy" => NonContent,'''
 
 [[mutant]]
 id = "ai-residency/register-parent-allowed"
@@ -228,9 +228,11 @@ ref = "#1266: a join adds an unrestricted row"
 file = "crates/mae/src/ai_residency.rs"
 find = '''| "kb_join"
         | "kb_join_p2p"
-        | "kb_set_ai_residency" => Registry'''
+        | "kb_set_ai_residency"
+'''
 replace = '''| "kb_join_p2p"
-        | "kb_set_ai_residency" => Registry'''
+        | "kb_set_ai_residency"
+'''
 [[mutant.edit]]
 file = "crates/mae/src/ai_residency.rs"
 find = '''| "kb_preview_dismiss"
@@ -248,8 +250,12 @@ ref = "#1266: a P2P join adds an unrestricted row"
 [[mutant.edit]]
 file = "crates/mae/src/ai_residency.rs"
 find = '''| "kb_join_p2p"
-        | "kb_set_ai_residency" => Registry'''
-replace = '''| "kb_set_ai_residency" => Registry'''
+        | "kb_set_ai_residency"
+        | "kb_share"
+'''
+replace = '''| "kb_set_ai_residency"
+        | "kb_share"
+'''
 [[mutant.edit]]
 file = "crates/mae/src/ai_residency.rs"
 find = '''| "kb_preview_dismiss"
@@ -266,9 +272,11 @@ filter = "test(no_other_registry_tool_is_left_to_a_hosted_model)"
 ref = "#1266: a hosted model cannot lift the policy it is under"
 [[mutant.edit]]
 file = "crates/mae/src/ai_residency.rs"
-find = '''
-        | "kb_set_ai_residency" => Registry,'''
-replace = ''' => Registry,'''
+find = '''        | "kb_join_p2p"
+        | "kb_set_ai_residency"
+'''
+replace = '''        | "kb_join_p2p"
+'''
 [[mutant.edit]]
 file = "crates/mae/src/ai_residency.rs"
 find = '''| "kb_preview_dismiss"
@@ -287,3 +295,45 @@ ref = "#1266: a local model keeps the registry tools"
 file = "crates/mae/src/ai_residency.rs"
 find = '''if requester_provider.is_some_and(is_local_provider) {'''
 replace = '''if false {'''
+
+[[mutant]]
+id = "ai-residency/share-allowed"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(registry_tools_are_withheld_only_while_a_kb_is_restricted)"
+ref = "kb_share widens who can read a KB, so it is withheld under residency"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''        | "kb_share"
+        | "kb_share_p2p"
+'''
+replace = '''        | "kb_share_p2p"
+'''
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_preview_dismiss"
+'''
+replace = '''| "kb_preview_dismiss"
+        | "kb_share"
+'''
+
+[[mutant]]
+id = "ai-residency/add-member-allowed"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(registry_tools_are_withheld_only_while_a_kb_is_restricted)"
+ref = "kb_add_member widens who can read a KB, so it is withheld under residency"
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''        | "kb_add_member"
+        | "kb_unblock_member"
+'''
+replace = '''        | "kb_unblock_member"
+'''
+[[mutant.edit]]
+file = "crates/mae/src/ai_residency.rs"
+find = '''| "kb_preview_dismiss"
+'''
+replace = '''| "kb_preview_dismiss"
+        | "kb_add_member"
+'''
