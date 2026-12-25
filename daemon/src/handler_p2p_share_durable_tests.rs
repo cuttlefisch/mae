@@ -280,13 +280,18 @@ async fn a_write_landing_during_a_mesh_reshare_survives_it() {
         "precondition: the write did not land between lookup and store"
     );
 
-    // Two independent lineages of one node: which body shows is the CRDT's
-    // choice. What must hold is that the stored document carries every
-    // operation of the member's write, and of the re-share's state.
+    assert_both_lineages_stored(&backend, &write).await;
+}
+
+/// Two independent lineages of one node: which body shows is the CRDT's
+/// choice. What must hold is that the stored document carries every operation
+/// of the member's write, and of the share's state.
+async fn assert_both_lineages_stored(backend: &Arc<FaultBackend>, write: &[u8]) {
+    let doc = mae_sync::kb_node_doc_name(KB, NODE);
     let cold = Arc::new(DocStore::new(backend.clone(), 0));
     let stored = cold.encode_state(&doc).await.unwrap();
     let have = KbNodeDoc::from_bytes(&stored).unwrap().state_vector();
-    let want = KbNodeDoc::from_bytes(&write).unwrap().state_vector();
+    let want = KbNodeDoc::from_bytes(write).unwrap().state_vector();
     let clocks = mae_sync::compare_state_vectors(&have, &want)
         .unwrap()
         .clocks;
@@ -306,6 +311,34 @@ async fn a_write_landing_during_a_mesh_reshare_survives_it() {
             .any(|(_, s)| *s == mae_sync::ClockStatus::LocalOnly),
         "the re-share's state was not stored: {clocks:?}"
     );
+}
+
+/// The same for a first share: a write that lands on a node between its lookup
+/// and its store survives.
+#[tokio::test]
+async fn a_write_landing_during_a_first_mesh_share_survives_it() {
+    let backend = FaultBackend::new();
+    let owner = Identity::generate("daemon");
+    let store = Arc::new(DocStore::new(backend.clone(), 500));
+    let (looked_up, write_done) = (
+        Arc::new(tokio::sync::Barrier::new(2)),
+        Arc::new(tokio::sync::Barrier::new(2)),
+    );
+    *backend.node_rendezvous.lock().unwrap() = Some((looked_up.clone(), write_done.clone()));
+    let doc = mae_sync::kb_node_doc_name(KB, NODE);
+    let write = KbNodeDoc::new(NODE, "N", "MEMBER-WRITE", &[]).encode_state();
+    let member = async {
+        let wait = std::time::Duration::from_secs(10);
+        let reached = tokio::time::timeout(wait, looked_up.wait()).await;
+        assert!(reached.is_ok(), "the share never looked up the node");
+        let applied = store.apply_update(&doc, &write, None, CONTROL_SOCKET).await;
+        write_done.wait().await;
+        applied
+    };
+    let (shared, applied) = tokio::join!(share(&store, &owner), member);
+    applied.expect("the member's write");
+    assert!(shared.expect("the share").0, "not a first share");
+    assert_both_lineages_stored(&backend, &write).await;
 }
 
 /// A listed node that a member's fetch has brought into memory, empty, but

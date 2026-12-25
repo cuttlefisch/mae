@@ -8,23 +8,28 @@ use super::*;
 use crate::storage::{DocumentState, StorageBackend, StorageError};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// The two meeting points of a held lookup: after it has its answer, and
+/// after the write the test makes there.
+pub(super) type NodeRendezvous = (Arc<tokio::sync::Barrier>, Arc<tokio::sync::Barrier>);
+
 /// A real in-memory backend whose reads and writes can each be made to fail.
 pub(super) struct ArmedBackend {
     pub(super) inner: SqliteBackend,
     fail_reads: AtomicBool,
-    pub(super) fail_writes: AtomicBool,
-    /// Fail every load of a legacy `kb:` document, and of a collection.
-    pub(super) fail_legacy_reads: AtomicBool,
-    pub(super) fail_kbc_reads: AtomicBool,
-    /// Fail every document listing.
-    pub(super) fail_lists: AtomicBool,
+    fail_writes: AtomicBool,
+    /// Fail every compaction, and no other write.
+    pub(super) fail_compactions: AtomicBool,
     /// Fail every history cut (the D2 fix's version before a replace).
     fail_cuts: AtomicBool,
-    /// Fail the existence lookup of collection documents, and of node documents.
+    /// Fail the existence lookup of collection documents.
     fail_kbc_exists: AtomicBool,
-    fail_kbn_exists: AtomicBool,
-    /// How many of the next node-document existence lookups fail.
+    /// How many of the next node-document existence lookups fail, after
+    /// `kbn_exists_passes` of them have been let through.
+    pub(super) kbn_exists_passes: std::sync::atomic::AtomicUsize,
     pub(super) kbn_exists_failures: std::sync::atomic::AtomicUsize,
+    /// When set, the next node-document existence lookup reads its answer,
+    /// then waits (bounded) at both barriers, so a write can land in between.
+    pub(super) kbn_rendezvous: std::sync::Mutex<Option<NodeRendezvous>>,
     /// When set, each collection existence lookup reads its answer, then waits
     /// here (bounded) for a second one, so two concurrent shares both read
     /// before either writes.
@@ -138,20 +143,14 @@ impl StorageBackend for ArmedBackend {
     }
     async fn load_document(&self, doc: &str) -> Result<Option<DocumentState>, StorageError> {
         armed(&self.fail_reads)?;
-        if doc.starts_with("kb:") {
-            armed(&self.fail_legacy_reads)?;
-        }
-        if doc.starts_with("kbc:") {
-            armed(&self.fail_kbc_reads)?;
-        }
         self.inner.load_document(doc).await
     }
     async fn compact(&self, doc: &str, state: &[u8], upto: u64) -> Result<(), StorageError> {
         armed(&self.fail_writes)?;
+        armed(&self.fail_compactions)?;
         self.inner.compact(doc, state, upto).await
     }
     async fn list_documents(&self) -> Result<Vec<String>, StorageError> {
-        armed(&self.fail_lists)?;
         self.inner.list_documents().await
     }
     async fn doc_exists(&self, doc: &str) -> Result<bool, StorageError> {
@@ -168,14 +167,21 @@ impl StorageBackend for ArmedBackend {
             }
         }
         if doc.starts_with("kbn:") {
-            armed(&self.fail_kbn_exists)?;
-            let failures = &self.kbn_exists_failures;
-            let take = |n: usize| n.checked_sub(1);
-            if failures
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, take)
-                .is_ok()
-            {
+            let take = |n: &std::sync::atomic::AtomicUsize| {
+                n.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                    .is_ok()
+            };
+            if !take(&self.kbn_exists_passes) && take(&self.kbn_exists_failures) {
                 return Err(StorageError::Io("simulated lookup failure".to_string()));
+            }
+            let held = self.kbn_rendezvous.lock().unwrap().take();
+            if let Some((looked_up, write_done)) = held {
+                let answer = self.inner.doc_exists(doc).await;
+                // Bounded: a test whose write never comes fails, never hangs.
+                let wait = std::time::Duration::from_secs(10);
+                let _ = tokio::time::timeout(wait, looked_up.wait()).await;
+                let _ = tokio::time::timeout(wait, write_done.wait()).await;
+                return answer;
             }
         }
         self.inner.doc_exists(doc).await
@@ -230,13 +236,12 @@ pub(super) fn armed_backend() -> Arc<ArmedBackend> {
         inner: SqliteBackend::open_memory().unwrap(),
         fail_reads: AtomicBool::new(false),
         fail_writes: AtomicBool::new(false),
-        fail_legacy_reads: AtomicBool::new(false),
-        fail_kbc_reads: AtomicBool::new(false),
-        fail_lists: AtomicBool::new(false),
+        fail_compactions: AtomicBool::new(false),
         fail_cuts: AtomicBool::new(false),
         fail_kbc_exists: AtomicBool::new(false),
-        fail_kbn_exists: AtomicBool::new(false),
+        kbn_exists_passes: std::sync::atomic::AtomicUsize::new(0),
         kbn_exists_failures: std::sync::atomic::AtomicUsize::new(0),
+        kbn_rendezvous: std::sync::Mutex::new(None),
         kbc_rendezvous: std::sync::Mutex::new(None),
         fail_exists: AtomicBool::new(false),
     })
@@ -338,9 +343,69 @@ async fn kb_share_refuses_when_the_collection_lookup_fails() {
     share_with_failing_lookup(|b| &b.fail_kbc_exists).await;
 }
 
+/// `kb/share` of `KB` with two nodes, asking for mesh exposure.
+async fn share_two_nodes(
+    store: &Arc<DocStore>,
+    bc: &SharedBroadcaster,
+    docs: &mut HashSet<String>,
+) -> JsonRpcResponse {
+    let mut coll = mae_sync::kb::KbCollectionDoc::new_owned(KB, "owner", "owner");
+    let nodes: Vec<_> = [NODE, "concept:other"]
+        .into_iter()
+        .map(|id| {
+            coll.add_node(id, id);
+            let state = make_test_node(id, "n", "sent", &[]);
+            serde_json::json!({"id": id, "state": update_to_base64(&state)})
+        })
+        .collect();
+    let msg = rpc(
+        "kb/share",
+        serde_json::json!({
+            "kb_id": KB, "name": "owner", "creator": "owner", "transport": "p2p",
+            "collection_state": update_to_base64(&coll.encode_state()),
+            "nodes": nodes,
+        }),
+    );
+    let owner = fp("owner");
+    dispatch_as(store, bc, Some("owner"), Some(&owner), msg, docs).await
+}
+
+/// The SECOND node's lookup fails.
+fn fail_second_node_lookup(backend: &ArmedBackend) {
+    backend.kbn_exists_passes.store(1, Ordering::SeqCst);
+    backend.kbn_exists_failures.store(1, Ordering::SeqCst);
+}
+
+/// Every node is looked up before anything is written: a failed lookup, even
+/// of a later node, leaves no collection, no node, no subscription and no
+/// transport change.
 #[tokio::test]
 async fn kb_share_refuses_when_a_node_lookup_fails() {
-    share_with_failing_lookup(|b| &b.fail_kbn_exists).await;
+    let backend = armed_backend();
+    let (bc, mut docs) = (test_broadcaster(), HashSet::new());
+    let store = Arc::new(DocStore::new(backend.clone(), 500));
+
+    // A first share.
+    fail_second_node_lookup(&backend);
+    let resp = share_two_nodes(&store, &bc, &mut docs).await;
+    expect_kind(&resp, "internal", "node lookup fails");
+    let stored = backend.inner.list_documents().await.unwrap();
+    assert!(stored.is_empty(), "written despite the failure: {stored:?}");
+    assert!(docs.is_empty(), "subscribed: {docs:?}");
+
+    // A re-share of a stored hub-only KB.
+    share(&store, &bc, &mut docs).await;
+    let before = load_coll(&store, KB).await.transport_policy_raw();
+    let stored_before = backend.inner.list_documents().await.unwrap();
+    let cold = Arc::new(DocStore::new(backend.clone(), 500));
+    let mut docs = HashSet::new();
+    fail_second_node_lookup(&backend);
+    let resp = share_two_nodes(&cold, &bc, &mut docs).await;
+    expect_kind(&resp, "internal", "node lookup fails on a re-share");
+    assert_eq!(load_coll(&cold, KB).await.transport_policy_raw(), before);
+    let stored = backend.inner.list_documents().await.unwrap();
+    assert_eq!(stored, stored_before, "a node was written");
+    assert!(docs.is_empty(), "subscribed: {docs:?}");
 }
 
 /// A persistence failure is the daemon's fault, reported as `internal`.

@@ -299,10 +299,8 @@ targets = ["--lib"]
 filter = "test(a_purged_node_is_never_edited_or_listed_again_by_a_member)"
 [[mutant.edit]]
 file = "daemon/src/doc_store.rs"
-find = '''        if is_durable_doc(doc_name) {
-            match self.storage.doc_exists(doc_name).await {'''
-replace = '''        if false {
-            match self.storage.doc_exists(doc_name).await {'''
+find = '''        if is_durable_doc(doc_name) && !self.storage.doc_exists(doc_name).await? {'''
+replace = '''        if false {'''
 
 [[mutant]]
 id = "node-bin/purges-read-by-editors"
@@ -344,10 +342,8 @@ targets = ["--lib"]
 filter = "test(compaction_never_stores_a_document_storage_no_longer_holds)"
 [[mutant.edit]]
 file = "daemon/src/doc_store.rs"
-find = '''        if is_durable_doc(doc_name) {
-            match self.storage.doc_exists(doc_name).await {'''
-replace = '''        if wal_seq == 0 && is_durable_doc(doc_name) {
-            match self.storage.doc_exists(doc_name).await {'''
+find = '''        if is_durable_doc(doc_name) && !self.storage.doc_exists(doc_name).await? {'''
+replace = '''        if wal_seq == 0 && is_durable_doc(doc_name) && !self.storage.doc_exists(doc_name).await? {'''
 
 [[mutant]]
 id = "node-bin/restore-overtaken-by-purge"

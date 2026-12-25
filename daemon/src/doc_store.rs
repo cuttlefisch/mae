@@ -2095,8 +2095,12 @@ impl DocStore {
         drop((gate, switch)); // before compacting, which takes the gate again
 
         if should_compact {
-            self.compact(doc_name).await?;
-            debug!(doc = doc_name, "apply_update: compacted");
+            // Logged, never an error: the write has committed, and its WAL
+            // rows stay the record until a later compaction.
+            match self.compact(doc_name).await {
+                Ok(()) => debug!(doc = doc_name, "apply_update: compacted"),
+                Err(e) => warn!(doc = doc_name, error = %e, "apply_update: compaction skipped"),
+            }
         }
 
         // Notify the projector (ADR-029 B2) — covers hub + p2p (both land here).
@@ -2902,24 +2906,12 @@ impl DocStore {
         // of a node purged meanwhile. Storing it would create the document out
         // of a refusal (ADR-105's chokepoint), or bring a purged node back
         // (ADR-125 Amendment 2).
-        if is_durable_doc(doc_name) {
-            match self.storage.doc_exists(doc_name).await {
-                Ok(true) => {}
-                Ok(false) => {
-                    debug!(
-                        doc = doc_name,
-                        "compact_doc: never written, nothing to store"
-                    );
-                    return Ok(());
-                }
-                // Skipped, never an error: the write that asked for this
-                // compaction has committed, and its WAL rows stay the record.
-                Err(e) => {
-                    warn!(doc = doc_name, error = %e,
-                          "compact_doc: existence lookup failed; compaction skipped");
-                    return Ok(());
-                }
-            }
+        if is_durable_doc(doc_name) && !self.storage.doc_exists(doc_name).await? {
+            debug!(
+                doc = doc_name,
+                "compact_doc: never written, nothing to store"
+            );
+            return Ok(());
         }
         #[cfg(test)]
         Self::pause_at(&self.pauses.compact).await;

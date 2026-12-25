@@ -1079,9 +1079,9 @@ async fn establish_p2p_share(
         None => (None, Vec::new()),
     };
     // Every node is looked up in storage before anything is written, so a
-    // failed lookup writes nothing. A node stored on disk is merged, whether or
-    // not it is in memory; one in memory that was never written (a member's
-    // fetch of a listed node brings it in empty) is not stored.
+    // failed lookup writes nothing. A re-share stores only the nodes not found
+    // there; one in memory that was never written (a member's fetch of a listed
+    // node brings it in empty) is not stored.
     let mut node_stored = Vec::with_capacity(node_states.len());
     for (node_id, _) in &node_states {
         let node_doc = mae_sync::kb_node_doc_name(kb_id, node_id);
@@ -1159,20 +1159,14 @@ async fn establish_p2p_share(
             .map_err(|e| DaemonError::Internal(format!("share collection: {e}")))?;
         // Seed each node doc so a joining peer pulls real content, not just the
         // manifest. Same naming + encoding as the TCP `kb/share` path.
-        for ((node_id, state), stored) in node_states.iter().zip(&node_stored) {
+        // Merged, never replaced: a write can reach a node as soon as the
+        // collection that lists it is stored.
+        for (node_id, state) in &node_states {
             let node_doc = mae_sync::kb_node_doc_name(kb_id, node_id);
-            let res = if *stored {
-                doc_store
-                    .apply_update(&node_doc, state, None, CONTROL_SOCKET)
-                    .await
-                    .map(|_| ())
-            } else {
-                doc_store
-                    .share_doc(&node_doc, state, CONTROL_SOCKET)
-                    .await
-                    .map(|_| ())
-            };
-            res.map_err(|e| DaemonError::Internal(format!("seed node '{node_id}': {e}")))?;
+            doc_store
+                .apply_update(&node_doc, state, None, CONTROL_SOCKET)
+                .await
+                .map_err(|e| DaemonError::Internal(format!("seed node '{node_id}': {e}")))?;
         }
         Ok((true, node_states.len()))
     }

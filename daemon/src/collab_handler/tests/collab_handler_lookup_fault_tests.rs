@@ -169,3 +169,122 @@ async fn a_failed_lookup_in_compaction_does_not_fail_a_committed_write() {
         "Committed."
     );
 }
+
+/// `kb/share` of `KB` by its owner, listing `NODE` and sending `nodes`.
+async fn owner_share(
+    store: &Arc<DocStore>,
+    bc: &SharedBroadcaster,
+    nodes: serde_json::Value,
+    docs: &mut HashSet<String>,
+) -> JsonRpcResponse {
+    let mut coll = KbCollectionDoc::new_owned(KB, "owner", "owner");
+    coll.add_node(NODE, NODE);
+    let msg = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"kb/share",
+        "params":{"kb_id": KB, "name": KB, "creator": "owner",
+            "collection_state": update_to_base64(&coll.encode_state()),
+            "nodes": nodes}});
+    let owner = fp("owner");
+    dispatch_as(store, bc, Some("owner"), Some(&owner), msg, docs).await
+}
+
+/// A member's `kb/node_update` that lands on a listed, not yet stored node
+/// between the re-share's lookup of it and its store of it is not replaced.
+#[tokio::test]
+async fn a_members_write_landing_during_a_kb_reshare_survives_it() {
+    let backend = armed_backend();
+    let store = Arc::new(DocStore::new(backend.clone(), 500));
+    let bc = test_broadcaster();
+    let (mut owner_docs, mut member_docs) = (HashSet::new(), HashSet::new());
+    let r = owner_share(&store, &bc, serde_json::json!([]), &mut owner_docs).await;
+    assert!(r.error.is_none(), "first share: {r:?}");
+    let member = fp("member");
+    let owner = fp("owner");
+    let add = kb_member_msg("kb/add_member", KB, &member, Some("editor"));
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("owner"),
+        Some(&owner),
+        add,
+        &mut owner_docs,
+    )
+    .await;
+    assert!(r.error.is_none(), "add member: {r:?}");
+
+    let (looked_up, write_done) = (
+        Arc::new(tokio::sync::Barrier::new(2)),
+        Arc::new(tokio::sync::Barrier::new(2)),
+    );
+    *backend.kbn_rendezvous.lock().unwrap() = Some((looked_up.clone(), write_done.clone()));
+    let cid = derive_kb_client_id(&member, 0);
+    let write = KbNodeDoc::new_with_client_id(NODE, "N", "MEMBER-WRITE", &[], cid).encode_state();
+    let msg = serde_json::json!({"jsonrpc":"2.0","id":2,"method":"kb/node_update",
+        "params":{"kb_id": KB, "node_id": NODE, "update": update_to_base64(&write)}});
+    let writes = async {
+        let wait = std::time::Duration::from_secs(10);
+        let reached = tokio::time::timeout(wait, looked_up.wait()).await;
+        assert!(reached.is_ok(), "the re-share never looked up the node");
+        let r = dispatch_as(
+            &store,
+            &bc,
+            Some("member"),
+            Some(&member),
+            msg,
+            &mut member_docs,
+        )
+        .await;
+        write_done.wait().await;
+        r
+    };
+    let sent = KbNodeDoc::new(NODE, "N", "ORIGINAL", &[]).encode_state();
+    let nodes = serde_json::json!([{"id": NODE, "state": update_to_base64(&sent)}]);
+    let (reshared, written) =
+        tokio::join!(owner_share(&store, &bc, nodes, &mut owner_docs), writes);
+    assert!(written.error.is_none(), "the member's write: {written:?}");
+    assert!(reshared.error.is_none(), "the re-share: {reshared:?}");
+
+    // Two lineages of one node: which body shows is the CRDT's choice. The
+    // stored document must carry every operation of the member's write.
+    let cold = Arc::new(DocStore::new(backend.clone(), 500));
+    let stored = cold.encode_state(&node_doc()).await.unwrap();
+    let have = KbNodeDoc::from_bytes(&stored).unwrap().state_vector();
+    let want = KbNodeDoc::from_bytes(&write).unwrap().state_vector();
+    let clocks = mae_sync::compare_state_vectors(&have, &want)
+        .unwrap()
+        .clocks;
+    let lost = |s: &mae_sync::ClockStatus| {
+        matches!(
+            s,
+            mae_sync::ClockStatus::Behind(_) | mae_sync::ClockStatus::RemoteOnly
+        )
+    };
+    assert!(
+        !clocks.iter().any(|(_, s)| lost(s)),
+        "the member's write was lost: {clocks:?}"
+    );
+}
+
+/// A write that committed reports success when the compaction after it fails,
+/// and its content is stored.
+#[tokio::test]
+async fn a_failed_compaction_does_not_fail_a_committed_write() {
+    let backend = armed_backend();
+    drop(stored_kb(&backend, "Body.").await);
+    let store = Arc::new(DocStore::new(backend.clone(), 1));
+    let base = store.encode_state(&node_doc()).await.unwrap();
+    let update = KbNodeDoc::from_bytes(&base).unwrap().set_body("Committed.");
+    backend.fail_compactions.store(true, Ordering::SeqCst);
+    let applied = store
+        .apply_update(&node_doc(), &update, None, TEST_BY)
+        .await;
+    assert!(
+        applied.is_ok(),
+        "committed, reported failed: {:?}",
+        applied.err()
+    );
+    let cold = Arc::new(DocStore::new(backend.clone(), 500));
+    assert_eq!(
+        body(&cold.encode_state(&node_doc()).await.unwrap()),
+        "Committed."
+    );
+}

@@ -17,6 +17,24 @@ fn collection_state_param(params: &serde_json::Value) -> Result<Vec<u8>, McpErro
     base64_to_update(b64).map_err(|e| invalid(format!("invalid collection_state base64: {e}")))
 }
 
+/// `kb/share`'s node docs as `(node_id, state)`. An entry with no id, no state
+/// or a state that is not base64 is skipped.
+fn node_states_param(session_id: u64, params: &serde_json::Value) -> Vec<(&str, Vec<u8>)> {
+    let entries = params["nodes"].as_array().into_iter().flatten();
+    entries
+        .filter_map(|node| {
+            let node_id = node["id"].as_str()?;
+            match base64_to_update(node["state"].as_str()?) {
+                Ok(state) => Some((node_id, state)),
+                Err(e) => {
+                    warn!(session = session_id, node_id, error = %e, "kb/share: skipping node with invalid base64");
+                    None
+                }
+            }
+        })
+        .collect()
+}
+
 /// The caller of `kb/share` and `kb/join`: session, principal, the session's
 /// key (absent for a bearer or `none` session) and transport.
 pub(super) type KbCaller<'a> = (u64, Option<&'a str>, Option<&'a [u8; 32]>, Transport);
@@ -98,6 +116,7 @@ pub(super) async fn handle_kb_share(
     // every trusted member. PRESERVE an existing collection; create it only
     // on the FIRST share. Membership changes flow through the dedicated
     // member/approve/policy methods, never through re-share.
+    let nodes = node_states_param(session_id, params);
     let exists = {
         // One first share of a KB at a time: a second share waits here, then
         // sees the KB as existing and is checked as a re-share below.
@@ -112,6 +131,18 @@ pub(super) async fn handle_kb_share(
                 );
             }
         };
+        // Every node is looked up before anything is written, so a store that
+        // cannot be read refuses the share with nothing written. The answers
+        // decide nothing: each node is merged below, stored or not.
+        for (node_id, _) in &nodes {
+            let node_doc = mae_sync::kb_node_doc_name(&kb_id, node_id);
+            if let Err(e) = doc_store.try_is_stored(&node_doc).await {
+                return JsonRpcResponse::error(
+                    id,
+                    McpError::internal_fault(format!("failed to look up node doc: {e}")),
+                );
+            }
+        }
         if !exists {
             if let Err(e) = doc_store
                 .share_doc(&collection_doc, &collection_bytes, who.1)
@@ -161,64 +192,27 @@ pub(super) async fn handle_kb_share(
     widen_share_transport(doc_store, broadcaster, who, &kb_id, params).await;
 
     // Store each node doc.
-    let nodes = params["nodes"].as_array();
     let mut node_count: u64 = 0;
-    if let Some(node_arr) = nodes {
-        for node in node_arr {
-            let node_id = match node["id"].as_str() {
-                Some(s) => s,
-                None => continue,
-            };
-            let state_b64 = match node["state"].as_str() {
-                Some(s) => s,
-                None => continue,
-            };
-            let state_bytes = match base64_to_update(state_b64) {
-                Ok(b) => b,
-                Err(e) => {
-                    warn!(session = session_id, node_id, error = %e, "kb/share: skipping node with invalid base64");
-                    continue;
-                }
-            };
-            let node_doc = mae_sync::kb_node_doc_name(&kb_id, node_id);
-            // ADR-020 B-12: MERGE onto an existing node instead of
-            // delete+replace, so an owner re-share does not reset the node's
-            // CRDT lineage or clobber peer edits the owner hasn't seen yet.
-            // Post-B-16 the owner's lineage is stable + persisted, so this is
-            // a clean idempotent merge. Create fresh only on the first share.
-            // A node stored on disk is merged, like one in memory.
-            let exists = match doc_store.try_has_durable_doc(&node_doc).await {
-                Ok(exists) => exists,
-                Err(e) => {
-                    return JsonRpcResponse::error(
-                        id,
-                        McpError::internal_fault(format!("failed to look up node doc: {e}")),
-                    );
-                }
-            };
-            let node_res = if exists {
-                doc_store
-                    .apply_update(&node_doc, &state_bytes, None, who.1)
-                    .await
-                    .map(|_| ())
-            } else {
-                doc_store
-                    .share_doc(&node_doc, &state_bytes, who.1)
-                    .await
-                    .map(|_| ())
-            };
-            if let Err(e) = node_res {
-                warn!(session = session_id, node_id, error = %e, "kb/share: failed to share node doc");
-                continue;
-            }
-            session_docs.insert(node_doc.clone());
-            let _ = doc_store.track_client_connect(&node_doc).await;
-            broadcaster
-                .lock()
-                .unwrap()
-                .subscribe_doc(session_id, &node_doc);
-            node_count += 1;
+    for (node_id, state_bytes) in &nodes {
+        let node_doc = mae_sync::kb_node_doc_name(&kb_id, node_id);
+        // ADR-020 B-12: MERGE, never delete+replace, so an owner re-share does
+        // not reset a node's CRDT lineage or clobber edits the owner has not
+        // seen, including one that lands on a not-yet-stored node while this
+        // share runs. A node with no document is created by the merge.
+        if let Err(e) = doc_store
+            .apply_update(&node_doc, state_bytes, None, who.1)
+            .await
+        {
+            warn!(session = session_id, node_id, error = %e, "kb/share: failed to share node doc");
+            continue;
         }
+        session_docs.insert(node_doc.clone());
+        let _ = doc_store.track_client_connect(&node_doc).await;
+        broadcaster
+            .lock()
+            .unwrap()
+            .subscribe_doc(session_id, &node_doc);
+        node_count += 1;
     }
 
     // Store KB metadata.
