@@ -48,6 +48,9 @@ async fn a_member_reads_exactly_while_a_member() {
         .await
         .unwrap();
     assert_eq!(out["signed_oplog"], true);
+    assert_eq!(out["action"], "add", "{out}");
+    assert_eq!(out["added"], true, "{out}");
+    assert!(out.get("removed").is_none(), "{out}");
     assert!(reads(&store, &editor_a).await, "a viewer reads");
     let (owner, members) = operator_list_members(&store, KB).await.unwrap();
     assert_eq!(owner, daemon.fingerprint());
@@ -56,16 +59,22 @@ async fn a_member_reads_exactly_while_a_member() {
         "{members:?}"
     );
 
-    let out = operator_change_membership(
-        &store,
-        &daemon,
-        KB,
-        OperatorMemberOp::Remove { member: &fp },
-    )
-    .await
-    .unwrap();
+    let remove = || {
+        operator_change_membership(
+            &store,
+            &daemon,
+            KB,
+            OperatorMemberOp::Remove { member: &fp },
+        )
+    };
+    let out = remove().await.unwrap();
     assert_eq!(out["signed_oplog"], true);
+    assert_eq!(out["action"], "remove", "{out}");
+    assert_eq!(out["removed"], true, "{out}");
     assert!(!reads(&store, &editor_a).await, "removed, no longer reads");
+    // The operator command refuses a second removal outright.
+    let again = remove().await.unwrap_err();
+    assert!(again.contains("is not a member"), "{again}");
 }
 
 /// An add with no label: the shape every refusal case uses.
@@ -264,10 +273,11 @@ async fn a_running_daemon_takes_membership_changes_on_its_operator_socket() {
         .any(|m| m["member"] == json!(fp) && m["role"] == "viewer"));
 
     let rm = json!({"kb_id": KB, "member": fp});
-    crate::operator_socket::request(&path, "member.remove", rm)
+    let out = crate::operator_socket::request(&path, "member.remove", rm)
         .await
         .unwrap()
         .unwrap();
+    assert_eq!(out["removed"], true, "{out}");
     assert!(!reads(&store, &editor_a).await, "removed at once");
 
     for method in ["kb/query.get", "member.grant_owner", ""] {
@@ -322,4 +332,35 @@ async fn the_socket_directory_is_never_a_symlink() {
             .is_none(),
         "nothing created there"
     );
+}
+
+/// `kb/remove_member` succeeds for a key that is not on the member list, and
+/// says it removed nobody (#1086). Kills an answer that reports every removal
+/// as one that removed somebody.
+#[tokio::test]
+async fn a_removal_over_rpc_says_whether_anyone_was_removed() {
+    use crate::collab_handler::tests::{dispatch_as, kb_member_msg, test_broadcaster};
+    let r = fixture_repo(&fixture_files());
+    let (store, daemon, _) = seeded(&r).await;
+    let bc = test_broadcaster();
+    let mut docs = std::collections::HashSet::new();
+    let owner = daemon.fingerprint();
+    let member = Identity::generate("viewer").fingerprint();
+    for (method, removed) in [
+        ("kb/remove_member", Some(false)),
+        ("kb/add_member", None),
+        ("kb/remove_member", Some(true)),
+        ("kb/remove_member", Some(false)),
+    ] {
+        let msg = kb_member_msg(method, KB, &member, Some("viewer"));
+        let resp = dispatch_as(&store, &bc, Some("daemon"), Some(&owner), msg, &mut docs).await;
+        let out = resp.result.expect("the owner manages members");
+        assert_eq!(
+            out.get("removed"),
+            removed.map(|b| json!(b)).as_ref(),
+            "{out}"
+        );
+        let action = if removed.is_some() { "remove" } else { "add" };
+        assert_eq!(out["action"], action, "{out}");
+    }
 }

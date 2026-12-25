@@ -56,6 +56,79 @@
   ],
   "refusals": [
     {
+      "case": "an author, not acknowledged",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 71,
+        "method": "kb/review.approve",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "revision_id": "rv-01a7c2-1"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 71,
+        "error": {
+          "code": -32603,
+          "message": "an author acting on their own revision must acknowledge it",
+          "data": {
+            "kind": "author_cannot_approve",
+            "acknowledgeable": true
+          }
+        }
+      }
+    },
+    {
+      "case": "the authors cannot be established, not acknowledged",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 72,
+        "method": "kb/review.approve",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "revision_id": "rv-01a7c2-1"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 72,
+        "error": {
+          "code": -32603,
+          "message": "the authors of this revision cannot be established",
+          "data": {
+            "kind": "authors_unknown",
+            "acknowledgeable": true
+          }
+        }
+      }
+    },
+    {
+      "case": "forbid_self_approval: an author or unknown authors, acknowledged or not",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 73,
+        "method": "kb/review.approve",
+        "params": {
+          "kb_id": "0b8c5d0e-3f4a-4c61-9d2e-5a7b8c9d0e1f",
+          "revision_id": "rv-01a7c2-1"
+        }
+      },
+      "response": {
+        "jsonrpc": "2.0",
+        "id": 73,
+        "error": {
+          "code": -32603,
+          "message": "this KB's review policy forbids self-approval",
+          "data": {
+            "kind": "author_cannot_approve",
+            "acknowledgeable": false,
+            "policy": "forbid_self_approval"
+          }
+        }
+      }
+    },
+    {
       "case": "not on the approver list",
       "request": {
         "jsonrpc": "2.0",
