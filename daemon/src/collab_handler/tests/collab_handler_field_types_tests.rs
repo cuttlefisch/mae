@@ -168,3 +168,83 @@ async fn an_evicted_node_is_checked_against_its_stored_state() {
         assert_eq!(title_now(&store).await, "Real title", "{method}");
     }
 }
+
+/// #1111 review item 2: the collection's E2E flag alone (on a KB with no
+/// anchor, where no owner signature can be checked, or a flag written before
+/// the signed-switch check) does not make a KB E2E for this check, which
+/// skips only the nodes the daemon cannot read. A mistyped update is still
+/// refused on both paths.
+#[tokio::test]
+async fn a_flag_only_e2e_kb_still_has_its_node_fields_checked() {
+    for method in ["kb/node_update", "sync/update"] {
+        let store = test_doc_store();
+        let bc = test_broadcaster();
+        let mut docs = HashSet::new();
+        let owner = fp("alice");
+        let r = kb_share_as(
+            &store,
+            &bc,
+            Some("alice"),
+            Some(&owner),
+            KB,
+            "alice",
+            &mut docs,
+        )
+        .await;
+        assert!(r.error.is_none(), "{:?}", r.error);
+        let cid = derive_kb_client_id(&owner, 0);
+        let good =
+            mae_sync::kb::KbNodeDoc::new_with_client_id(NODE, "Real title", "body\n", &[], cid)
+                .encode_state();
+        let r = dispatch_as(
+            &store,
+            &bc,
+            Some("alice"),
+            Some(&owner),
+            update_msg(method, &good),
+            &mut docs,
+        )
+        .await;
+        assert!(r.error.is_none(), "{method}: {:?}", r.error);
+
+        // The flag alone, as any writer of the collection could set it.
+        let name = format!("kbc:{KB}");
+        let mut coll =
+            KbCollectionDoc::from_bytes(&store.encode_state(&name).await.unwrap()).unwrap();
+        let flip = coll.set_encryption(mae_sync::kb::Encryption::E2e);
+        store
+            .apply_update(
+                &name,
+                &flip,
+                None,
+                crate::doc_editors::Attribution::Principal("x"),
+            )
+            .await
+            .expect("no anchor: the flag is not refused");
+        assert!(
+            store.collection_is_e2e(KB, &coll).await,
+            "reads E2E, failing closed"
+        );
+        assert!(!store.signed_e2e(KB, &coll).await);
+
+        let base = store.encode_state(&node_doc()).await.unwrap();
+        let r = dispatch_as(
+            &store,
+            &bc,
+            Some("alice"),
+            Some(&owner),
+            update_msg(method, &mistyped_title(&base)),
+            &mut docs,
+        )
+        .await;
+        let err = r
+            .error
+            .unwrap_or_else(|| panic!("{method}: a mistyped title was accepted"));
+        assert_eq!(
+            err.data.expect("kinded")["kind"],
+            "invalid_field",
+            "{method}"
+        );
+        assert_eq!(title_now(&store).await, "Real title", "{method}");
+    }
+}

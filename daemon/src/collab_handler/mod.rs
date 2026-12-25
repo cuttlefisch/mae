@@ -1213,8 +1213,13 @@ fn admission_kind(e: &mae_sync::content_ops::AdmissionError) -> RefusalKind {
 }
 
 /// Whether `kb_id`'s content is E2E encrypted, by its signed op-log or its
-/// collection: the daemon cannot read such content, so checks and history
-/// that need the plaintext stand aside for it.
+/// collection's flag (either one: fail closed). For decisions that WITHHOLD on
+/// an E2E KB: keep no plaintext version, serve no history, refuse a review.
+///
+/// @ai-caution: [security] Never for a decision that grants or skips a check
+/// because the KB is E2E: the flag is unsigned and any writer of the
+/// collection can set it. Those read [`DocStore::signed_e2e`] (#1111 review:
+/// the published view's reader test and the node field-type check did not).
 pub(crate) async fn kb_is_e2e(doc_store: &DocStore, kb_id: &str, coll: &KbCollectionDoc) -> bool {
     doc_store.collection_is_e2e(kb_id, coll).await
 }
@@ -1224,8 +1229,9 @@ pub(crate) async fn kb_is_e2e(doc_store: &DocStore, kb_id: &str, coll: &KbCollec
 /// the update and before anything is persisted. `replace` checks the update
 /// alone (a purge-and-recreate), against the document it replaces. Only a
 /// violation the update INTRODUCES
-/// counts, so a legacy document stays writable. E2E KBs are not checked: the
-/// daemon cannot read their nodes. A document or update that does not decode
+/// counts, so a legacy document stays writable. E2E KBs (by the owner's signed
+/// switch, never the unsigned flag) are not checked: the daemon cannot read
+/// their nodes. A document or update that does not decode
 /// is left to the write path's own validation.
 ///
 /// Where it runs: on writes this daemon accepts from a client (`kb/node_update`,
@@ -1252,7 +1258,9 @@ pub(crate) async fn refuse_mistyped_node_update(
             Err(_) => return Ok(()),
         },
     };
-    if kb_is_e2e(doc_store, kb_id, coll).await {
+    // Skipped only where the owner's signed switch made the KB E2E (#1111
+    // review): skipping a check grants, so the unsigned flag must not.
+    if doc_store.signed_e2e(kb_id, coll).await {
         return Ok(());
     }
     // The base is the document as storage holds it: an idle-evicted node is
@@ -1519,7 +1527,7 @@ async fn seed_genesis(
     coll: &mut KbCollectionDoc,
     signer: &mae_mcp::identity::Identity,
 ) -> Result<(), String> {
-    if coll.oplog_head().is_some() {
+    if coll.oplog_head(kb_id).is_some() {
         return Ok(());
     }
     let owner = signer.fingerprint();
@@ -1591,7 +1599,7 @@ async fn append_signed_revoke(
     let signer = doc_store.signer().ok_or_else(|| {
         McpError::signer_unavailable("no signing identity (psk/none mode cannot revoke)".into())
     })?;
-    if coll.oplog_head().is_none() {
+    if coll.oplog_head(kb_id).is_none() {
         return Err(McpError::signer_unavailable(format!(
             "KB '{kb_id}' has no signed membership log"
         )));

@@ -239,6 +239,10 @@ pub struct DocStore {
     e2e_switches_refused: std::sync::atomic::AtomicU64,
     /// The per-KB rate limit on those refusals' warnings.
     e2e_refusal_log: e2e_switch::RefusalLog,
+    /// Writes refused for setting the E2E flag the signed op-log does not
+    /// hold (#1111), and the per-KB rate limit on their warnings.
+    unsigned_e2e_switches_refused: std::sync::atomic::AtomicU64,
+    unsigned_e2e_refusal_log: e2e_switch::RefusalLog,
     /// KB → whether it reads as E2E, and what that was decided on.
     e2e_known: e2e_switch::KnownE2e,
     /// Test seams: one-shot pauses at the points where the races between a
@@ -496,6 +500,8 @@ impl DocStore {
                 .collect(),
             e2e_switches_refused: std::sync::atomic::AtomicU64::new(0),
             e2e_refusal_log: e2e_switch::RefusalLog::default(),
+            unsigned_e2e_switches_refused: std::sync::atomic::AtomicU64::new(0),
+            unsigned_e2e_refusal_log: e2e_switch::RefusalLog::default(),
             e2e_known: e2e_switch::KnownE2e::default(),
             #[cfg(test)]
             pauses: Pauses::default(),
@@ -1115,7 +1121,7 @@ impl DocStore {
         // it BEFORE the inputs, so a block landing while this derives is seen at
         // the insert below.
         let generation = self.kb_access_generation(kb_id);
-        let ops = coll.oplog_ops();
+        let ops = coll.oplog_ops(kb_id);
         let governance = derive_governance(&ops, anchor);
         let view = self.membership_view_for(kb_id).await;
         let members = derive_valid_members_governed(&ops, anchor, now, governance, &view);

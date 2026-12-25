@@ -1,0 +1,226 @@
+# #1111 (ADR-039 D2): a switch to E2E is the owner's signed SetEncryption,
+# never the collection's unsigned flag. A write that sets the flag while the
+# signed op-log (read under the KB's content anchor) does not hold the
+# owner's switch is refused, and the node-list guard's title blank reads the
+# signed log alone. One mutant per guard; each names the test that must
+# catch it. Tests: daemon/src/doc_store_e2e_switch_signed_tests.rs (--lib)
+# and daemon/src/dialer_manifest_tests.rs (--bin). Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "e2e-switch-signed/flag-without-signed-op-accepted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_unsigned_or_forged_flip_to_e2e_is_refused_where_nothing_is_held)"
+ref = "#1111: the flag alone, a member's op or a forged one is not a switch"
+[[mutant.edit]]
+file = "daemon/src/doc_store_e2e_switch.rs"
+find = '''        let anchor = self.content_anchor_in(kb_id, after).await?;
+        if signed_e2e_under(kb_id, after, &anchor) {
+            return None;
+        }'''
+replace = '''        let anchor = self.content_anchor_in(kb_id, after).await?;
+        if true || signed_e2e_under(kb_id, after, &anchor) {
+            return None;
+        }'''
+
+[[mutant]]
+id = "e2e-switch-signed/fresh-replica-flip-accepted"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(an_unsigned_flip_cannot_blank_titles_on_a_fresh_replica)"
+ref = "#1111: on a fresh mesh replica the unsigned flip ends the session"
+[[mutant.edit]]
+file = "daemon/src/doc_store_e2e_switch.rs"
+find = '''        let anchor = self.content_anchor_in(kb_id, after).await?;
+        if signed_e2e_under(kb_id, after, &anchor) {
+            return None;
+        }'''
+replace = '''        let anchor = self.content_anchor_in(kb_id, after).await?;
+        if true || signed_e2e_under(kb_id, after, &anchor) {
+            return None;
+        }'''
+
+[[mutant]]
+id = "e2e-switch-signed/replace-path-unchecked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_unsigned_or_forged_flip_by_replace_is_refused)"
+ref = "#1111: the replace path (restore_doc, sync/share) refuses the flip too"
+[[mutant.edit]]
+file = "daemon/src/doc_store_e2e_switch.rs"
+find = '''        let after = KbCollectionDoc::from_bytes(after).ok()?;
+        if !self.collection_is_e2e(kb_id, &after).await {
+            return None;
+        }
+        self.switch_refusal_over(kb_id, before, &after).await'''
+replace = '''        let after = KbCollectionDoc::from_bytes(after).ok()?;
+        if !self.collection_is_e2e(kb_id, &after).await || self.state_is_e2e(kb_id, before).await {
+            return None;
+        }
+        self.refuse_switch(kb_id, "write").await'''
+
+[[mutant]]
+id = "e2e-switch-signed/signed-op-read-before-the-write"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_owners_switch_converges_on_every_replica_in_any_order)"
+ref = "#1111: the owner's op is judged in the state the write leaves"
+[[mutant.edit]]
+file = "daemon/src/doc_store_e2e_switch.rs"
+find = '''        let anchor = self.content_anchor_in(kb_id, after).await?;
+        if signed_e2e_under(kb_id, after, &anchor) {
+            return None;
+        }'''
+replace = '''        let anchor = self.content_anchor_in(kb_id, after).await?;
+        if before.is_some_and(|b| signed_e2e_under(kb_id, b, &anchor)) {
+            return None;
+        }'''
+
+[[mutant]]
+id = "e2e-switch-signed/blank-exempt-on-the-flag"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(with_no_anchor_an_unsigned_flag_cannot_blank_titles)"
+ref = "#1111: the title blank is exempt on the signed log only"
+[[mutant.edit]]
+file = "daemon/src/doc_store_node_list_guard.rs"
+find = '''                .state_is_signed_e2e(&base.kb, &after.encode_state())'''
+replace = '''                .state_is_e2e(&base.kb, &after.encode_state())'''
+
+# --- The #1111 review's round. Tests: shared/sync/src/kb/tests/collection_kb_scope_tests.rs
+# (runner editor, -p mae-sync --lib), and in the daemon's --lib:
+# doc_store_e2e_switch_signed_tests.rs, collab_handler_field_types_tests.rs,
+# review/tests/reader_view_tests.rs, collab_handler_rebind_gate_tests.rs.
+
+[[mutant]]
+id = "e2e-switch-signed/oplog-reads-every-kb"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(collection_kb_scope_tests::another_kbs_ops_replayed_into_a_kb_count_for_nothing)"
+ref = "ADR-026 Amendment 1: another KB's ops, replayed into a KB, count for nothing"
+[[mutant.edit]]
+file = "shared/sync/src/kb/collection_oplog.rs"
+find = '''        ops.retain(|o| o.op.kb_id == kb_id);
+'''
+replace = ''''''
+
+[[mutant]]
+id = "e2e-switch-signed/derive-counts-every-kb"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(collection_kb_scope_tests::a_derivation_counts_only_its_genesis_kbs_ops)"
+ref = "ADR-026 Amendment 1: a derivation keeps only its genesis's KB's ops"
+[[mutant.edit]]
+file = "shared/sync/src/membership.rs"
+find = '''    crypto.retain(|o| o.op.kb_id == genesis.op.kb_id);
+'''
+replace = ''''''
+
+[[mutant]]
+id = "e2e-switch-signed/genesis-only-on-an-empty-log"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(collection_kb_scope_tests::the_owner_switches_a_log_a_member_rooted_and_admits_after_it)"
+ref = "#1111 review: a member-rooted log does not stop the owner's switch"
+[[mutant.edit]]
+file = "shared/sync/src/kb/collection_crypto.rs"
+find = '''        if unrooted {'''
+replace = '''        if self.oplog_head(kb_id).is_none() {'''
+
+[[mutant]]
+id = "e2e-switch-signed/genesis-only-on-an-empty-log-daemon"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_owners_switch_lands_on_a_log_a_member_rooted)"
+ref = "#1111 review: on a member-rooted log the owner's switch lands on the daemon"
+[[mutant.edit]]
+file = "shared/sync/src/kb/collection_crypto.rs"
+find = '''        if unrooted {'''
+replace = '''        if self.oplog_head(kb_id).is_none() {'''
+
+[[mutant]]
+id = "e2e-switch-signed/head-off-the-rooted-chain"
+runner = "editor"
+targets = ["-p", "mae-sync", "--lib"]
+filter = "test(collection_kb_scope_tests::the_owner_switches_a_log_a_member_rooted_and_admits_after_it)"
+ref = "ADR-026 Amendment 1 A1.2: an admit never chains onto a tip outside the rooted chain"
+[[mutant.edit]]
+file = "shared/sync/src/kb/collection_oplog.rs"
+find = '''        let pool = rooted_chain(&valid, &self.owner());'''
+replace = '''        let pool = valid.clone();'''
+
+[[mutant]]
+id = "e2e-switch-signed/other-kbs-switch-counts"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(another_kbs_signed_switch_replayed_here_is_refused)"
+ref = "#1111 review: the owner's switch of another of its KBs is not this KB's"
+[[mutant.edit]]
+file = "daemon/src/doc_store_e2e_switch.rs"
+find = '''derive_encryption(&coll.oplog_ops(kb_id), anchor)'''
+replace = '''derive_encryption(&coll.oplog_ops_any_kb(), anchor)'''
+[[mutant.edit]]
+file = "shared/sync/src/membership.rs"
+find = '''    crypto.retain(|o| o.op.kb_id == genesis.op.kb_id);
+'''
+replace = ''''''
+
+[[mutant]]
+id = "e2e-switch-signed/reader-on-the-flag"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_flag_only_e2e_kb_still_shows_its_reader_the_published_view_only)"
+ref = "#1111 review: the unsigned flag never makes a viewer a full member"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/published_view.rs"
+find = '''    if doc_store.signed_e2e(kb_id, &coll).await {
+        return false;
+    }'''
+replace = '''    if kb_is_e2e(doc_store, kb_id, &coll).await {
+        return false;
+    }'''
+
+[[mutant]]
+id = "e2e-switch-signed/field-check-skipped-on-the-flag"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_flag_only_e2e_kb_still_has_its_node_fields_checked)"
+ref = "#1111 review: the unsigned flag never skips the node field-type check"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/mod.rs"
+find = '''    if doc_store.signed_e2e(kb_id, coll).await {
+        return Ok(());
+    }'''
+replace = '''    if kb_is_e2e(doc_store, kb_id, coll).await {
+        return Ok(());
+    }'''
+
+[[mutant]]
+id = "e2e-switch-signed/gate-stores-another-kbs-op"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(member_self_rebind_signed_for_another_kb_is_rejected)"
+ref = "ADR-026 Amendment 1: the self-service gate refuses another KB's op"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/access.rs"
+find = '''        if o.op.kb_id != kb_id {
+            return Err(format!('''
+replace = '''        if false {
+            return Err(format!('''
+
+[[mutant]]
+id = "e2e-switch-signed/split-flag-judged-on-before"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_owners_switch_lands_on_every_honest_delivery_and_a_split_flag_is_refused)"
+ref = "#1111 review item 4: every honest delivery of the switch lands"
+[[mutant.edit]]
+file = "daemon/src/doc_store_e2e_switch.rs"
+find = '''        let anchor = self.content_anchor_in(kb_id, after).await?;
+        if signed_e2e_under(kb_id, after, &anchor) {
+            return None;
+        }'''
+replace = '''        let anchor = self.content_anchor_in(kb_id, after).await?;
+        if before.is_some_and(|b| signed_e2e_under(kb_id, b, &anchor)) {
+            return None;
+        }'''

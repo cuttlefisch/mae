@@ -707,3 +707,32 @@ async fn a_reader_cannot_fetch_an_artifact_by_naming_another_kbs_document() {
     let r = collab(&env, &env.viewer, "kb/fetch_artifact", p).await;
     assert!(refused(&r), "{r}");
 }
+
+/// #1111 review item 2: a review-enabled KB whose collection carries the E2E
+/// flag alone (no anchor to check an owner's signature, or a flag written
+/// before the signed-switch check) is not E2E for the published view: its
+/// viewer is still a reader, joins with no document and cannot sync one,
+/// while the editor joins in full.
+#[tokio::test]
+async fn a_flag_only_e2e_kb_still_shows_its_reader_the_published_view_only() {
+    let env = env().await;
+    policy(&env, json!({})).await;
+    let name = format!("kbc:{KB}");
+    let mut coll =
+        KbCollectionDoc::from_bytes(&env.store.encode_state(&name).await.unwrap()).unwrap();
+    let flip = coll.set_encryption(mae_sync::kb::Encryption::E2e);
+    env.store
+        .apply_update(&name, &flip, None, Attribution::Principal("x"))
+        .await
+        .expect("no anchor: the flag is not refused");
+    assert!(env.store.collection_is_e2e(KB, &coll).await);
+
+    let r = collab(&env, &env.viewer, "kb/join", json!({"kb_id": KB})).await;
+    assert_eq!(r["result"]["published_view_only"], true, "{r}");
+    assert!(r["result"].get("collection_state").is_none(), "{r}");
+    let node = mae_sync::kb_node_doc_name(KB, "n1");
+    let r = collab(&env, &env.viewer, "sync/full_state", json!({"doc": node})).await;
+    assert!(refused(&r), "{r}");
+    let e = collab(&env, &env.editor, "kb/join", json!({"kb_id": KB})).await;
+    assert_eq!(e["result"]["published_view_only"], false, "{e}");
+}

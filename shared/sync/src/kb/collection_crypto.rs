@@ -13,7 +13,7 @@ impl KbCollectionDoc {
     /// collection delta (a state-vector diff), all of:
     /// - the **genesis owner self-admit** (the trust anchor `derive_*` require), carrying
     ///   the owner's **self-wrapped** content key so the owner can recover it (skipped if
-    ///   the op-log already has a genesis — idempotent);
+    ///   the op-log already has the owner's genesis — idempotent);
     /// - the signed **`SetEncryption("e2e")`** op — the monotonic, anti-downgrade mode
     ///   source read by [`crate::membership::derive_encryption`] (ADR-039 F2);
     /// - the unsigned `Encryption::E2e` flag, for backward-compat display only (the
@@ -32,8 +32,17 @@ impl KbCollectionDoc {
         now: u64,
     ) -> Vec<u8> {
         let sv = self.state_vector();
-        // Genesis self-admit (anchor) carrying the owner's wrapped key — only if absent.
-        if self.oplog_head().is_none() {
+        // Genesis self-admit (anchor) carrying the owner's wrapped key — only if the
+        // KB has none its owner signed. Not "only if the log is empty": a member's
+        // own self-`Rebind` appended to a KB with no genesis leaves a log with ops
+        // and no root, and the switch below counts only under a genesis
+        // (`derive_encryption`), so skipping it there would leave the owner a KB it
+        // can never switch (#1111 review). A rotated owner's KB keeps its
+        // original genesis (the collection's owner is still that one).
+        let ops = self.oplog_ops(kb_id);
+        let unrooted = crate::membership::owner_anchor_pubkey(&ops, owner_fp).is_none()
+            && crate::membership::owner_anchor_pubkey(&ops, &self.owner()).is_none();
+        if unrooted {
             let mut g = self.build_membership_op(
                 kb_id,
                 MembershipAction::Admit,
@@ -45,6 +54,8 @@ impl KbCollectionDoc {
                 None,
                 0,
             );
+            // A root, whatever the log already holds.
+            g.prev_hash = String::new();
             g.wrapped_key = Some(self_wrapped_key);
             let sig = g.sign(owner_secret);
             self.append_signed_op(&g, &sig, owner_pubkey);
@@ -149,7 +160,7 @@ impl KbCollectionDoc {
         let sv = self.state_vector();
         // Snapshot the authoritative attributes BEFORE the Remove so each re-key Admit can
         // re-assert them verbatim (the op-log is the source of truth; `owner_pubkey` anchors).
-        let ops = self.oplog_ops();
+        let ops = self.oplog_ops(kb_id);
         let governance = crate::membership::derive_governance(&ops, owner_pubkey);
         let members = crate::membership::derive_valid_members_governed(
             &ops,
@@ -357,7 +368,7 @@ impl KbCollectionDoc {
         // Read the successor's inherited attributes from the post-rebind derived membership
         // (the rebind already aliased old→new with old's role/epoch). Anchor on the GENESIS
         // owner pubkey — the successor is not the anchor. Fall back defensively.
-        let ops = self.oplog_ops();
+        let ops = self.oplog_ops(kb_id);
         let governance = crate::membership::derive_governance(&ops, anchor_pubkey);
         let members = crate::membership::derive_valid_members_governed(
             &ops,

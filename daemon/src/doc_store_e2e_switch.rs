@@ -35,6 +35,27 @@
 //! read back from storage, which holds exactly the document minus this update
 //! (`restore_from_storage`).
 //!
+//! **Only the owner's signed op switches a KB (#1111, ADR-039 D2).** The
+//! collection's `encryption` flag is unsigned display state: any writer of the
+//! collection can set it. So a write that sets it, on a KB whose anchor is
+//! known, is refused ([`StorageError::UnsignedE2eSwitch`]) unless the signed
+//! op-log it leaves holds the owner's `SetEncryption("e2e")`; the editor's
+//! switch (`author_e2e_genesis`) writes both in one update, and no honest
+//! relay splits them (a forwarded update is the one received, a pull a
+//! state-vector diff carrying every block the receiver lacks); this yrs would
+//! integrate a flag that arrived ahead of its op, so such a write is judged,
+//! and refused, as the flag alone. Only the KB's own signed op counts: the
+//! owner's switch of another of its KBs, replayed into this collection, is not
+//! this one's (ADR-026 Amendment 1). And a decision that *grants* or skips
+//! something because a KB is E2E (the node-list guard's title blank, the
+//! published view's reader test, the node field-type check) reads the signed
+//! log alone ([`DocStore::signed_e2e`]), never the flag. Decisions that *withhold* (keep no plaintext version, refuse a
+//! review) keep reading either one, failing closed. Where the anchor is
+//! unknown nothing can verify an owner's signature (ADR-039 D4: no anchor
+//! taken from the collection itself), so a flag set there is judged by the
+//! plaintext guard alone, as before, and grants nothing. A mesh replica
+//! always knows it: the dialer records it from the ticket before it pulls.
+//!
 //! **The anchor.** "E2E by the signed op-log" needs the KB's content anchor,
 //! which lives outside the collection: while it is unknown, an owner-signed
 //! `SetEncryption` reads as plaintext, and a write carrying it without the
@@ -226,7 +247,27 @@ impl DocStore {
     /// Whether `kb_id`'s content is E2E encrypted, by its signed op-log or
     /// its collection's own flag (either one: fail closed).
     pub async fn collection_is_e2e(&self, kb_id: &str, coll: &KbCollectionDoc) -> bool {
-        is_e2e_under(coll, self.content_anchor_in(kb_id, coll).await)
+        is_e2e_under(kb_id, coll, self.content_anchor_in(kb_id, coll).await)
+    }
+
+    /// Whether `kb_id` is E2E by the owner's signed op-log alone, read under
+    /// its content anchor (ADR-039 D2); `false` while the anchor is unknown.
+    /// The reading for a decision that grants something because the KB is
+    /// E2E: the unsigned flag must never be one (#1111).
+    pub async fn signed_e2e(&self, kb_id: &str, coll: &KbCollectionDoc) -> bool {
+        match self.content_anchor_in(kb_id, coll).await {
+            Some(anchor) => signed_e2e_under(kb_id, coll, &anchor),
+            None => false,
+        }
+    }
+
+    /// [`Self::signed_e2e`] of a collection state; `false` if it does not
+    /// decode.
+    pub(super) async fn state_is_signed_e2e(&self, kb_id: &str, state: &[u8]) -> bool {
+        match KbCollectionDoc::from_bytes(state) {
+            Ok(coll) => self.signed_e2e(kb_id, &coll).await,
+            Err(_) => false,
+        }
     }
 
     pub(super) async fn state_is_e2e(&self, kb_id: &str, state: &[u8]) -> bool {
@@ -244,11 +285,72 @@ impl DocStore {
         before: &[u8],
         after: &[u8],
     ) -> Option<StorageError> {
-        // `after` first: a plaintext KB's write decodes once.
-        if !self.state_is_e2e(kb_id, after).await || self.state_is_e2e(kb_id, before).await {
+        // `after` first: a plaintext KB's write decodes once. A state that
+        // does not decode as a collection is not E2E to any reader either.
+        let after = KbCollectionDoc::from_bytes(after).ok()?;
+        if !self.collection_is_e2e(kb_id, &after).await {
             return None;
         }
-        self.refuse_switch(kb_id, "write").await
+        self.switch_refusal_over(kb_id, before, &after).await
+    }
+
+    /// For a write taking `kbc:{kb_id}` from `before` to `after`, which reads
+    /// as E2E: refused if it switches the KB over plaintext; else, if it sets
+    /// the unsigned flag, refused unless the owner's signed op switched it.
+    async fn switch_refusal_over(
+        &self,
+        kb_id: &str,
+        before: &[u8],
+        after: &KbCollectionDoc,
+    ) -> Option<StorageError> {
+        let before = KbCollectionDoc::from_bytes(before).ok();
+        let was_e2e = match &before {
+            Some(b) => self.collection_is_e2e(kb_id, b).await,
+            None => false,
+        };
+        if !was_e2e {
+            if let Some(refused) = self.refuse_switch(kb_id, "write").await {
+                return Some(refused);
+            }
+        }
+        self.unsigned_flag_refusal(kb_id, before.as_ref(), after)
+            .await
+    }
+
+    /// #1111, ADR-039 D2: the refusal for a write that sets `kbc:{kb_id}`'s
+    /// unsigned E2E flag (unset in `before`, set in `after`) while the signed
+    /// op-log it leaves, read under the KB's content anchor, does not hold the
+    /// owner's `SetEncryption("e2e")`. With no anchor nothing can verify the
+    /// owner, so the flag is left to the plaintext guard (and grants nothing:
+    /// [`Self::signed_e2e`]).
+    async fn unsigned_flag_refusal(
+        &self,
+        kb_id: &str,
+        before: Option<&KbCollectionDoc>,
+        after: &KbCollectionDoc,
+    ) -> Option<StorageError> {
+        let flagged = |c: &KbCollectionDoc| matches!(c.encryption(), mae_sync::kb::Encryption::E2e);
+        if !flagged(after) || before.is_some_and(flagged) {
+            return None;
+        }
+        let anchor = self.content_anchor_in(kb_id, after).await?;
+        if signed_e2e_under(kb_id, after, &anchor) {
+            return None;
+        }
+        self.unsigned_e2e_switches_refused
+            .fetch_add(1, Ordering::Relaxed);
+        if let Some(suppressed) = self.unsigned_e2e_refusal_log.admit(kb_id, Instant::now()) {
+            warn!(
+                kb_id,
+                suppressed,
+                "refused an unsigned switch of the KB to E2E: the encryption flag without the \
+                 owner's signed SetEncryption (suppressed: refusals for this KB not logged since \
+                 the last warning)"
+            );
+        }
+        Some(StorageError::UnsignedE2eSwitch {
+            kb_id: kb_id.to_string(),
+        })
     }
 
     /// For an update just applied in memory to `doc_name`, the collection of
@@ -260,7 +362,8 @@ impl DocStore {
         doc_name: &str,
         sync: &TextSync,
     ) -> Option<StorageError> {
-        if !self.state_is_e2e(kb_id, &sync.encode_state()).await {
+        let after = KbCollectionDoc::from_bytes(&sync.encode_state()).ok()?;
+        if !self.collection_is_e2e(kb_id, &after).await {
             return None;
         }
         let before = match self.load_from_storage(doc_name).await {
@@ -272,10 +375,7 @@ impl DocStore {
                 TextSync::empty_relay().encode_state()
             }
         };
-        if self.state_is_e2e(kb_id, &before).await {
-            return None;
-        }
-        self.refuse_switch(kb_id, "write").await
+        self.switch_refusal_over(kb_id, &before, &after).await
     }
 
     /// Whether recording `anchor` as `kb_id`'s content anchor would switch the
@@ -301,7 +401,7 @@ impl DocStore {
                 return self.refuse_switch_held(kb_id, "anchor").await;
             }
         };
-        if !is_e2e_under(&coll, Some(anchor)) || self.collection_is_e2e(kb_id, &coll).await {
+        if !is_e2e_under(kb_id, &coll, Some(anchor)) || self.collection_is_e2e(kb_id, &coll).await {
             return None;
         }
         self.refuse_switch_held(kb_id, "anchor").await
@@ -399,20 +499,41 @@ impl DocStore {
     pub fn e2e_switch_refusals_logged(&self) -> u64 {
         self.e2e_refusal_log.logged.load(Ordering::Relaxed)
     }
+
+    /// How many writes this store refused for setting a KB's E2E flag without
+    /// the owner's signed switch (#1111) since it opened.
+    pub fn unsigned_e2e_switches_refused(&self) -> u64 {
+        self.unsigned_e2e_switches_refused.load(Ordering::Relaxed)
+    }
 }
 
 /// Whether `coll` is E2E with `anchor` as its content anchor: by its signed
 /// op-log, when there is an anchor, or by its own flag.
-fn is_e2e_under(coll: &KbCollectionDoc, anchor: Option<[u8; 32]>) -> bool {
-    let signed_e2e = anchor.is_some_and(|anchor| {
-        matches!(
-            mae_sync::membership::derive_encryption(&coll.oplog_ops(), &anchor),
-            mae_sync::kb::Encryption::E2e
-        )
-    });
+///
+/// @ai-caution: [security] Fail-closed, for decisions that withhold: the flag
+/// is unsigned, so a decision that grants something on E2E reads
+/// [`signed_e2e_under`] instead (#1111, ADR-039 D2).
+fn is_e2e_under(kb_id: &str, coll: &KbCollectionDoc, anchor: Option<[u8; 32]>) -> bool {
+    let signed_e2e = anchor.is_some_and(|anchor| signed_e2e_under(kb_id, coll, &anchor));
     signed_e2e || matches!(coll.encryption(), mae_sync::kb::Encryption::E2e)
+}
+
+/// Whether `coll`'s signed op-log holds the owner's `SetEncryption("e2e")` for
+/// KB `kb_id`, with `anchor` as its content anchor. Only `kb_id`'s own ops
+/// count: the owner's switch of another of its KBs, replayed into this
+/// collection, verifies under the same anchor and is not this KB's (#1111
+/// review).
+fn signed_e2e_under(kb_id: &str, coll: &KbCollectionDoc, anchor: &[u8; 32]) -> bool {
+    matches!(
+        mae_sync::membership::derive_encryption(&coll.oplog_ops(kb_id), anchor),
+        mae_sync::kb::Encryption::E2e
+    )
 }
 
 #[cfg(test)]
 #[path = "doc_store_e2e_switch_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "doc_store_e2e_switch_signed_tests.rs"]
+mod signed_tests;

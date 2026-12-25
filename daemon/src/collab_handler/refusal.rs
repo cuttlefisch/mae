@@ -194,7 +194,8 @@ pub(crate) fn storage_error(e: crate::storage::StorageError) -> McpError {
             McpError::purged(e.to_string(), purged_at)
         }
         crate::storage::StorageError::KbReadOnly { .. } => McpError::kb_read_only(e.to_string()),
-        crate::storage::StorageError::UnsignedNodeListChange { .. } => {
+        crate::storage::StorageError::UnsignedNodeListChange { .. }
+        | crate::storage::StorageError::UnsignedE2eSwitch { .. } => {
             McpError::signature_required(e.to_string())
         }
         crate::storage::StorageError::TooLarge { size, limit, .. } => {

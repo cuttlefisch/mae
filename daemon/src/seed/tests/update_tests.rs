@@ -515,7 +515,9 @@ async fn every_refusal_writes_nothing() {
 
     let name = format!("kbc:{KB}");
     let mut coll = KbCollectionDoc::from_bytes(&store.encode_state(&name).await.unwrap()).unwrap();
-    let e2e = coll.set_encryption(mae_sync::kb::Encryption::E2e);
+    // The owner's signed switch (#1111: the flag alone is refused).
+    let (fp, pk) = (owner.fingerprint(), owner.public().to_bytes());
+    let e2e = coll.author_e2e_genesis(KB, &fp, &owner.secret_bytes(), &pk, vec![7; 80], 0);
     store.apply_update(&name, &e2e, None, by).await.unwrap();
     let before = high_waters(&store).await;
     let k = refused(update(&store, &plan, &target(&owner, &hash), Some(ANY_TOKEN)).await);

@@ -613,6 +613,36 @@ fn crypto_valid(ops: &[SignedMembershipOp]) -> Vec<&SignedMembershipOp> {
         .collect()
 }
 
+/// A genesis-shaped op: an `Admit` of its own author, with no predecessor.
+pub(crate) fn is_genesis_shaped(o: &SignedMembershipOp) -> bool {
+    o.op.prev_hash.is_empty()
+        && o.op.action == MembershipAction::Admit
+        && o.op.subject == o.op.author
+}
+
+/// The genesis `anchor` signed, among `crypto`: the ONE root search every
+/// anchored reader shares, with the key bound inside the search (#573).
+fn anchored_genesis<'a>(
+    crypto: &[&'a SignedMembershipOp],
+    anchor: &[u8; 32],
+) -> Option<&'a SignedMembershipOp> {
+    crypto
+        .iter()
+        .copied()
+        .find(|o| is_genesis_shaped(o) && &o.author_pubkey == anchor)
+}
+
+/// `crypto` restricted to the KB `genesis` roots: an op signed for another KB
+/// is not this KB's, whoever signed it. `KbCollectionDoc::oplog_ops` already
+/// reads one KB's ops; this holds for any slice a caller passes.
+fn of_kb<'a>(
+    mut crypto: Vec<&'a SignedMembershipOp>,
+    genesis: &SignedMembershipOp,
+) -> Vec<&'a SignedMembershipOp> {
+    crypto.retain(|o| o.op.kb_id == genesis.op.kb_id);
+    crypto
+}
+
 /// ADR-040 §Recovery-key — the registered recovery-key map (principal fingerprint → recovery
 /// Ed25519 pubkey) derived from `ops`. Exposed so an *authorization point* outside the deriving
 /// readers (the daemon's `kb/collection_op` write gate) can honor a recovery-signed `Rebind`
@@ -666,19 +696,15 @@ pub fn derive_valid_members_governed(
                 && !view.blocklist.contains(&o.op.author)
         })
         .collect();
+    // 2. Anchor: the genesis op is a self-admit signed by the external trust root;
+    //    only its KB's ops count.
+    let Some(genesis) = anchored_genesis(&crypto, anchor_owner_pubkey) else {
+        return BTreeMap::new(); // no trusted root ⇒ no members
+    };
+    let genesis_hash = genesis.chain_hash();
+    let crypto = of_kb(crypto, genesis);
     let by_hash: BTreeMap<String, &SignedMembershipOp> =
         crypto.iter().map(|o| (o.chain_hash(), *o)).collect();
-
-    // 2. Anchor: the genesis op is a self-admit signed by the external trust root.
-    let genesis_hash = match crypto.iter().find(|o| {
-        o.op.prev_hash.is_empty()
-            && o.op.action == MembershipAction::Admit
-            && o.op.subject == o.op.author
-            && &o.author_pubkey == anchor_owner_pubkey
-    }) {
-        Some(g) => g.chain_hash(),
-        None => return BTreeMap::new(), // no trusted root ⇒ no members
-    };
     let owner_principal = by_hash[&genesis_hash].op.subject.clone();
 
     // 3. Deterministic causal order + each op's strict ancestor set (the op tree is
@@ -972,15 +998,10 @@ pub fn is_owner_principal(
     fp: &str,
 ) -> bool {
     let crypto: Vec<&SignedMembershipOp> = crypto_valid(ops);
-    let Some(genesis) = crypto.iter().find(|o| {
-        o.op.prev_hash.is_empty()
-            && o.op.action == MembershipAction::Admit
-            && o.op.subject == o.op.author
-            && &o.author_pubkey == anchor_owner_pubkey
-    }) else {
+    let Some(genesis) = anchored_genesis(&crypto, anchor_owner_pubkey) else {
         return false; // no trusted root ⇒ nobody is an owner principal
     };
-    owner_principal_chain(&crypto, &genesis.op.subject).contains(fp)
+    owner_principal_chain(&of_kb(crypto, genesis), &genesis.op.subject).contains(fp)
 }
 
 /// The trust anchor for a KB whose declared owner fingerprint is `owner_fp`: the
@@ -1004,12 +1025,7 @@ pub fn is_owner_principal(
 pub fn owner_anchor_pubkey(ops: &[SignedMembershipOp], owner_fp: &str) -> Option<[u8; 32]> {
     crypto_valid(ops)
         .iter()
-        .find(|o| {
-            o.op.prev_hash.is_empty()
-                && o.op.action == MembershipAction::Admit
-                && o.op.subject == o.op.author
-                && fingerprint_of(&o.author_pubkey) == owner_fp
-        })
+        .find(|o| is_genesis_shaped(o) && fingerprint_of(&o.author_pubkey) == owner_fp)
         .map(|o| o.author_pubkey)
 }
 
@@ -1024,12 +1040,7 @@ pub fn owner_anchor_pubkey(ops: &[SignedMembershipOp], owner_fp: &str) -> Option
 /// self-`Rebind`, or whose genesis another key signed — derives no members, so
 /// reading membership from it would lock every member out.
 pub fn has_anchored_genesis(ops: &[SignedMembershipOp], anchor_owner_pubkey: &[u8; 32]) -> bool {
-    crypto_valid(ops).iter().any(|o| {
-        o.op.prev_hash.is_empty()
-            && o.op.action == MembershipAction::Admit
-            && o.op.subject == o.op.author
-            && &o.author_pubkey == anchor_owner_pubkey
-    })
+    anchored_genesis(&crypto_valid(ops), anchor_owner_pubkey).is_some()
 }
 
 /// Derive the KB's active [`Governance`] from the signed op-log (ADR-026 §A4).
@@ -1043,18 +1054,14 @@ pub fn has_anchored_genesis(ops: &[SignedMembershipOp], anchor_owner_pubkey: &[u
 pub fn derive_governance(ops: &[SignedMembershipOp], anchor_owner_pubkey: &[u8; 32]) -> Governance {
     // Crypto-valid ops only, indexed by chain_hash (mirrors derive_valid_members §1).
     let crypto: Vec<&SignedMembershipOp> = crypto_valid(ops);
-    let by_hash: BTreeMap<String, &SignedMembershipOp> =
-        crypto.iter().map(|o| (o.chain_hash(), *o)).collect();
     // Anchor: the genesis owner self-admit signed by the external trust root.
-    let genesis = match crypto.iter().find(|o| {
-        o.op.prev_hash.is_empty()
-            && o.op.action == MembershipAction::Admit
-            && o.op.subject == o.op.author
-            && &o.author_pubkey == anchor_owner_pubkey
-    }) {
+    let genesis = match anchored_genesis(&crypto, anchor_owner_pubkey) {
         Some(g) => g,
         None => return Governance::SingleOwner, // no trusted root ⇒ default
     };
+    let crypto = of_kb(crypto, genesis);
+    let by_hash: BTreeMap<String, &SignedMembershipOp> =
+        crypto.iter().map(|o| (o.chain_hash(), *o)).collect();
     let owner = genesis.op.subject.clone();
     // Resolve the owner across identity rotations (ADR-040): accept any successor.
     let owners = owner_principal_chain(&crypto, &owner);
@@ -1084,20 +1091,22 @@ pub fn derive_encryption(
     anchor_owner_pubkey: &[u8; 32],
 ) -> crate::kb::Encryption {
     let crypto: Vec<&SignedMembershipOp> = crypto_valid(ops);
-    let genesis = match crypto.iter().find(|o| {
-        o.op.prev_hash.is_empty()
-            && o.op.action == MembershipAction::Admit
-            && o.op.subject == o.op.author
-            && &o.author_pubkey == anchor_owner_pubkey
-    }) {
+    let genesis = match anchored_genesis(&crypto, anchor_owner_pubkey) {
         Some(g) => g,
         None => return crate::kb::Encryption::None,
     };
+    // Only the genesis's KB's ops: the KB is in the signed bytes, and one owner key
+    // signs for many KBs, so another KB's `SetEncryption` verifies here too.
+    let crypto = of_kb(crypto, genesis);
     let owner = genesis.op.subject.clone();
     // Resolve the owner across identity rotations (ADR-040): a rotated owner still latches.
     let owners = owner_principal_chain(&crypto, &owner);
-    // Monotonic: ANY owner-authored `e2e` op latches E2e (one-way, no downgrade). No
-    // causal ordering needed — once it's asserted, it stays.
+    // Monotonic: ANY owner-authored `e2e` op of this KB latches E2e (one-way, no
+    // downgrade). No causal ordering needed — once it's asserted, it stays. Nor
+    // reachability from the genesis: the signature and the signed KB id already bind
+    // the op to this owner and this KB (whose id is never reused, ADR-105), and
+    // requiring it would let any appender orphan the owner's switch by steering where
+    // it chains.
     if crypto.iter().any(|o| {
         o.op.action == MembershipAction::SetEncryption
             && owners.contains(&o.op.author)
@@ -1132,14 +1141,10 @@ pub fn derive_rebirths(
     anchor_owner_pubkey: &[u8; 32],
 ) -> BTreeMap<String, (u64, String)> {
     let crypto: Vec<&SignedMembershipOp> = crypto_valid(ops);
-    let Some(genesis) = crypto.iter().find(|o| {
-        o.op.prev_hash.is_empty()
-            && o.op.action == MembershipAction::Admit
-            && o.op.subject == o.op.author
-            && &o.author_pubkey == anchor_owner_pubkey
-    }) else {
+    let Some(genesis) = anchored_genesis(&crypto, anchor_owner_pubkey) else {
         return BTreeMap::new();
     };
+    let crypto = of_kb(crypto, genesis);
     let owners = owner_principal_chain(&crypto, &genesis.op.subject);
 
     let mut out: BTreeMap<String, (u64, String)> = BTreeMap::new();
@@ -1229,14 +1234,10 @@ pub fn find_wrapped_content_key(
 ) -> Option<Vec<u8>> {
     // Crypto-valid ops only, indexed by chain_hash (mirrors derive_governance §1).
     let crypto: Vec<&SignedMembershipOp> = crypto_valid(ops);
+    let genesis = anchored_genesis(&crypto, anchor_owner_pubkey)?;
+    let crypto = of_kb(crypto, genesis);
     let by_hash: BTreeMap<String, &SignedMembershipOp> =
         crypto.iter().map(|o| (o.chain_hash(), *o)).collect();
-    let genesis = crypto.iter().find(|o| {
-        o.op.prev_hash.is_empty()
-            && o.op.action == MembershipAction::Admit
-            && o.op.subject == o.op.author
-            && &o.author_pubkey == anchor_owner_pubkey
-    })?;
     let owner = genesis.op.subject.clone();
     // Resolve the owner across identity rotations (ADR-040): a rotated owner's re-wraps
     // (incl. the re-wrap delivering the key to a rotated MEMBER's new fingerprint) count.
@@ -1276,16 +1277,12 @@ fn replication_history(
     principal: &str,
 ) -> Vec<ReplicationPolicy> {
     let crypto: Vec<&SignedMembershipOp> = crypto_valid(ops);
-    let by_hash: BTreeMap<String, &SignedMembershipOp> =
-        crypto.iter().map(|o| (o.chain_hash(), *o)).collect();
-    let Some(genesis) = crypto.iter().find(|o| {
-        o.op.prev_hash.is_empty()
-            && o.op.action == MembershipAction::Admit
-            && o.op.subject == o.op.author
-            && &o.author_pubkey == anchor_owner_pubkey
-    }) else {
+    let Some(genesis) = anchored_genesis(&crypto, anchor_owner_pubkey) else {
         return Vec::new();
     };
+    let crypto = of_kb(crypto, genesis);
+    let by_hash: BTreeMap<String, &SignedMembershipOp> =
+        crypto.iter().map(|o| (o.chain_hash(), *o)).collect();
     let genesis_hash = genesis.chain_hash();
     let order = causal_order(&by_hash, &genesis_hash);
     order
@@ -1338,11 +1335,7 @@ pub fn had_full_replication_window_self_anchored(
     principal: &str,
 ) -> Option<bool> {
     let crypto = crypto_valid(ops);
-    let genesis = crypto.iter().find(|o| {
-        o.op.prev_hash.is_empty()
-            && o.op.action == MembershipAction::Admit
-            && o.op.subject == o.op.author
-    })?;
+    let genesis = crypto.iter().find(|o| is_genesis_shaped(o))?;
     let anchor = genesis.author_pubkey;
     had_full_replication_window(ops, &anchor, principal)
 }
@@ -1373,11 +1366,7 @@ pub fn current_replication_self_anchored(
     principal: &str,
 ) -> Option<ReplicationPolicy> {
     let crypto = crypto_valid(ops);
-    let genesis = crypto.iter().find(|o| {
-        o.op.prev_hash.is_empty()
-            && o.op.action == MembershipAction::Admit
-            && o.op.subject == o.op.author
-    })?;
+    let genesis = crypto.iter().find(|o| is_genesis_shaped(o))?;
     let anchor = genesis.author_pubkey;
     replication_history(ops, &anchor, principal).last().copied()
 }

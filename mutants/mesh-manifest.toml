@@ -162,7 +162,9 @@ filter = "test(blanking_titles_is_accepted_only_on_an_e2e_kb)"
 ref = "blanking is exempt only on an E2E KB"
 [[mutant.edit]]
 file = "daemon/src/doc_store_node_list_guard.rs"
-find = '''            && self.state_is_e2e(&base.kb, &after.encode_state()).await'''
+find = '''            && self
+                .state_is_signed_e2e(&base.kb, &after.encode_state())
+                .await'''
 replace = '''            && !after.encode_state().is_empty()'''
 
 [[mutant]]

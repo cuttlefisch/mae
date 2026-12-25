@@ -304,9 +304,9 @@ async fn blanking_titles_is_accepted_only_on_an_e2e_kb() {
         [("n".into(), "N".into())]
     );
 
-    let j = joiner().await;
+    let j = anchored_joiner().await;
     let mut c = j.owner_copy().await;
-    let e2e = c.set_encryption(mae_sync::kb::Encryption::E2e);
+    let e2e = signed_switch(&mut c, &j);
     assert!(j.push(&e2e, None).await.is_ok(), "the switch itself");
     let blank = c.blank_node_titles_delta();
     assert!(j.push(&blank, None).await.is_ok(), "E2E KB");
@@ -317,6 +317,116 @@ async fn blanking_titles_is_accepted_only_on_an_e2e_kb() {
     let rm = c.remove_node("n");
     assert!(terminal(j.push(&rm, None).await), "unsigned removal on E2E");
     assert_eq!(j.owner_copy().await.list_nodes(), [("n".into(), "".into())]);
+}
+
+/// #1111, the fresh mesh replica: anchored to the owner from its ticket and
+/// holding no plaintext, so the plaintext guard has nothing to refuse. A flip
+/// to E2E the owner did not sign (the flag alone, an editor's own signed op,
+/// or an op forged in the owner's name), pushed with or before a title blank,
+/// ends the session and blanks nothing. The owner's signed switch, then the
+/// blank, applies.
+#[tokio::test]
+async fn an_unsigned_flip_cannot_blank_titles_on_a_fresh_replica() {
+    for combined in [false, true] {
+        for flip in ["flag", "editor-signed", "forged"] {
+            let j = anchored_joiner().await;
+            let mut c = j.owner_copy().await;
+            let sv = c.state_vector();
+            let switch = unsigned_flip(&mut c, &j, flip);
+            let blank = c.blank_node_titles_delta();
+            let r = if combined {
+                j.push(&c.encode_diff(&sv).unwrap(), None).await
+            } else {
+                match j.push(&switch, None).await {
+                    Ok(()) => j.push(&blank, None).await,
+                    refused => refused,
+                }
+            };
+            assert!(terminal(r), "{flip}, combined {combined}");
+            let held = j.owner_copy().await;
+            assert_eq!(held.list_nodes(), [("n".into(), "N".into())], "{flip}");
+            assert_eq!(held.encryption(), mae_sync::kb::Encryption::None, "{flip}");
+            assert!(!j.store.collection_is_e2e(KB, &held).await, "{flip}");
+        }
+    }
+
+    let j = anchored_joiner().await;
+    let mut c = j.owner_copy().await;
+    assert!(j.push(&signed_switch(&mut c, &j), None).await.is_ok());
+    assert!(j.push(&c.blank_node_titles_delta(), None).await.is_ok());
+    let held = j.owner_copy().await;
+    assert_eq!(held.list_nodes(), [("n".into(), "".into())]);
+    assert!(j.store.collection_is_e2e(KB, &held).await);
+}
+
+/// #1111, where no anchor is known to verify the owner (a KB joined before
+/// anchors were kept): the flag alone is not refused, since nothing can tell
+/// it from the owner's, but it grants nothing, so the blank that follows it
+/// ends the session and the titles stay.
+#[tokio::test]
+async fn with_no_anchor_an_unsigned_flag_cannot_blank_titles() {
+    let j = joiner().await;
+    let mut c = j.owner_copy().await;
+    let flip = c.set_encryption(mae_sync::kb::Encryption::E2e);
+    let _ = j.push(&flip, None).await;
+    let blank = c.blank_node_titles_delta();
+    assert!(terminal(j.push(&blank, None).await));
+    assert_eq!(
+        j.owner_copy().await.list_nodes(),
+        [("n".into(), "N".into())]
+    );
+}
+
+/// [`joiner`] anchored to the owner's key, as `connect_verify_anchor` records
+/// it from the ticket before the first push.
+async fn anchored_joiner() -> Joiner {
+    let j = joiner().await;
+    j.store
+        .set_kb_anchor(KB, j.owner.public().to_bytes())
+        .await
+        .unwrap();
+    j
+}
+
+/// The owner's switch to E2E as the editor sends it (`author_e2e_genesis`).
+fn signed_switch(c: &mut KbCollectionDoc, j: &Joiner) -> Vec<u8> {
+    let o = &j.owner;
+    let (fp, sk, pk) = (o.fingerprint(), o.secret_bytes(), o.public().to_bytes());
+    c.author_e2e_genesis(KB, &fp, &sk, &pk, vec![7; 80], 0)
+}
+
+/// A flip to E2E the owner did not sign, of shape `how`.
+fn unsigned_flip(c: &mut KbCollectionDoc, j: &Joiner, how: &str) -> Vec<u8> {
+    use mae_sync::membership::MembershipAction;
+    let sv = c.state_vector();
+    let author = match how {
+        "editor-signed" => j.editor.fingerprint(),
+        _ => j.owner.fingerprint(),
+    };
+    let op = c.build_membership_op(
+        KB,
+        MembershipAction::SetEncryption,
+        "e2e",
+        None,
+        false,
+        &author,
+        0,
+        None,
+        0,
+    );
+    match how {
+        "editor-signed" => {
+            let sig = op.sign(&j.editor.secret_bytes());
+            c.append_signed_op(&op, &sig, &j.editor.public().to_bytes());
+        }
+        "forged" => {
+            let sig = op.sign(&Identity::generate("forger").secret_bytes());
+            c.append_signed_op(&op, &sig, &j.owner.public().to_bytes());
+        }
+        _ => {}
+    }
+    let _ = c.set_encryption(mae_sync::kb::Encryption::E2e);
+    c.encode_diff(&sv).unwrap()
 }
 
 /// A replica that cannot read its own collection to check a signed change

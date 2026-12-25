@@ -96,26 +96,26 @@ fn derive_kb_content_key_recovers_for_members_excludes_others() {
 
     let coll = build_e2e_collection("kb1", &owner, &[&m1, &m2], &key, true);
     assert_eq!(
-        derive_kb_content_key(&coll, &m1)
+        derive_kb_content_key("kb1", &coll, &m1)
             .expect("m1 recovers")
             .as_bytes(),
         key.as_bytes(),
         "member m1 derives the exact content key",
     );
     assert_eq!(
-        derive_kb_content_key(&coll, &m2)
+        derive_kb_content_key("kb1", &coll, &m2)
             .expect("m2 recovers")
             .as_bytes(),
         key.as_bytes(),
         "a SECOND distinct member also derives the exact key",
     );
     assert!(
-        derive_kb_content_key(&coll, &stranger).is_none(),
+        derive_kb_content_key("kb1", &coll, &stranger).is_none(),
         "a non-member's secret opens no wrap ⇒ no key",
     );
     let plain = build_e2e_collection("kb1", &owner, &[&m1], &key, false);
     assert!(
-        derive_kb_content_key(&plain, &m1).is_none(),
+        derive_kb_content_key("kb1", &plain, &m1).is_none(),
         "unencrypted KB ⇒ no content key, even for an admitted member (the E2e gate)",
     );
 }
@@ -151,7 +151,7 @@ fn derive_kb_content_key_requires_signed_mode_and_owner_anchor() {
     let gsig = g.sign(&owner.secret_bytes());
     flag_only.append_signed_op(&g, &gsig, &owner.public().to_bytes());
     assert!(
-        derive_kb_content_key(&flag_only.encode_state(), &owner).is_none(),
+        derive_kb_content_key("kb", &flag_only.encode_state(), &owner).is_none(),
         "the unsigned flag alone must NOT enable derivation — the signed op-log is authoritative (F2)"
     );
 
@@ -187,7 +187,7 @@ fn derive_kb_content_key_requires_signed_mode_and_owner_anchor() {
     let asesig = ase.sign(&attacker.secret_bytes());
     forged.append_signed_op(&ase, &asesig, &attacker.public().to_bytes());
     assert!(
-        derive_kb_content_key(&forged.encode_state(), &owner).is_none(),
+        derive_kb_content_key("kb", &forged.encode_state(), &owner).is_none(),
         "a genesis NOT authored by the attested owner is refused, even with a wrap to the victim (F1)"
     );
 }

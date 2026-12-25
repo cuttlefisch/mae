@@ -66,7 +66,7 @@ fn plan_owner_rotation_rotates_owned_e2e_kb_and_skips_unowned() {
         peer.apply_update(d).unwrap();
     }
     let nfp = new.fingerprint();
-    let m = derive_valid_members(&peer.oplog_ops(), &opk, 3000);
+    let m = derive_valid_members(&peer.oplog_ops("kb-a"), &opk, 3000);
     assert!(!m.contains_key(&ofp), "predecessor owner retired");
     assert_eq!(
         m.get(&nfp).map(|x| x.role),
@@ -74,12 +74,12 @@ fn plan_owner_rotation_rotates_owned_e2e_kb_and_skips_unowned() {
         "the new key is Owner"
     );
     assert_eq!(
-        derive_encryption(&peer.oplog_ops(), &opk),
+        derive_encryption(&peer.oplog_ops("kb-a"), &opk),
         Encryption::E2e,
         "still e2e after rotation (owner chain)"
     );
     assert_eq!(
-        derive_content_key(&peer.oplog_ops(), &opk, &nfp, &new.secret_bytes())
+        derive_content_key(&peer.oplog_ops("kb-a"), &opk, &nfp, &new.secret_bytes())
             .map(|c| *c.as_bytes()),
         Some(*k.as_bytes()),
         "the rotated owner decrypts with the NEW key on a peer replica"
@@ -166,7 +166,7 @@ fn plan_member_rotation_rebinds_member_kbs_only() {
     let mut peer = KbCollectionDoc::from_bytes(&kb_collections["kb-m"]).unwrap();
     peer.apply_update(&plan.deltas[0]).unwrap();
     let nfp = new.fingerprint();
-    let derived = derive_valid_members(&peer.oplog_ops(), &opk, 3000);
+    let derived = derive_valid_members(&peer.oplog_ops("kb-m"), &opk, 3000);
     assert!(!derived.contains_key(&mfp), "predecessor member retired");
     assert_eq!(
         derived.get(&nfp).map(|x| x.role),
@@ -244,7 +244,7 @@ fn plan_reactive_member_rewraps_delivers_key_to_a_members_successor() {
     peer.apply_update(&rebind).unwrap();
     peer.apply_update(&rewraps[0]).unwrap();
     assert_eq!(
-        derive_content_key(&peer.oplog_ops(), &opk, &sfp, &succ.secret_bytes())
+        derive_content_key(&peer.oplog_ops("kb"), &opk, &sfp, &succ.secret_bytes())
             .map(|c| *c.as_bytes()),
         Some(*k.as_bytes()),
         "the rotated member's successor decrypts with its NEW key"
@@ -375,7 +375,7 @@ fn plan_reactive_member_rewraps_works_after_the_owner_has_itself_rotated() {
     peer.apply_update(&rebind).unwrap();
     peer.apply_update(&rewraps[0]).unwrap();
     assert_eq!(
-        derive_content_key(&peer.oplog_ops(), &opk, &sfp, &succ.secret_bytes())
+        derive_content_key(&peer.oplog_ops("kb"), &opk, &sfp, &succ.secret_bytes())
             .map(|c| *c.as_bytes()),
         Some(*k.as_bytes()),
         "the member's successor decrypts even though the owner had itself rotated first"

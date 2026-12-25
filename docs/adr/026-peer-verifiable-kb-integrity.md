@@ -203,3 +203,32 @@ malicious relay that forges/reorders membership or relays a stale-epoch op is re
 peer; a removed member's writes don't cascade; a revoked key's ops are refused. Mirrors the ADR-023
 `viewer_era_edits_do_not_cascade_on_grant` oracle, now asserted **peer-side**. Gate: #72 landed; v0.14
 single-hub security tests stay green.
+
+## Amendment 1 (2026-12-25): an op counts only in the KB it was signed for
+
+A1 puts the KB's id in every op's signed bytes, but until this amendment no derivation compared it with
+the KB being read, and one key commonly owns many KBs. So an op the owner signed for KB A verified
+under KB B's anchor too, and anyone able to write B's collection (a key-blind relay, an upstream peer,
+a member of A holding A's log) could append A's records to it: A's `SetEncryption` made B read as E2E
+and latch, and A's genesis and admits, where B had no genesis of its own, became B's membership.
+
+- **A1.1 — The reader scopes the log.** `KbCollectionDoc::oplog_ops(kb_id)` returns only the records
+  whose signed `kb_id` is the KB's, and every reader that derives from a log reads it there; the
+  compiler enforces it, since the unscoped reader is a separate, named one (`oplog_ops_any_kb`) kept
+  for a gate that vets each record a write adds. The derivations also keep only the ops of their
+  anchored genesis's KB, for any slice a caller passes. A KB's id never changes (ADR-105 A), so no
+  op of its own is lost. The member self-service gate refuses a record signed for another KB.
+- **A1.2 — Where a new op chains.** `oplog_head(kb_id)` picks the next op's `prev_hash` from the
+  KB's own, cryptographically valid ops and, when the log has a genesis, only from ops descending
+  from one, preferring the roots the collection's owner signed. An op chained onto a tip outside
+  that chain (a member's self-`Rebind` on a log that had no genesis, a record that does not verify,
+  another KB's op) would be orphaned: `causal_order` walks only from the genesis.
+- **What is not changed.** The owner-anchored `SetEncryption` latch (ADR-039 D2) still needs no
+  causal position: the signature and the signed KB id bind it to its owner and its KB, and
+  requiring reachability from the genesis would let any appender orphan the owner's switch. A
+  member can still steer an author's head by appending a genesis-shaped root of its own on a log
+  whose owner never signed one; derivation is unaffected (it is anchored externally), and A1.2's
+  preference for the owner's root closes it wherever the owner has signed one.
+
+Tests: `shared/sync/src/kb/tests/collection_kb_scope_tests.rs`; the daemon's
+`doc_store_e2e_switch_signed_tests.rs` and `collab_handler_rebind_gate_tests.rs`.

@@ -83,6 +83,14 @@ pub enum StorageError {
         kb_id: String,
         held: PlaintextHeld,
     },
+    /// A write to `kbc:{kb_id}` would set the collection's E2E display flag
+    /// while the KB's signed op-log, read under its content anchor, does not
+    /// hold the owner's `SetEncryption("e2e")` (ADR-039 D2, #1111): a switch
+    /// to E2E is the owner's signed op, never the unsigned flag. Refused whole,
+    /// before it is logged. See `doc_store_e2e_switch`.
+    UnsignedE2eSwitch {
+        kb_id: String,
+    },
     /// A write to `kbc:{kb_id}` would remove `nodes` from the KB, and each
     /// holds a publication-review revision: a controlled document is never
     /// deleted, only derogated (ADR-113 E7). Refused whole, before it is
@@ -206,6 +214,11 @@ impl std::fmt::Display for StorageError {
                 "a raw write to KB '{kb_id}''s collection may not change its node list: add or \
                  remove a node with kb/collection_node_add or kb/collection_node_remove and a \
                  signed manifest op (ADR-036 Amendment 2)"
+            ),
+            Self::UnsignedE2eSwitch { kb_id } => write!(
+                f,
+                "KB '{kb_id}' switches to end-to-end encryption only by its owner's signed \
+                 SetEncryption op; the unsigned encryption flag alone is refused (ADR-039 D2)"
             ),
             Self::NodeHasRevisions { kb_id, nodes } => write!(
                 f,

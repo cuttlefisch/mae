@@ -204,7 +204,7 @@ async fn add_member_signs_oplog_for_owned_kb() {
     // every record verifies, and a peer derives owner+bob anchored on the owner key
     // — without trusting the relay (ADR-026).
     let coll = load_coll(&store, "kbsig").await;
-    let ops = coll.oplog_ops();
+    let ops = coll.oplog_ops("kbsig");
     assert_eq!(ops.len(), 2, "genesis + admit");
     assert!(ops.iter().all(|o| o.verify_signed()), "all records verify");
 
@@ -230,7 +230,7 @@ async fn add_member_signs_oplog_for_owned_kb() {
     .await;
     assert!(resp.error.is_none(), "remove_member: {:?}", resp.error);
     let coll = load_coll(&store, "kbsig").await;
-    let members = derive_valid_members(&coll.oplog_ops(), &owner_pubkey, 0);
+    let members = derive_valid_members(&coll.oplog_ops("kbsig"), &owner_pubkey, 0);
     assert!(
         !members.contains_key(&bob),
         "bob removed in the derived set"
@@ -321,7 +321,7 @@ async fn approve_member_signs_oplog_for_owned_kb() {
 
     // The approval is a signed Admit: a peer derives owner + the approved member.
     let coll = load_coll(&store, "kbap").await;
-    let members = derive_valid_members(&coll.oplog_ops(), &owner_pubkey, 0);
+    let members = derive_valid_members(&coll.oplog_ops("kbap"), &owner_pubkey, 0);
     assert_eq!(members.len(), 2);
     assert_eq!(members[&bob].role, SyncRole::Editor);
     assert_eq!(members[&bob].invited_by, owner_fp);
