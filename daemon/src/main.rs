@@ -40,6 +40,7 @@ mod oauth_activity;
 mod oauth_binding;
 mod oauth_blobs;
 mod oauth_config;
+mod oauth_head_timeout;
 mod oauth_tls;
 mod p2p;
 mod projection_stores;
@@ -811,7 +812,10 @@ async fn spawn_oauth_listener(
         Ok(l) => l
             .with_identity_binding(bindings, binding_routes)
             .with_blobs(blobs)
-            .with_activity(activity),
+            .with_activity(activity)
+            .with_request_head_timeout(std::time::Duration::from_secs(
+                config.oauth.request_head_timeout_secs,
+            )),
         Err(e) => {
             error!(error = %e, "OAuth listener disabled");
             return;
