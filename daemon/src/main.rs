@@ -641,10 +641,10 @@ fn refuse_invalid_config(
     }
 }
 
-/// The operator's socket (`mae-daemon kb member` against this running
-/// daemon): owner-only, in the data directory, membership commands only. A
-/// failure to bind is logged, and the command then refuses while the daemon
-/// runs, as before.
+/// The operator's socket (`mae-daemon kb member` and `kb review export`
+/// against this running daemon): owner-only, in the data directory. A failure
+/// to bind is logged, and those commands then refuse while the daemon runs, as
+/// before.
 async fn spawn_operator_socket(
     config: &DaemonConfig,
     doc_store: Arc<doc_store::DocStore>,

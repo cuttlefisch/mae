@@ -1209,7 +1209,8 @@ are restricted so that JCS has one obvious answer:
 
 A producer must use JCS so that the same event always exports to the same bytes.
 
-**The commands.** `mae-daemon kb review export --kb-id <id> --out <file>` writes the export. `mae-daemon
+**The commands.** `mae-daemon kb review export --kb-id <id> [--out <file>]` writes the export, from a
+running daemon through its operator socket, or from the stopped store. `mae-daemon
 kb review verify --in <file> --key <base64> [--against <head-file>]` checks it offline, with no daemon
 configuration or database.
 
