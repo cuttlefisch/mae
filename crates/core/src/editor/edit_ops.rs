@@ -274,6 +274,7 @@ impl Editor {
         let win = self.window_mgr.focused_window();
         let offset = self.buffers[idx].char_offset_at(win.cursor_row, win.cursor_col);
         self.vi.insert_start_offset = Some(offset);
+        self.vi.insert_start_len = self.buffers[idx].rope().len_chars();
         self.vi.insert_initiated_by = Some(command.to_string());
         self.buffers[idx].begin_insert_group();
         // Ends `begin_change`'s level; the session's stays open.
@@ -288,7 +289,7 @@ impl Editor {
     /// Keep each insert group with the focused insert session. Focus can leave
     /// a session without ending it (mouse, window or buffer switch, an agent's
     /// action); a group left behind would absorb later edits of that buffer.
-    pub(crate) fn reconcile_insert_groups(&mut self) {
+    pub fn reconcile_insert_groups(&mut self) {
         // An agent dispatch moves focus for its own duration only.
         if self.is_ai_originated_dispatch() {
             return;
@@ -296,25 +297,99 @@ impl Editor {
         let active = self.active_buffer_idx();
         // `C-o` leaves Insert mode for one command inside the session.
         let live = self.mode == Mode::Insert || self.vi.insert_mode_oneshot_normal;
-        let mut moved = false;
+        let mut departed = None;
         for (i, buf) in self.buffers.iter_mut().enumerate() {
             if buf.has_insert_group() && !(i == active && live) {
                 buf.end_insert_group();
                 buf.insert_suspended = true;
                 if i != active {
-                    moved = true;
+                    departed = Some(i);
                 }
             }
         }
-        if moved {
+        let moved = departed.is_some();
+        if let Some(i) = departed {
+            self.finalize_departed_insert(i);
             // Offsets and block rows of that session do not apply elsewhere.
             self.vi.insert_start_offset = None;
-            self.vi.insert_initiated_by = None;
             self.vi.pending_block_insert = None;
         }
         if self.mode == Mode::Insert && (moved || self.buffers[active].insert_suspended) {
             self.buffers[active].begin_insert_group();
         }
+    }
+
+    /// Return to the insert session `C-o` stepped out of, on whatever buffer
+    /// its one command left focused.
+    pub fn resume_insert_after_oneshot(&mut self) {
+        self.vi.insert_mode_oneshot_normal = false;
+        self.set_mode(Mode::Insert);
+        if self.mode == Mode::Insert {
+            let idx = self.active_buffer_idx();
+            self.buffers[idx].begin_insert_group();
+        }
+    }
+
+    /// Call after removing a buffer outside an insert exit. If it held the
+    /// session, the change in progress is gone and the session moves on.
+    pub fn after_buffer_killed(&mut self, held_session: bool) {
+        if held_session {
+            self.vi.insert_start_offset = None;
+            self.vi.insert_initiated_by = None;
+            self.vi.pending_block_insert = None;
+            self.vi.last_edit = None;
+            let idx = self.active_buffer_idx();
+            self.buffers[idx].insert_suspended = true;
+        }
+        self.reconcile_insert_groups();
+    }
+
+    /// The dot-repeat record a normal insert exit would leave, for a session
+    /// focus has already left. Its end is known from how much the buffer grew,
+    /// and trusted only if a window's cursor for that buffer is there; failing
+    /// that, `.` repeats nothing rather than an older change.
+    fn finalize_departed_insert(&mut self, idx: usize) {
+        let Some(command) = self.vi.insert_initiated_by.take() else {
+            return;
+        };
+        let buf = &self.buffers[idx];
+        let start = self
+            .vi
+            .insert_start_offset
+            .filter(|_| self.vi.pending_block_insert.is_none());
+        let end = start.and_then(|start| {
+            let typed = buf
+                .rope()
+                .len_chars()
+                .checked_sub(self.vi.insert_start_len)?;
+            Some(start + typed)
+        });
+        let cursor = self
+            .window_mgr
+            .iter_windows()
+            .flat_map(|w| {
+                let shown = (w.buffer_idx == idx).then_some((w.cursor_row, w.cursor_col));
+                let saved = w.saved_view_states.get(&idx);
+                shown
+                    .into_iter()
+                    .chain(saved.map(|s| (s.cursor_row, s.cursor_col)))
+            })
+            .find(|&(row, col)| {
+                row < buf.line_count() && Some(buf.char_offset_at(row, col)) == end
+            });
+        let (Some(start), Some(end), Some((row, col))) = (start, end, cursor) else {
+            self.vi.last_edit = None;
+            self.lsp_notify_did_change_for_buffer(idx);
+            return;
+        };
+        self.vi.last_edit = Some(EditRecord {
+            command,
+            inserted_text: (end > start).then(|| buf.text_range(start, end)),
+            char_arg: None,
+            count: None,
+        });
+        self.lsp_notify_did_change_for_buffer(idx);
+        self.record_change_at(idx, row, col);
     }
 
     /// Everything leaving an insert session does short of switching mode:

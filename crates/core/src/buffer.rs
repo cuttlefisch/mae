@@ -1326,7 +1326,7 @@ impl Buffer {
         }
     }
 
-    pub(crate) fn has_insert_group(&self) -> bool {
+    pub fn has_insert_group(&self) -> bool {
         self.insert_group
     }
 
@@ -1412,6 +1412,11 @@ impl Buffer {
         self.pending_sync_updates.clear();
         self.undo_stack.clear();
         self.redo_stack.clear();
+        // An open group refers to the replaced text. Dropping it here also
+        // frees a level a panic left open; a live insert session regroups.
+        self.undo_group_acc = None;
+        self.undo_group_depth = 0;
+        self.insert_suspended |= std::mem::take(&mut self.insert_group);
         self.modified = false;
         self.saved_content_hash = None; // join path, not yet saved locally
         self.bump_generation();

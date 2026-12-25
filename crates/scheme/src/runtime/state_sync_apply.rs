@@ -585,6 +585,7 @@ impl SchemeRuntime {
         if let Some(name) = state.pending_kill_buffer.take() {
             if let Some(idx) = editor.buffers.iter().position(|b| b.name == name) {
                 if editor.buffers.len() > 1 {
+                    let held_session = editor.buffers[idx].has_insert_group();
                     editor.buffers.remove(idx);
                     editor.notify_buffer_removed(idx);
                     for w in editor.window_mgr.iter_windows_mut() {
@@ -594,6 +595,7 @@ impl SchemeRuntime {
                             w.buffer_idx -= 1;
                         }
                     }
+                    editor.after_buffer_killed(held_session);
                 }
             }
         }
@@ -620,6 +622,11 @@ impl SchemeRuntime {
         for (command, fn_name) in state.pending_advice_removes.drain(..) {
             editor.hooks.remove_advice(&command, &fn_name);
             debug!(command = %command, fn_name = %fn_name, "advice removed");
+        }
+
+        // A departed session's open group must not be what undo/redo works on.
+        if state.pending_undo || state.pending_redo {
+            editor.reconcile_insert_groups();
         }
 
         // (buffer-undo)

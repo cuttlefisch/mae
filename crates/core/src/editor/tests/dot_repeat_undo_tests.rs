@@ -294,3 +294,125 @@ fn a_grouped_command_inside_insert_keeps_the_session_one_unit() {
     editor.dispatch_builtin("undo");
     assert_eq!(text(&editor), before);
 }
+
+/// Bring focus back to the window and buffer `leave` took it from.
+fn come_back(editor: &mut Editor, how: Leave) {
+    match how {
+        Leave::BufferSwitch | Leave::Agent => {
+            editor.switch_to_buffer(0);
+        }
+        Leave::WindowCommand => {
+            editor.dispatch_builtin("focus-left");
+        }
+        Leave::Mouse => {
+            assert!(editor.focus_window_at(10, 5));
+        }
+    }
+}
+
+/// `dd`, then `cw` and some typing that focus leaves half way; Esc back home.
+/// Returns the text `.` then produces on the third line, and the text before.
+fn repeat_after(how: Option<Leave>, crdt: bool, wander: bool) -> (String, String) {
+    let mut editor = two_windows(crdt);
+    editor.dispatch_builtin("delete-line");
+    go(&mut editor, 0, 0);
+    editor.dispatch_builtin("change-word-forward");
+    type_text(&mut editor, "néw ");
+    if wander {
+        go(&mut editor, 1, 2);
+    }
+    if let Some(how) = how {
+        leave(&mut editor, how);
+        come_back(&mut editor, how);
+    }
+    editor.dispatch_builtin("enter-normal-mode");
+    assert_eq!(editor.active_buffer_idx(), 0, "{how:?}");
+    go(&mut editor, 1, 0);
+    let before = editor.buffers[0].text();
+    editor.dispatch_builtin("dot-repeat");
+    (editor.buffers[0].text(), before)
+}
+
+#[test]
+fn a_departed_change_is_what_dot_repeats() {
+    for crdt in [false, true] {
+        let (want, before) = repeat_after(None, crdt, false);
+        assert_ne!(want, before);
+        for &how in LEAVES {
+            let (got, _) = repeat_after(Some(how), crdt, false);
+            assert_eq!(got, want, "crdt={crdt} {how:?}");
+        }
+    }
+}
+
+/// The session's end cannot be told from any window: `.` must do nothing
+/// rather than replay the older `dd`.
+#[test]
+fn a_departed_change_that_cannot_be_recorded_repeats_nothing() {
+    for &how in LEAVES {
+        let (got, before) = repeat_after(Some(how), false, true);
+        assert_eq!(got, before, "{how:?}");
+    }
+}
+
+/// A full state replace discards the history an open group refers to.
+#[test]
+fn loading_sync_state_leaves_no_group_open() {
+    let mut source = crate::Buffer::new();
+    source.insert_text_at(0, TEXT);
+    source.enable_sync(3);
+    let state = source.sync_doc.as_ref().unwrap().encode_state();
+
+    let mut editor = editor_with_text("");
+    // A level nothing will ever end, as a panic mid-command would leave.
+    editor.buffers[0].begin_undo_group();
+    editor.buffers[0].load_sync_state(&state, 9).unwrap();
+    assert!(!editor.buffers[0].in_undo_group());
+
+    // An insert session live across the replace is grouped again.
+    editor.dispatch_builtin("enter-insert-mode");
+    editor.buffers[0].load_sync_state(&state, 9).unwrap();
+    editor.dispatch_builtin("indent-line");
+    type_text(&mut editor, "one two ");
+    assert!(editor.buffers[0].in_undo_group());
+    editor.dispatch_builtin("enter-normal-mode");
+    assert!(!editor.buffers[0].in_undo_group());
+}
+
+#[test]
+fn a_session_that_moves_with_focus_is_grouped() {
+    let mut editor = two_windows(false);
+    editor.dispatch_builtin("enter-insert-mode");
+    type_text(&mut editor, "here ");
+    leave(&mut editor, Leave::Mouse);
+    assert_eq!(editor.mode, Mode::Insert);
+    let before = editor.buffers[1].text();
+    type_text(&mut editor, "there ");
+    editor.dispatch_builtin("enter-normal-mode");
+    editor.dispatch_builtin("undo");
+    assert_eq!(editor.buffers[1].text(), before);
+}
+
+/// The rows of a block selection belong to the buffer it was made in.
+#[test]
+fn a_departed_block_insert_touches_no_other_buffer() {
+    let run = |block: bool| {
+        let mut editor = two_windows(false);
+        editor.buffers[1].insert_text_at(0, TEXT);
+        if block {
+            editor.set_mode(Mode::Visual(crate::VisualType::Block));
+            editor.vi.visual_anchor_row = 0;
+            editor.vi.visual_anchor_col = 0;
+            go(&mut editor, 2, 0);
+            editor.dispatch_builtin("block-visual-insert");
+            assert!(editor.vi.pending_block_insert.is_some());
+            type_text(&mut editor, "|");
+            editor.switch_to_buffer(1);
+        } else {
+            editor.switch_to_buffer(1);
+        }
+        apply(&mut editor, typed("change-word-forward", "Z "));
+        editor.buffers[1].text()
+    };
+    assert_eq!(run(true), run(false));
+}
