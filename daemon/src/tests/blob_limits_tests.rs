@@ -225,24 +225,32 @@ async fn an_upload_that_trickles_past_the_deadline_is_refused_and_leaves_nothing
 /// it really returns (so a second job cannot run beside it), and when it does
 /// it stores and charges nothing; the next job then proceeds.
 #[tokio::test]
-#[ignore = "quarantined: races a wall-clock budget under load (#1080)"]
 async fn a_job_that_times_out_stores_and_charges_nothing_and_the_next_proceeds() {
     let gate = Gate::new();
+    // Bounds no load reaches: the test expires the ones it means to.
     let limits = BlobLimits {
-        process_timeout: Duration::from_millis(100),
-        worker_wait: Duration::from_millis(300),
+        process_timeout: Duration::from_secs(3600),
+        worker_wait: Duration::from_secs(3600),
         ..test_limits()
     };
-    let h = harness_limits(TestQuota::none(), limits, Some(gate.processor(false))).await;
-    let slow = h
-        .upload(&h.people.editor, "kb-a", b"HOLD slow upload", "")
-        .await;
+    let h = Arc::new(harness_limits(TestQuota::none(), limits, Some(gate.processor(false))).await);
+    let upload = |body: &'static [u8]| {
+        let h = Arc::clone(&h);
+        tokio::spawn(async move { h.upload(&h.people.editor, "kb-a", body, "").await })
+    };
+    let slow = upload(b"HOLD slow upload");
+    gate.entered(1).await;
+    h.routes.process_expiry.expire();
+    let slow = slow.await.unwrap();
     assert_eq!(
         (slow.status, slow.kind().as_str()),
         (422, "attachment_undecodable")
     );
     // The cancelled job is still inside the processor, holding the worker.
-    let beside = h.upload(&h.people.editor, "kb-a", b"beside", "").await;
+    let beside = upload(b"beside");
+    decisions(&h, 2).await;
+    h.routes.worker_expiry.expire();
+    let beside = beside.await.unwrap();
     assert_eq!(
         (beside.status, beside.kind().as_str()),
         (503, "attachment_busy"),
@@ -259,6 +267,27 @@ async fn a_job_that_times_out_stores_and_charges_nothing_and_the_next_proceeds()
     );
     assert_eq!(h.routes.store.usage(UNASSIGNED).unwrap(), 4, "nor charged");
     assert_eq!(tmp_files(&h), 0);
+}
+
+/// The configured `process_timeout` is what ends a job nothing else will: the
+/// processor is held, so however slow the machine the clock wins.
+#[tokio::test]
+async fn the_configured_processing_timeout_ends_a_held_job() {
+    let gate = Gate::new();
+    let limits = BlobLimits {
+        process_timeout: Duration::from_millis(1),
+        ..test_limits()
+    };
+    let h = harness_limits(TestQuota::none(), limits, Some(gate.processor(true))).await;
+    let r = h.upload(&h.people.editor, "kb-a", b"held", "").await;
+    assert_eq!(
+        (r.status, r.kind().as_str()),
+        (422, "attachment_undecodable")
+    );
+    gate.open();
+    // The one worker is free again once the cancelled job has returned.
+    let _worker = h.routes.workers_idle().await;
+    assert_nothing_kept(&h);
 }
 
 /// One tenant uploading many at once holds at most its share of the queue:
