@@ -49,9 +49,9 @@ on:
   # that was cancelled by the concurrency group below.
   workflow_dispatch:
 
+# Every write here is made with RELEASE_PAT, given to the one step that uses it.
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 # Several merges to main in quick succession would otherwise start overlapping
 # runs that each try to update the same branches, racing each other and

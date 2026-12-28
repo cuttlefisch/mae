@@ -775,12 +775,17 @@ lint-shell:
 lint-yaml:
 	yamllint -c .yamllint.yml .github/workflows/ deploy/
 
+## lint-workflows: every action in the workflows is pinned to a commit SHA
+lint-workflows:
+	./scripts/check-workflow-pins-test.sh
+	./scripts/check-workflow-pins.sh
+
 ## lint-deploy: ansible-lint the deployment role at the production profile
 lint-deploy:
 	cd deploy/ansible && ansible-lint .
 
-## lint-all: every non-Rust linter (shell + yaml + ansible)
-lint-all: lint-shell lint-yaml lint-deploy
+## lint-all: every non-Rust linter (shell + yaml + workflow pins + ansible)
+lint-all: lint-shell lint-yaml lint-workflows lint-deploy
 
 ## test-deploy: prove the deployment role's safety checks refuse bad configs
 test-deploy:
