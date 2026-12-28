@@ -105,6 +105,9 @@ impl Editor {
     /// in-memory list back later (at exit, say): it restores entries removed
     /// since it was read.
     pub fn record_project(&mut self, root: std::path::PathBuf, name: String) {
+        // One spelling per directory: a canonical root carries Windows'
+        // verbatim prefix, a detected one does not.
+        let root = mae_kb::project_identity::plain_path(&root);
         self.recent_projects.push(root.clone());
         if self.clean_mode || !self.record_projects {
             self.project_list.touch(root, name);
