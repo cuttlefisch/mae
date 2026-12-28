@@ -852,6 +852,7 @@ async fn apply_doc_as(
         // Counted and logged (rate-limited) by the store.
         Err(
             e @ (mae_daemon::storage::StorageError::E2eSwitchRefused { .. }
+            | mae_daemon::storage::StorageError::UnsignedE2eSwitch { .. }
             | mae_daemon::storage::StorageError::NodeHasRevisions { .. }
             | mae_daemon::storage::StorageError::UnsignedNodeListChange { .. }
             | mae_daemon::storage::StorageError::InBin { .. }
@@ -1061,7 +1062,7 @@ mod tests {
         let (state, _) = b_store.encode_state_and_sv("kbc:kbx").await.unwrap();
         let pulled = KbCollectionDoc::from_bytes(&state).unwrap();
         let members = mae_sync::membership::derive_valid_members(
-            &pulled.oplog_ops(),
+            &pulled.oplog_ops("kbx"),
             &a_id.public().to_bytes(),
             0,
         );

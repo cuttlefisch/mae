@@ -20,4 +20,5 @@ mod eviction;
 mod kb_federation;
 mod memory;
 mod modules;
+mod projects;
 mod startup;

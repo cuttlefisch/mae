@@ -398,9 +398,6 @@ pub(crate) async fn run_headless_loop(
                 if let Err(e) = save_history_on_exit(editor) {
                     tracing::error!(error = %e, "failed to save history");
                 }
-                if let Some(data_dir) = editor.mae_data_dir() {
-                    crate::bootstrap::save_project_list_on_exit(editor, &data_dir);
-                }
             }
             if editor.restore_session {
                 if let Some(root) = editor.active_project_root() {

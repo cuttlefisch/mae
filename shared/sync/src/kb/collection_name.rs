@@ -217,7 +217,7 @@ impl KbCollectionDoc {
 
     /// The record [`owner_signed_name`](Self::owner_signed_name) reads.
     pub fn owner_signed_name_record(&self, kb_id: &str, anchor: &[u8; 32]) -> Option<SignedKbName> {
-        let ops = self.oplog_ops();
+        let ops = self.oplog_ops(kb_id);
         self.signed_names()
             .into_iter()
             .filter(|s| {

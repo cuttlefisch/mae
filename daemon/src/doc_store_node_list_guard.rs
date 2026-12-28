@@ -88,17 +88,17 @@ impl DocStore {
     }
 
     /// [`Self::list_refusal`] for an applied update, which may also blank
-    /// titles when the collection it leaves is E2E: an E2E KB's manifest
-    /// carries no cleartext title, so the owner's switch blanks every one
-    /// (`KbCollectionDoc::blank_node_titles_delta`), unsigned. Blanking adds,
-    /// removes and revives nothing.
+    /// titles when the collection it leaves is E2E by the owner's signed
+    /// op-log: an E2E KB's manifest carries no cleartext title, so the owner's
+    /// switch blanks every one (`KbCollectionDoc::blank_node_titles_delta`),
+    /// unsigned. Blanking adds, removes and revives nothing.
     ///
-    /// @ai-caution: [security] This is exactly as strong as the E2E switch
-    /// guard, which runs first in the same write. Where no plaintext is held, an
-    /// unsigned flip to E2E is accepted, so its writer can then blank every
-    /// title, in the same write or the next. Requiring the KB to have been E2E
-    /// before the write would only force the second write. Tightening it means
-    /// tightening the switch.
+    /// @ai-caution: [security] The signed log only ([`DocStore::signed_e2e`]),
+    /// never the unsigned flag, which any writer of the collection can set
+    /// (#1111): with the flag counted, a writer could flip a KB holding no
+    /// plaintext to E2E and blank every title. The switch guard also refuses
+    /// a flag the signed log does not hold wherever the anchor is known; this
+    /// covers the rest (no anchor, a flag written before that check).
     pub(super) async fn applied_list_refusal(
         &self,
         base: Option<ListBaseline>,
@@ -110,7 +110,9 @@ impl DocStore {
             return None;
         }
         if only_blanks_titles(&base.before, &now)
-            && self.state_is_e2e(&base.kb, &after.encode_state()).await
+            && self
+                .state_is_signed_e2e(&base.kb, &after.encode_state())
+                .await
         {
             return None;
         }

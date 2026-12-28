@@ -37,7 +37,7 @@ async fn member_register_recovery_key_is_accepted_and_grants_no_access() {
     let stored = load_coll(&store, "kbrk1").await;
     assert!(
         stored
-            .oplog_ops()
+            .oplog_ops("kbrk1")
             .iter()
             .any(|o| o.op.action == MembershipAction::RegisterRecoveryKey
                 && o.op.author == m.2
@@ -161,7 +161,7 @@ async fn recovery_signed_rebind_is_accepted_and_aliased() {
     let stored = load_coll(&store, "kbrk4").await;
     assert!(
         stored
-            .oplog_ops()
+            .oplog_ops("kbrk4")
             .iter()
             .any(|o| o.op.action == MembershipAction::Rebind
                 && o.op.author == m.2

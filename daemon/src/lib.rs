@@ -7,6 +7,7 @@
 
 pub mod activity;
 pub mod artifact_store;
+pub mod audit;
 pub mod blob_store;
 pub mod checkpoint;
 pub mod collab_handler;

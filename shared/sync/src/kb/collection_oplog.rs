@@ -94,10 +94,31 @@ impl KbCollectionDoc {
         })
     }
 
-    /// All signed membership ops in the log, in arbitrary order. Validity
-    /// derivation (`derive_valid_members`) orders them by the `prev_hash` causal
-    /// DAG and applies the resolver; this reader does no validation beyond decode.
-    pub fn oplog_ops(&self) -> Vec<SignedMembershipOp> {
+    /// The signed membership ops of KB `kb_id` in the log, in arbitrary order:
+    /// every record whose signed `kb_id` is `kb_id`. Validity derivation
+    /// (`derive_valid_members`) orders them by the `prev_hash` causal DAG and
+    /// applies the resolver; this reader does no validation beyond decode.
+    ///
+    /// @ai-caution: [security] The KB is part of the signed bytes, and one key
+    /// commonly owns many KBs, so an op its owner signed for KB A verifies
+    /// under KB B's anchor too. Anyone able to write B's collection (a relay,
+    /// an upstream peer, a member of A holding A's log) can append A's
+    /// records to it. Read through here, they are not B's and count for
+    /// nothing: no genesis, admit, wrapped key, `SetEncryption`, rebirth or
+    /// rebind of A's reaches a derivation of B (#1111 review). A KB's id never
+    /// changes (ADR-105 A), so no op of its own is lost. Every reader that
+    /// derives anything from the log reads it here, never through
+    /// [`Self::oplog_ops_any_kb`].
+    pub fn oplog_ops(&self, kb_id: &str) -> Vec<SignedMembershipOp> {
+        let mut ops = self.oplog_ops_any_kb();
+        ops.retain(|o| o.op.kb_id == kb_id);
+        ops
+    }
+
+    /// Every record in the log, whichever KB it was signed for: only for a
+    /// gate that vets each record a write adds, which must see a record signed
+    /// for another KB in order to refuse it. Never derive from it.
+    pub fn oplog_ops_any_kb(&self) -> Vec<SignedMembershipOp> {
         let root = self.doc.get_or_insert_map(COLLECTION_MAP);
         let txn = self.doc.transact();
         let mut out = Vec::new();
@@ -137,20 +158,39 @@ impl KbCollectionDoc {
         }
     }
 
-    /// The current frontier head of the op-log DAG — the `chain_hash` to use as the
-    /// next op's `prev_hash`. A tip is an op whose hash is no other op's `prev_hash`;
-    /// with multiple concurrent tips the highest hash is chosen (deterministic, so
-    /// every honest builder agrees). `None` ⇒ empty log (the next op is genesis).
-    pub fn oplog_head(&self) -> Option<String> {
-        let ops = self.oplog_ops();
-        let referenced: Vec<String> = ops
+    /// The current frontier head of KB `kb_id`'s op-log DAG — the
+    /// `chain_hash` to use as the next op's `prev_hash`. A tip is an op whose
+    /// hash is no other op's `prev_hash`; with multiple concurrent tips the
+    /// highest hash is chosen (deterministic, so every honest builder agrees).
+    /// `None` ⇒ the KB has no op this reader counts (the next op is genesis).
+    ///
+    /// Only ops a derivation could count are candidates: the KB's own
+    /// ([`Self::oplog_ops`]) and cryptographically valid. And where the log is
+    /// rooted at a genesis (a valid owner self-admit with no predecessor), only
+    /// ops descending from one, preferring the roots the collection's owner
+    /// signed. A tip outside the rooted chain (a member's self-`Rebind` on a
+    /// log that had no genesis, a record that does not verify, another KB's
+    /// op) would orphan every op built on it: `causal_order` walks only from
+    /// the genesis, so an admit chained there would never be derived (#1111
+    /// review).
+    ///
+    /// @ai-caution: [security] The owner's fingerprint read here is the
+    /// collection's own field, so this only chooses where the builder's own
+    /// next op chains; it decides no validity. Derivation stays anchored
+    /// externally (ADR-039 D4).
+    pub fn oplog_head(&self, kb_id: &str) -> Option<String> {
+        let ops = self.oplog_ops(kb_id);
+        let registry = crate::membership::recovery_registry(&ops);
+        let valid: Vec<&SignedMembershipOp> = ops
             .iter()
-            .map(|o| o.op.prev_hash.clone())
-            .filter(|p| !p.is_empty())
+            .filter(|o| o.verify_signed() || crate::membership::is_recovery_rebind(o, &registry))
             .collect();
-        ops.iter()
+        let pool = rooted_chain(&valid, &self.owner());
+        let referenced: std::collections::HashSet<&str> =
+            pool.iter().map(|o| o.op.prev_hash.as_str()).collect();
+        pool.iter()
             .map(|o| o.chain_hash())
-            .filter(|h| !referenced.iter().any(|r| r == h))
+            .filter(|h| !referenced.contains(h.as_str()))
             .max()
     }
 
@@ -182,7 +222,7 @@ impl KbCollectionDoc {
             issued_at,
             expires_at,
             epoch,
-            prev_hash: self.oplog_head().unwrap_or_default(),
+            prev_hash: self.oplog_head(kb_id).unwrap_or_default(),
             // ADR-037: the caller sets this on an encrypted-KB admit (then signs);
             // the daemon's existing membership flows leave it None (v1, unchanged).
             wrapped_key: None,
@@ -299,4 +339,44 @@ impl KbCollectionDoc {
         let txn = self.doc.transact();
         txn.encode_state_as_update_v1(&sv_d)
     }
+}
+
+/// The ops of `valid` that a next op may chain onto: those descending from a
+/// genesis-shaped root (an `Admit` of its own author, with no predecessor),
+/// from the roots `owner` signed if there are any, else from every root; all
+/// of `valid` when it has no root at all.
+fn rooted_chain<'a>(valid: &[&'a SignedMembershipOp], owner: &str) -> Vec<&'a SignedMembershipOp> {
+    let is_root = crate::membership::is_genesis_shaped;
+    let owners: Vec<&SignedMembershipOp> = valid
+        .iter()
+        .copied()
+        .filter(|o| is_root(o) && o.op.author == owner)
+        .collect();
+    let roots: Vec<&SignedMembershipOp> = if owners.is_empty() {
+        valid.iter().copied().filter(|o| is_root(o)).collect()
+    } else {
+        owners
+    };
+    if roots.is_empty() {
+        return valid.to_vec();
+    }
+    let mut children: std::collections::HashMap<&str, Vec<&'a SignedMembershipOp>> =
+        std::collections::HashMap::new();
+    for o in valid {
+        children.entry(o.op.prev_hash.as_str()).or_default().push(o);
+    }
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    let mut stack = roots;
+    while let Some(o) = stack.pop() {
+        let h = o.chain_hash();
+        if !seen.insert(h.clone()) {
+            continue;
+        }
+        out.push(o);
+        if let Some(next) = children.get(h.as_str()) {
+            stack.extend(next.iter().copied());
+        }
+    }
+    out
 }

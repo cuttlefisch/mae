@@ -443,7 +443,7 @@ async fn write_collection(
     let name = collection_doc(t.kb_id);
     if let Some(bytes) = existing_state(store, &name).await? {
         let ours = KbCollectionDoc::from_bytes(&bytes)
-            .is_ok_and(|c| is_seed_collection(&c, plan, &t.owner.fingerprint()));
+            .is_ok_and(|c| is_seed_collection(&c, t.kb_id, plan, &t.owner.fingerprint()));
         return match ours {
             true => Ok(()),
             false => Err(refuse(
@@ -488,12 +488,12 @@ pub fn build_collection(plan: &SeedPlan, t: &ApplyTarget<'_>) -> KbCollectionDoc
     coll
 }
 
-fn is_seed_collection(c: &KbCollectionDoc, plan: &SeedPlan, owner_fp: &str) -> bool {
+fn is_seed_collection(c: &KbCollectionDoc, kb_id: &str, plan: &SeedPlan, owner_fp: &str) -> bool {
     let manifest: BTreeSet<String> = c.list_nodes().into_iter().map(|(id, _)| id).collect();
     let planned: BTreeSet<String> = plan.nodes.iter().map(|n| n.file.id.clone()).collect();
     c.owner() == owner_fp
         && c.body_format().as_deref() == Some(BODY_FORMAT_ORG_LITERAL_V1)
-        && c.oplog_head().is_some()
+        && c.oplog_head(kb_id).is_some()
         && manifest == planned
 }
 
