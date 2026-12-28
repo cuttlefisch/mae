@@ -72,8 +72,8 @@ pub struct LspClient {
     pub sync_kind: TextDocumentSyncKind,
     /// Document versions we're tracking.
     doc_versions: HashMap<String, i64>,
-    /// Child process handle — kept alive until shutdown.
-    _child: Child,
+    /// Child process handle. Killed when the client is dropped.
+    child: Child,
 }
 
 impl LspClient {
@@ -87,6 +87,9 @@ impl LspClient {
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
+            // A dropped client (error, failed initialize, editor exit) must not
+            // leave its server running.
+            .kill_on_drop(true)
             .spawn()
             .map_err(|e| format!("failed to spawn '{}': {}", config.command, e))?;
 
@@ -101,6 +104,10 @@ impl LspClient {
         // a pending request are routed via oneshot; everything else goes to event_tx.
         let reader_event_tx = event_tx.clone();
         let reader_pending = pending.clone();
+        // Weak, so the reader does not keep the writer (and the server's stdin)
+        // open after the client is gone.
+        let reply_tx = outgoing_tx.downgrade();
+        let settings = config.init_options.clone();
         tokio::spawn(async move {
             let mut transport = LspTransport::new(stdout, tokio::io::sink());
             loop {
@@ -125,6 +132,20 @@ impl LspClient {
                         }
                     }
                     Ok(Message::Request(r)) => {
+                        // Answered here, not by the event consumer: a server may
+                        // ask during `initialize`, or before it answers a request
+                        // the consumer is blocked on.
+                        if let Some(tx) = reply_tx.upgrade() {
+                            let reply = server_request_reply(&r, settings.as_ref());
+                            match serde_json::to_vec(&reply) {
+                                Ok(body) => {
+                                    // Not awaited: a full writer queue must not
+                                    // stop this task reading the server's output.
+                                    tokio::spawn(async move { tx.send(body).await });
+                                }
+                                Err(e) => tracing::warn!(error = %e, "LSP reply not encoded"),
+                            }
+                        }
                         if reader_event_tx
                             .send(LspEvent::ServerRequest(r))
                             .await
@@ -166,7 +187,7 @@ impl LspClient {
             server_capabilities: None,
             sync_kind: TextDocumentSyncKind::Full, // default until server tells us
             doc_versions: HashMap::new(),
-            _child: child,
+            child,
         };
 
         // Perform initialize handshake
@@ -786,6 +807,15 @@ impl LspClient {
             .await;
         let notif = Notification::new("exit", None);
         let _ = self.send_notification_raw(&notif).await;
+        if tokio::time::timeout(EXIT_GRACE, self.child.wait())
+            .await
+            .is_err()
+        {
+            self.child
+                .kill()
+                .await
+                .map_err(|e| format!("failed to kill language server: {e}"))?;
+        }
         Ok(())
     }
 
@@ -813,6 +843,53 @@ impl LspClient {
             .map_err(|_| "outgoing channel closed".to_string())
     }
 }
+
+/// The answer to a server→client request. Every request gets one: a server may
+/// block until it arrives.
+///
+/// `workspace/configuration` is answered from the configured
+/// `initializationOptions` (`section` is a dotted path into it), `null` for a
+/// section that is not configured, as the specification says.
+fn server_request_reply(req: &Request, settings: Option<&serde_json::Value>) -> Response {
+    use serde_json::Value;
+    match req.method.as_str() {
+        "workspace/configuration" => {
+            let section_value = |item: &Value| {
+                let section = item.get("section").and_then(Value::as_str).unwrap_or("");
+                section
+                    .split('.')
+                    .filter(|part| !part.is_empty())
+                    .try_fold(settings?, |value, part| value.get(part))
+                    .cloned()
+            };
+            let values = req
+                .params
+                .as_ref()
+                .and_then(|p| p.get("items"))
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .map(|item| section_value(item).unwrap_or(Value::Null))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Response::ok(req.id.clone(), Value::Array(values))
+        }
+        "client/registerCapability"
+        | "client/unregisterCapability"
+        | "window/workDoneProgress/create"
+        | "window/showMessageRequest" => Response::ok(req.id.clone(), Value::Null),
+        other => Response::error(
+            req.id.clone(),
+            -32601,
+            format!("method not supported: {other}"),
+        ),
+    }
+}
+
+/// How long a server gets to exit after `exit` before it is killed.
+const EXIT_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Convert a filesystem path to a `file://` URI.
 pub fn path_to_uri(path: &Path) -> String {
@@ -894,7 +971,7 @@ impl LspClient {
             server_capabilities: None,
             sync_kind: TextDocumentSyncKind::Full,
             doc_versions: HashMap::new(),
-            _child: child,
+            child,
         };
 
         let harness = TestHarness {
