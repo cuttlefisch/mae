@@ -102,7 +102,7 @@ ref = "P4: derived queries are refused in the first phase"
 [[mutant.edit]]
 file = "daemon/src/kb_query.rs"
 find = '''        _ => refused(),'''
-replace = '''        other => dispatch_scanning(other, params, doc_store, kb_id, principal, limits).await,'''
+replace = '''        other => dispatch_scanning(other, params, doc_store, kb_id, caller, limits).await,'''
 
 [[mutant]]
 id = "published-view/draft-revisions-listed"
