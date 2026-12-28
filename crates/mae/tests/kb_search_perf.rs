@@ -2,21 +2,38 @@
 //!
 //! Complements the accuracy dipstick (`kb_search_grading.rs`) with the other
 //! half of the user's ask: numerical support for *performance*. Builds a large
-//! synthetic KB and asserts that per-query work is bounded — both in latency
-//! (generous wall-clock ceilings, well above observed, to stay CI-stable) and
-//! in result-set size (never unbounded). Run with:
+//! synthetic KB and asserts that results are bounded and well-ordered.
 //!
-//!   cargo test -p mae --test kb_search_perf -- --nocapture
+//! The gating tests here assert no time. The O(n²) guard that gates a merge
+//! counts work: `search_ranked_work_grows_linearly_not_quadratically` and
+//! `related_work_grows_linearly_not_quadratically` in `mae-kb`. The timings are
+//! `#[ignore]`d and run by `.github/workflows/perf.yml`, non-gating:
 //!
-//! Latency numbers are printed for visibility; the *assertions* are coarse
-//! ceilings (so a genuine O(n²) regression trips them) rather than tight
-//! benchmarks (which would flake under CI load).
+//!   cargo test -p mae --test kb_search_perf -- --ignored --test-threads=1 --nocapture
 
 use std::time::Instant;
 
 use mae_kb::{KnowledgeBase, Node, NodeKind};
 
 const N: usize = 5_000;
+
+const QUERIES: [&str; 7] = [
+    "buffer",
+    "window command",
+    "note title",
+    "buffer window command",
+    "alpha",
+    "n1234",
+    "nonexistent term here",
+];
+
+/// Sample seeds spread across the corpus.
+fn seeds(n: usize) -> Vec<String> {
+    (0..n)
+        .step_by(n / 20)
+        .map(|i| format!("note:n{i}"))
+        .collect()
+}
 
 /// Build a synthetic KB of `N` interlinked, tagged nodes. Each node links to a
 /// few neighbors (a ring + a hub) so the link graph is non-trivial for
@@ -52,74 +69,24 @@ fn percentiles(mut ms: Vec<f64>) -> (f64, f64) {
 }
 
 #[test]
-fn search_ranked_scales_to_thousands_of_nodes() {
+fn search_ranked_is_bounded_over_thousands_of_nodes() {
     let kb = build_synthetic_kb(N);
     assert_eq!(kb.len(), N);
-
-    let queries = [
-        "buffer",
-        "window command",
-        "note title",
-        "buffer window command",
-        "alpha",
-        "n1234",
-        "nonexistent term here",
-    ];
-
-    let mut timings = Vec::new();
-    for _ in 0..5 {
-        for q in &queries {
-            let start = Instant::now();
-            let results = kb.search_ranked(q, 20);
-            timings.push(start.elapsed().as_secs_f64() * 1000.0);
-            // Result set is always bounded by the limit — never unbounded.
-            assert!(results.len() <= 20, "search_ranked exceeded its limit");
-        }
+    for q in QUERIES {
+        // Result set is always bounded by the limit — never unbounded.
+        assert!(
+            kb.search_ranked(q, 20).len() <= 20,
+            "search_ranked exceeded its limit"
+        );
     }
-
-    let (p50, p95) = percentiles(timings);
-    println!("\n=== search_ranked over {N} nodes ===\n  p50 = {p50:.2} ms   p95 = {p95:.2} ms");
-    // search_ranked is O(nodes × terms) — linear in corpus size. These tests
-    // run in a DEBUG build (no opt), where a linear pass over 5k nodes is tens
-    // of ms; release is ~10× faster. The ceiling is therefore coarse: it exists
-    // to trip an *algorithmic* regression (an accidental O(n²) join would be
-    // multiple seconds at this N), not to benchmark — so it stays well above
-    // observed debug latency to avoid CI flake. (Per-keystroke completion at
-    // this scale is Phase 6's debounce/server-top-N job, not this path's.)
-    //
-    // Raised 600ms -> 1500ms after issue #511's own verification run: that PR
-    // split full-suite nextest into a heavy-subprocess-e2e-first pass and a
-    // "rest" pass, and this test (part of "rest") hit a real, observed
-    // p95=923ms the first time it ran under the new scheduling shape --
-    // dozens of test binaries all starting at once with no heavy-group
-    // serialization ahead of them to stagger the burst. Confirmed this is
-    // CI-load contention. not an algorithmic regression: the same in-process,
-    // no-subprocess `search_ranked` call, reproduced locally in isolation.
-    // 1500ms keeps a >1.6x margin over the observed spike while staying far
-    // below the "multiple seconds" an actual O(n²) regression would produce
-    // at this N.
-    assert!(
-        p95 < 1500.0,
-        "search_ranked p95 too slow over {N} nodes: {p95:.2} ms (possible O(n²) regression)"
-    );
 }
 
 #[test]
-fn related_scales_to_thousands_of_nodes() {
+fn related_is_bounded_over_thousands_of_nodes() {
     let kb = build_synthetic_kb(N);
-
-    // Sample seeds spread across the corpus.
-    let seeds: Vec<String> = (0..N)
-        .step_by(N / 20)
-        .map(|i| format!("note:n{i}"))
-        .collect();
-
-    let mut timings = Vec::new();
-    for seed in &seeds {
-        let start = Instant::now();
+    for seed in &seeds(N) {
         let related = kb.related(seed, 10);
-        timings.push(start.elapsed().as_secs_f64() * 1000.0);
-        assert!(related.len() <= 10, "related exceeded its limit");
+        assert!(!related.is_empty() && related.len() <= 10);
         // Scores are sorted descending and the seed never appears.
         let scores: Vec<f64> = related.iter().map(|(_, s)| *s).collect();
         assert!(
@@ -131,14 +98,69 @@ fn related_scales_to_thousands_of_nodes() {
             "related includes the seed itself"
         );
     }
+}
 
-    let (p50, p95) = percentiles(timings);
-    println!("\n=== related over {N} nodes ===\n  p50 = {p50:.2} ms   p95 = {p95:.2} ms");
-    // `related` is a bounded graph walk (2-hop) + one linear tag scan — linear
-    // in corpus size. Same debug-build/coarse-ceiling reasoning as above: the
-    // bound catches a quadratic regression, not normal debug latency.
+// ---- Timings: non-gating, run by perf.yml ----
+
+/// Growth is 4x from `SMALL` to `LARGE`: ~4x in time if linear, ~16x if
+/// quadratic. Bound midway.
+const SMALL: usize = 8_000;
+const LARGE: usize = 32_000;
+const MAX_RATIO: f64 = 8.0;
+
+/// Run `op` for each input over both sizes, print p50/p95 per size, and assert
+/// the best-of-3 total time grows linearly. This sees any quadratic path,
+/// including one the work counters in `mae-kb` do not cover.
+fn report_and_check_growth(
+    name: &str,
+    inputs: impl Fn(usize) -> Vec<String>,
+    op: impl Fn(&KnowledgeBase, &str),
+) {
+    let sizes = [SMALL, LARGE].map(|n| (n, build_synthetic_kb(n), inputs(n)));
+    let mut best = [f64::MAX; 2];
+    let mut timings = [Vec::new(), Vec::new()];
+    // Interleaved, so a load burst slows both sizes rather than one.
+    for _ in 0..3 {
+        for (i, (_, kb, inputs)) in sizes.iter().enumerate() {
+            let mut total = 0.0;
+            for input in inputs {
+                let start = Instant::now();
+                op(kb, input);
+                let ms = start.elapsed().as_secs_f64() * 1000.0;
+                timings[i].push(ms);
+                total += ms;
+            }
+            best[i] = best[i].min(total);
+        }
+    }
+    for ((n, ..), ms) in sizes.iter().zip(timings) {
+        let (p50, p95) = percentiles(ms);
+        println!("{name} over {n} nodes: p50 = {p50:.2} ms   p95 = {p95:.2} ms");
+    }
+    let ratio = best[1] / best[0];
+    println!("{name} growth {SMALL}->{LARGE}: {ratio:.1}x");
     assert!(
-        p95 < 800.0,
-        "related p95 too slow over {N} nodes: {p95:.2} ms (possible O(n²) regression)"
+        ratio < MAX_RATIO,
+        "{name} time grew {ratio:.1}x for 4x nodes; linear ~4x, quadratic ~16x"
     );
+}
+
+#[test]
+#[ignore = "timing: non-gating, run by the perf workflow (.github/workflows/perf.yml)"]
+fn search_ranked_time_grows_linearly_not_quadratically() {
+    report_and_check_growth(
+        "search_ranked",
+        |_| QUERIES.map(String::from).to_vec(),
+        |kb, q| {
+            std::hint::black_box(kb.search_ranked(q, 20));
+        },
+    );
+}
+
+#[test]
+#[ignore = "timing: non-gating, run by the perf workflow (.github/workflows/perf.yml)"]
+fn related_time_grows_linearly_not_quadratically() {
+    report_and_check_growth("related", seeds, |kb, seed| {
+        std::hint::black_box(kb.related(seed, 10));
+    });
 }

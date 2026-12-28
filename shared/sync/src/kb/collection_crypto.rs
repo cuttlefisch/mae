@@ -13,7 +13,7 @@ impl KbCollectionDoc {
     /// collection delta (a state-vector diff), all of:
     /// - the **genesis owner self-admit** (the trust anchor `derive_*` require), carrying
     ///   the owner's **self-wrapped** content key so the owner can recover it (skipped if
-    ///   the op-log already has a genesis — idempotent);
+    ///   the op-log already has the owner's genesis — idempotent);
     /// - the signed **`SetEncryption("e2e")`** op — the monotonic, anti-downgrade mode
     ///   source read by [`crate::membership::derive_encryption`] (ADR-039 F2);
     /// - the unsigned `Encryption::E2e` flag, for backward-compat display only (the
@@ -32,23 +32,16 @@ impl KbCollectionDoc {
         now: u64,
     ) -> Vec<u8> {
         let sv = self.state_vector();
-        // Genesis self-admit (anchor) carrying the owner's wrapped key — only if absent.
-        if self.oplog_head().is_none() {
-            let mut g = self.build_membership_op(
-                kb_id,
-                MembershipAction::Admit,
-                owner_fp,
-                Some(Role::Owner),
-                true,
-                owner_fp,
-                now,
-                None,
-                0,
-            );
-            g.wrapped_key = Some(self_wrapped_key);
-            let sig = g.sign(owner_secret);
-            self.append_signed_op(&g, &sig, owner_pubkey);
-        }
+        // Genesis self-admit (anchor) carrying the owner's wrapped key, only if
+        // the KB has none its owner signed: the switch below counts only under
+        // a genesis (`derive_encryption`).
+        self.seed_owner_genesis(
+            kb_id,
+            owner_secret,
+            owner_pubkey,
+            Some(self_wrapped_key),
+            now,
+        );
         // Signed SetEncryption(e2e); `build_membership_op` chains it onto the current head.
         let se = self.build_membership_op(
             kb_id,
@@ -69,6 +62,47 @@ impl KbCollectionDoc {
         let sv_d = yrs::StateVector::decode_v1(&sv).unwrap_or_default();
         let txn = self.doc.transact();
         txn.encode_state_as_update_v1(&sv_d)
+    }
+
+    /// Append `owner_secret`'s genesis self-admit to `kb_id`'s log unless the
+    /// log already holds one signed by that key or by the collection's owner (a
+    /// rotated owner's KB keeps its original genesis). `None` when it does.
+    /// The one rule for every writer that seeds a genesis.
+    ///
+    /// Not "only if the log is empty": a member's own self-`Rebind` appended to
+    /// a KB with no genesis leaves a log with ops and no root, and nothing the
+    /// owner signs afterwards derives without one (#1111 review). The genesis
+    /// is a root (no `prev_hash`) whatever the log already holds.
+    pub fn seed_owner_genesis(
+        &mut self,
+        kb_id: &str,
+        owner_secret: &[u8; 32],
+        owner_pubkey: &[u8; 32],
+        wrapped_key: Option<Vec<u8>>,
+        now: u64,
+    ) -> Option<Vec<u8>> {
+        let owner_fp = crate::membership::fingerprint_of(owner_pubkey);
+        let ops = self.oplog_ops(kb_id);
+        if crate::membership::owner_anchor_pubkey(&ops, &owner_fp).is_some()
+            || crate::membership::owner_anchor_pubkey(&ops, &self.owner()).is_some()
+        {
+            return None;
+        }
+        let mut g = self.build_membership_op(
+            kb_id,
+            MembershipAction::Admit,
+            &owner_fp,
+            Some(Role::Owner),
+            true,
+            &owner_fp,
+            now,
+            None,
+            0,
+        );
+        g.prev_hash = String::new();
+        g.wrapped_key = wrapped_key;
+        let sig = g.sign(owner_secret);
+        Some(self.append_signed_op(&g, &sig, owner_pubkey))
     }
 
     /// ADR-038: author a signed `Admit` of `subject` at `role`, carrying the content key
@@ -149,7 +183,7 @@ impl KbCollectionDoc {
         let sv = self.state_vector();
         // Snapshot the authoritative attributes BEFORE the Remove so each re-key Admit can
         // re-assert them verbatim (the op-log is the source of truth; `owner_pubkey` anchors).
-        let ops = self.oplog_ops();
+        let ops = self.oplog_ops(kb_id);
         let governance = crate::membership::derive_governance(&ops, owner_pubkey);
         let members = crate::membership::derive_valid_members_governed(
             &ops,
@@ -357,7 +391,7 @@ impl KbCollectionDoc {
         // Read the successor's inherited attributes from the post-rebind derived membership
         // (the rebind already aliased old→new with old's role/epoch). Anchor on the GENESIS
         // owner pubkey — the successor is not the anchor. Fall back defensively.
-        let ops = self.oplog_ops();
+        let ops = self.oplog_ops(kb_id);
         let governance = crate::membership::derive_governance(&ops, anchor_pubkey);
         let members = crate::membership::derive_valid_members_governed(
             &ops,

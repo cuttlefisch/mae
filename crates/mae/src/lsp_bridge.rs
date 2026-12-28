@@ -534,13 +534,9 @@ pub(crate) fn handle_lsp_event(
                 })
                 .collect();
             let edits_json = serde_json::to_string(&entries).unwrap_or_default();
-            // Count total edits for status message
-            let total: usize = edits.changes.iter().map(|(_, e)| e.len()).sum();
-            let file_count = edits.changes.len();
-            editor.show_rename_preview(
-                &edits_json,
-                &format!("{} edits in {} files", total, file_count),
-            );
+            // The preview counts the edits itself: only it knows which
+            // target files are open.
+            editor.show_rename_preview(&edits_json);
             true
         }
         LspTaskEvent::FormatResult { uri, edits } => {
