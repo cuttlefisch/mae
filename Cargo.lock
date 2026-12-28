@@ -3598,6 +3598,7 @@ version = "0.14.345"
 dependencies = [
  "alacritty_terminal",
  "libc",
+ "mae-effect-sandbox",
  "mae-mcp",
  "portable-pty",
  "rustix-openpty",
