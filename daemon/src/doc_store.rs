@@ -127,6 +127,9 @@ pub struct DocStore {
     /// controlled acts, set once at startup. Unset: no accepted value, so an
     /// act that needs one is refused (fail closed).
     step_up: std::sync::OnceLock<crate::sign_in::StepUpRule>,
+    /// ADR-117 D9: `[audit] groups`, set once at startup from the daemon's
+    /// local configuration. Unset or empty: nobody is an auditor.
+    audit_groups: std::sync::OnceLock<Vec<String>>,
     /// Per-KB content trust anchor (ADR-026): the owner pubkey a peer verifies the
     /// op-log genesis against. Registered for a KB JOINED from a relay we don't
     /// trust (the join-ticket node-id, by the dialer), and — ADR-036 Amendment 1
@@ -241,6 +244,10 @@ pub struct DocStore {
     e2e_switches_refused: std::sync::atomic::AtomicU64,
     /// The per-KB rate limit on those refusals' warnings.
     e2e_refusal_log: e2e_switch::RefusalLog,
+    /// Writes refused for setting the E2E flag the signed op-log does not
+    /// hold (#1111), and the per-KB rate limit on their warnings.
+    unsigned_e2e_switches_refused: std::sync::atomic::AtomicU64,
+    unsigned_e2e_refusal_log: e2e_switch::RefusalLog,
     /// KB → whether it reads as E2E, and what that was decided on.
     e2e_known: e2e_switch::KnownE2e,
     /// Test seams: one-shot pauses at the points where the races between a
@@ -491,6 +498,7 @@ impl DocStore {
             directory_grants: std::sync::OnceLock::new(),
             directory_claims: std::sync::OnceLock::new(),
             step_up: std::sync::OnceLock::new(),
+            audit_groups: std::sync::OnceLock::new(),
             kb_anchors: RwLock::new(HashMap::new()),
             read_only_kbs: RwLock::new(None),
             withdrawn_kbs: RwLock::new(None),
@@ -519,6 +527,8 @@ impl DocStore {
                 .collect(),
             e2e_switches_refused: std::sync::atomic::AtomicU64::new(0),
             e2e_refusal_log: e2e_switch::RefusalLog::default(),
+            unsigned_e2e_switches_refused: std::sync::atomic::AtomicU64::new(0),
+            unsigned_e2e_refusal_log: e2e_switch::RefusalLog::default(),
             e2e_known: e2e_switch::KnownE2e::default(),
             #[cfg(test)]
             pauses: Pauses::default(),
@@ -1149,7 +1159,7 @@ impl DocStore {
         // it BEFORE the inputs, so a block landing while this derives is seen at
         // the insert below.
         let generation = self.kb_access_generation(kb_id);
-        let ops = coll.oplog_ops();
+        let ops = coll.oplog_ops(kb_id);
         let governance = derive_governance(&ops, anchor);
         let view = self.membership_view_for(kb_id).await;
         let members = derive_valid_members_governed(&ops, anchor, now, governance, &view);
@@ -1343,6 +1353,19 @@ impl DocStore {
     /// The operator's second-factor rule; the fail-closed default when unset.
     pub fn step_up_rule(&self) -> crate::sign_in::StepUpRule {
         self.step_up.get().cloned().unwrap_or_default()
+    }
+
+    /// Install `[audit] groups` (ADR-117 D9). Called once at startup.
+    ///
+    /// @ai-caution: [security] Only the daemon's local configuration reaches
+    /// this: no RPC, MCP tool or Scheme primitive may (principle #16).
+    pub fn set_audit_groups(&self, groups: Vec<String>) {
+        let _ = self.audit_groups.set(groups);
+    }
+
+    /// The groups that make a person's sign-in an auditor; none when unset.
+    pub fn audit_groups(&self) -> &[String] {
+        self.audit_groups.get().map_or(&[], Vec::as_slice)
     }
 
     /// The live site's derivation cache.

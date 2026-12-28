@@ -105,11 +105,20 @@ impl std::fmt::Display for IdentityError {
 /// principle #13 exists to catch, where a fix verified on one developer's
 /// machine quietly does nothing on the other platform.
 fn git_path(root: &Path) -> PathBuf {
+    plain_path(root)
+}
+
+/// `path` without Windows' verbatim prefix (`\\?\C:\x` → `C:\x`), which
+/// `Path::canonicalize` adds there and nowhere else; unchanged on other
+/// platforms. Used wherever a canonical path is stored or compared with one
+/// that was not canonicalized (the project list), so one directory has one
+/// spelling on every platform (principle #13).
+pub fn plain_path(path: &Path) -> PathBuf {
     #[cfg(windows)]
-    if let Some(plain) = strip_verbatim(&root.to_string_lossy()) {
+    if let Some(plain) = strip_verbatim(&path.to_string_lossy()) {
         return PathBuf::from(plain);
     }
-    root.to_path_buf()
+    path.to_path_buf()
 }
 
 /// The string half of [`git_path`], split out so it is **compiled and tested on

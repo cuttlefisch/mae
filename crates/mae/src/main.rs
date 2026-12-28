@@ -583,40 +583,15 @@ fn main() -> io::Result<()> {
 
     // Load persistent project list from XDG data dir.
     if !clean_mode {
-        if let Some(data_dir) = editor.mae_data_dir() {
-            // Prune stale entries (nonexistent dirs, temp dirs) and notify.
-            // Goes through the locked reload-fresh-then-mutate path (rather
-            // than a bare load+save) since another `mae` process could be
-            // starting up and writing this same file at the same moment.
-            let (project_list, pruned, saved) =
-                mae_core::ProjectList::update(&data_dir, |pl| pl.prune_stale());
-            editor.project_list = project_list;
-            if !pruned.is_empty() {
-                if let Err(e) = saved {
-                    tracing::warn!(error = %e, "failed to persist pruned project list");
-                }
-                let msg = format!(
-                    "Pruned {} stale project(s): {}",
-                    pruned.len(),
-                    pruned.join(", ")
-                );
-                tracing::info!("{}", msg);
-                editor.set_status(&msg);
-            }
-
-            editor
-                .project_list
-                .sync_to_recent(&mut editor.recent_projects);
-        }
+        bootstrap::load_projects(&mut editor);
     }
 
     // Auto-detect project from CWD if not already set (skipped in clean mode).
     if !clean_mode && editor.project.is_none() {
         if let Ok(cwd) = std::env::current_dir() {
             if let Some(root) = mae_core::detect_project_root(&cwd) {
-                editor.recent_projects.push(root.clone());
                 let proj = mae_core::Project::from_root(root.clone());
-                editor.project_list.touch(root, proj.name.clone());
+                editor.record_project(root, proj.name.clone());
                 editor.project = Some(proj);
             }
         }
@@ -670,7 +645,7 @@ fn main() -> io::Result<()> {
     if !clean_mode {
         debug!("loading init.scm and history");
         let _module_registry = load_init_file(&mut scheme, &mut editor);
-        load_history(&mut scheme, &mut editor);
+        load_history(&mut editor);
         debug!("init.scm and history loaded");
     }
 

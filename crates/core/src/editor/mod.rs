@@ -1397,6 +1397,11 @@ pub struct Editor {
     pub debug_init: bool,
     /// Clean mode: skip user config, init.scm, history on startup; skip history save on exit.
     pub clean_mode: bool,
+    /// Whether a project met in passing (startup cwd, a file opened,
+    /// `recent-projects-add!`) is written to `projects.toml`. Off for the
+    /// `--test` runner, whose fixtures are not the user's projects; explicit
+    /// add, remove and clean commands write regardless.
+    pub record_projects: bool,
     /// Rolling performance statistics (frame time, RSS, CPU).
     pub perf_stats: perf::PerfStats,
     /// Clipboard integration mode: "unnamedplus" (system clipboard for paste),
@@ -1824,6 +1829,7 @@ impl Editor {
             debug_mode: false,
             debug_init: false,
             clean_mode: false,
+            record_projects: true,
             perf_stats: perf::PerfStats::default(),
             clipboard: "unnamed".to_string(),
             keymap_flavor: "doom".to_string(),

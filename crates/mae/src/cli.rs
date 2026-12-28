@@ -781,9 +781,11 @@ fn open_primary_store_for_test_mode(editor: &mut Editor) {
 
 /// The `--test` editor: headless, with the user's config.toml theme, or (a
 /// hermetic `--clean` run, hermetic.rs) with defaults only.
-fn test_mode_editor(hermetic: bool) -> Editor {
+pub(crate) fn test_mode_editor(hermetic: bool) -> Editor {
     let mut editor = Editor::new();
     editor.clean_mode = hermetic;
+    // A test opens fixture files; they are not the user's projects.
+    editor.record_projects = false;
     let (app_config, _) = if hermetic {
         (config::Config::default(), None)
     } else {

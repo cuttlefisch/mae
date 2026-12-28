@@ -232,7 +232,7 @@ async fn an_anchored_kb_without_an_op_log_admits_its_members_signed_ops() {
         "precondition: anchored"
     );
     assert!(
-        coll.oplog_head().is_none(),
+        coll.oplog_head(KB).is_none(),
         "precondition: no signed op-log"
     );
     let epoch = h.epoch(&k.carol).await;

@@ -91,6 +91,9 @@ pub struct DaemonConfig {
     /// G5.7: reader grants from an infra-written directory file. Off unless
     /// set; once set, every field is required and has no default.
     pub directory: mae_daemon::directory::DirectorySettings,
+    /// ADR-117 D9: the groups whose members are read-only auditors. None by
+    /// default; only this file names them.
+    pub audit: mae_daemon::audit::AuditSettings,
     /// `[backup]`: the age recipients every `backup create` is sealed to.
     pub backup: crate::backup::BackupSettings,
 }
@@ -522,6 +525,7 @@ impl Default for DaemonConfig {
             bin: Default::default(),
             verify: Default::default(),
             directory: Default::default(),
+            audit: Default::default(),
             backup: Default::default(),
         }
     }

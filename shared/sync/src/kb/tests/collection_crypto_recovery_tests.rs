@@ -54,7 +54,7 @@ fn recovery_rebind_without_registration_is_rejected() {
         &rpk,
         1002,
     );
-    let m = derive_valid_members(&coll.oplog_ops(), &opk, 2000);
+    let m = derive_valid_members(&coll.oplog_ops("KB"), &opk, 2000);
     assert!(
         !m.contains_key(&s2fp),
         "no registration ⇒ recovery rebind ignored"
@@ -131,7 +131,7 @@ fn recovery_registration_requires_the_primary() {
         &atkpk,
         1003,
     );
-    let m = derive_valid_members(&coll.oplog_ops(), &opk, 2000);
+    let m = derive_valid_members(&coll.oplog_ops("KB"), &opk, 2000);
     assert!(
         !m.contains_key(&s2fp),
         "a registration not signed by the primary is ignored"
@@ -199,7 +199,7 @@ fn latest_recovery_key_registration_wins() {
         &r1pk,
         1004,
     );
-    let ma = derive_valid_members(&a.oplog_ops(), &opk, 2000);
+    let ma = derive_valid_members(&a.oplog_ops("KB"), &opk, 2000);
     assert!(
         !ma.contains_key(&sfp),
         "a Rebind signed by the SUPERSEDED recovery key is rejected"
@@ -222,7 +222,7 @@ fn latest_recovery_key_registration_wins() {
         &r2pk,
         1004,
     );
-    let mb = derive_valid_members(&b.oplog_ops(), &opk, 2000);
+    let mb = derive_valid_members(&b.oplog_ops("KB"), &opk, 2000);
     assert_eq!(
         mb.get(&sfp).map(|x| x.role),
         Some(Role::Editor),
@@ -297,7 +297,7 @@ fn removed_member_cannot_recover() {
         &rpk,
         1004,
     );
-    let m = derive_valid_members(&coll.oplog_ops(), &opk, 2000);
+    let m = derive_valid_members(&coll.oplog_ops("KB"), &opk, 2000);
     assert!(
         !m.contains_key(&s2fp),
         "a removed member cannot recover its seat via the recovery key"

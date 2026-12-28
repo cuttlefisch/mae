@@ -159,7 +159,9 @@ impl SchemeRuntime {
             editor.recent_files.push(std::path::PathBuf::from(path));
         }
         for path in state.pending_recent_projects.drain(..) {
-            editor.recent_projects.push(std::path::PathBuf::from(path));
+            let root = std::path::PathBuf::from(mae_core::file_picker::expand_tilde(&path));
+            let name = mae_core::Project::from_root(root.clone()).name;
+            editor.record_project(root, name);
         }
 
         // Agenda file management
