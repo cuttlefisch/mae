@@ -1455,8 +1455,6 @@ impl Editor {
                     self.recent_files.push(canonical.clone());
                     // Auto-detect project root from the opened file's location
                     if let Some(root) = crate::project::detect_project_root(&canonical) {
-                        self.recent_projects.push(root.clone());
-
                         // Only auto-set global project when none is set yet (first file open).
                         // Subsequent files get per-buffer project_root via Buffer::from_file().
                         // Explicit project switching (SPC p p, :add-project) still sets Editor.project.
@@ -1469,7 +1467,7 @@ impl Editor {
 
                         // Always persist to project list for the recent-projects palette.
                         let proj = crate::project::Project::from_root(root.clone());
-                        self.project_list.touch(root.clone(), proj.name.clone());
+                        self.record_project(root.clone(), proj.name.clone());
 
                         // Ingest project as KB node (use detected root, not global project).
                         let config_body = proj
