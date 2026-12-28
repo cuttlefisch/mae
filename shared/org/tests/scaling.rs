@@ -3,9 +3,10 @@
 //! this somewhere (`docs/research/112-org-parser-prior-art.md`), and MAE
 //! re-parses on every change, so super-linear time is a denial of service.
 //!
-//! The TIMING assertion runs only in release builds (`cargo test -p mae-org
-//! --release --test scaling -- --nocapture`); debug builds parse every input
-//! once for totality, so debug CI cannot be flaky. Each size is timed as the
+//! The TIMING assertion runs only in release builds and does not gate a
+//! merge: the perf workflow runs it (`cargo test -p mae-org --release --test
+//! scaling -- --ignored --nocapture`). Debug builds parse every input once for
+//! totality. Each size is timed as the
 //! minimum of several runs. The bound is on growth per input byte: with B the
 //! byte ratio of the two inputs, t(8N)/t(N) · 8/B < 24, where linear gives ~8,
 //! n·log n ~9–10 and quadratic 64.
@@ -1032,6 +1033,7 @@ fn time_semantics(text: &str) -> Duration {
 /// two timings ever share the machine.
 #[cfg(not(debug_assertions))]
 #[test]
+#[ignore = "timing: non-gating, run by the perf workflow (.github/workflows/perf.yml)"]
 fn parse_and_semantics_time_grow_roughly_linearly() {
     let mut failures = Vec::new();
     let parse_families = FAMILIES.iter().map(|f| (f, time as fn(&str) -> Duration));
