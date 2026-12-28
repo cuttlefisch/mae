@@ -330,7 +330,7 @@ async fn set_governance_reports_failure_when_the_signed_op_cannot_persist() {
     fail_writes.store(false, Ordering::SeqCst);
     let coll = load_coll(&store, "kbgf").await;
     assert_eq!(
-        derive_governance(&coll.oplog_ops(), &owner_pubkey),
+        derive_governance(&coll.oplog_ops("kbgf"), &owner_pubkey),
         Governance::SingleOwner,
         "governance must still be the pre-call value"
     );
@@ -372,7 +372,7 @@ async fn set_governance_succeeds_and_changes_derivation_when_persist_works() {
 
     let coll = load_coll(&store, "kbgok").await;
     assert_eq!(
-        derive_governance(&coll.oplog_ops(), &owner_pubkey),
+        derive_governance(&coll.oplog_ops("kbgok"), &owner_pubkey),
         Governance::Quorum { threshold: 2 }
     );
 }

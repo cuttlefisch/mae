@@ -252,6 +252,38 @@ async fn a_rename_no_peer_would_list_is_refused_not_reported_done() {
     assert!(load_coll(&store, KB).await.signed_names().is_empty());
 }
 
+/// A log a member rooted (only its self-`Rebind`) has no genesis: the rename
+/// writes the owner's and its name is listed.
+#[tokio::test]
+async fn a_rename_on_a_member_rooted_log_seeds_the_genesis_and_is_listed() {
+    use mae_sync::kb::KbCollectionDoc;
+    let store = test_doc_store();
+    let daemon = Arc::new(Identity::generate("daemon"));
+    store.set_signer(Arc::clone(&daemon));
+    let mut coll = KbCollectionDoc::new_owned(KB, &daemon.fingerprint(), "daemon");
+    let (m, m2) = (rotor_keys(71), rotor_keys(72));
+    let _ = coll.author_rebind(KB, &m.2, &m2.2, &m2.1, &m2.3, &m.0, &m.1, 1);
+    store
+        .share_doc(&format!("kbc:{KB}"), &coll.encode_state(), TEST_BY)
+        .await
+        .unwrap();
+
+    operator_rename(&store, &daemon, KB, "Listado")
+        .await
+        .expect("renamed");
+    let ops = load_coll(&store, KB).await.oplog_ops(KB);
+    assert!(mae_sync::membership::has_anchored_genesis(
+        &ops,
+        &daemon.public().to_bytes()
+    ));
+    let coll = load_coll(&store, KB).await;
+    assert_eq!(
+        coll.owner_signed_name(KB, &daemon.public().to_bytes())
+            .as_deref(),
+        Some("Listado")
+    );
+}
+
 /// The owner's newest name dated at the last representable time: no later
 /// record exists, so a rename says so instead of writing one that may lose.
 #[tokio::test]

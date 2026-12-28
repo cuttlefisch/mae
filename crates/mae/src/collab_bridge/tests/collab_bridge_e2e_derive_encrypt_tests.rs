@@ -96,26 +96,26 @@ fn derive_kb_content_key_recovers_for_members_excludes_others() {
 
     let coll = build_e2e_collection("kb1", &owner, &[&m1, &m2], &key, true);
     assert_eq!(
-        derive_kb_content_key(&coll, &m1)
+        derive_kb_content_key("kb1", &coll, &m1)
             .expect("m1 recovers")
             .as_bytes(),
         key.as_bytes(),
         "member m1 derives the exact content key",
     );
     assert_eq!(
-        derive_kb_content_key(&coll, &m2)
+        derive_kb_content_key("kb1", &coll, &m2)
             .expect("m2 recovers")
             .as_bytes(),
         key.as_bytes(),
         "a SECOND distinct member also derives the exact key",
     );
     assert!(
-        derive_kb_content_key(&coll, &stranger).is_none(),
+        derive_kb_content_key("kb1", &coll, &stranger).is_none(),
         "a non-member's secret opens no wrap ⇒ no key",
     );
     let plain = build_e2e_collection("kb1", &owner, &[&m1], &key, false);
     assert!(
-        derive_kb_content_key(&plain, &m1).is_none(),
+        derive_kb_content_key("kb1", &plain, &m1).is_none(),
         "unencrypted KB ⇒ no content key, even for an admitted member (the E2e gate)",
     );
 }
@@ -151,7 +151,7 @@ fn derive_kb_content_key_requires_signed_mode_and_owner_anchor() {
     let gsig = g.sign(&owner.secret_bytes());
     flag_only.append_signed_op(&g, &gsig, &owner.public().to_bytes());
     assert!(
-        derive_kb_content_key(&flag_only.encode_state(), &owner).is_none(),
+        derive_kb_content_key("kb", &flag_only.encode_state(), &owner).is_none(),
         "the unsigned flag alone must NOT enable derivation — the signed op-log is authoritative (F2)"
     );
 
@@ -187,7 +187,7 @@ fn derive_kb_content_key_requires_signed_mode_and_owner_anchor() {
     let asesig = ase.sign(&attacker.secret_bytes());
     forged.append_signed_op(&ase, &asesig, &attacker.public().to_bytes());
     assert!(
-        derive_kb_content_key(&forged.encode_state(), &owner).is_none(),
+        derive_kb_content_key("kb", &forged.encode_state(), &owner).is_none(),
         "a genesis NOT authored by the attested owner is refused, even with a wrap to the victim (F1)"
     );
 }
@@ -422,4 +422,68 @@ fn receive_passthrough_without_key_and_idempotent_with_key() {
         b_count, 1,
         "a duplicated op-set update materializes its op exactly once"
     );
+}
+
+/// Append `planter`'s own genesis-shaped self-admit (no predecessor) to `coll`,
+/// as anyone able to write the collection directly can. Returns its hash.
+pub(super) fn plant_genesis(
+    coll: &mut mae_sync::kb::KbCollectionDoc,
+    kb_id: &str,
+    planter: &mae_mcp::identity::Identity,
+) -> String {
+    let fp = planter.fingerprint();
+    let mut g = coll.build_membership_op(
+        kb_id,
+        mae_sync::membership::MembershipAction::Admit,
+        &fp,
+        Some(mae_sync::kb::Role::Owner),
+        true,
+        &fp,
+        0,
+        None,
+        0,
+    );
+    g.prev_hash = String::new();
+    let sig = g.sign(&planter.secret_bytes());
+    coll.append_signed_op(&g, &sig, &planter.public().to_bytes());
+    g.chain_hash(&sig)
+}
+
+/// Foreign genesis-shaped records beside the owner's, appended before or after
+/// it, never change which root the content key is derived under.
+#[test]
+fn derive_kb_content_key_is_unmoved_by_foreign_genesis_records() {
+    use mae_mcp::identity::Identity;
+    use mae_sync::content_crypto::ContentKey;
+    use mae_sync::kb::KbCollectionDoc;
+
+    let owner = Identity::generate("owner");
+    let member = Identity::generate("member");
+    let key = ContentKey::generate();
+    let clean = build_e2e_collection("kb1", &owner, &[&member], &key, true);
+
+    for round in 0..16 {
+        for owner_first in [true, false] {
+            let mut coll = if owner_first {
+                KbCollectionDoc::from_bytes(&clean).unwrap()
+            } else {
+                KbCollectionDoc::new_owned("kb1", &owner.fingerprint(), "owner")
+            };
+            for _ in 0..4 {
+                plant_genesis(&mut coll, "kb1", &Identity::generate("planter"));
+            }
+            if !owner_first {
+                // The owner's records, replayed after the planted ones.
+                let owners = KbCollectionDoc::from_bytes(&clean).unwrap();
+                for o in owners.oplog_ops("kb1") {
+                    coll.append_signed_op(&o.op, &o.sig, &o.author_pubkey);
+                }
+            }
+            assert_eq!(
+                derive_kb_content_key("kb1", &coll.encode_state(), &member).map(|k| *k.as_bytes()),
+                Some(*key.as_bytes()),
+                "round {round}, owner first {owner_first}: the key derives from the owner's root"
+            );
+        }
+    }
 }

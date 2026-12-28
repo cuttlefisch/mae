@@ -164,7 +164,11 @@ async fn sign_rename(
     title: &str,
 ) -> Result<(), String> {
     // Without the anchored genesis no peer could tell the signer is the owner.
-    seed_genesis(doc_store, broadcaster, who, kb_id, coll, signer).await?;
+    // Only on an unrooted log: a rename never adds a genesis beside another
+    // key's, it is refused below with nothing written.
+    if !mae_sync::membership::has_genesis(&coll.oplog_ops(kb_id)) {
+        seed_genesis(doc_store, broadcaster, who, kb_id, coll, signer).await?;
+    }
     // Later than every name that counts, so this one wins even within a
     // millisecond of the last.
     let after = match listed_name_record(doc_store, kb_id, coll).await {
