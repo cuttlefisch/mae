@@ -49,6 +49,10 @@ jobs:
           grows_linearly scan_the_corpus
         env:
           MAE_KB_LIFECYCLE: "1"
+      - name: In-memory KB search and related timings and growth (#1102)
+        run: >-
+          cargo test -p mae --test kb_search_perf --
+          --ignored --test-threads=1 --nocapture
       - name: Headless idle CPU (after boot settles, issue #968)
         run: >-
           cargo nextest run -p mae --test headless_idle_cpu_e2e --no-capture

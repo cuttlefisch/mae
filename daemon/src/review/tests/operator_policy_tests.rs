@@ -103,7 +103,10 @@ async fn an_e2e_kb_is_refused_as_the_listener_refuses_it() {
     let env = env().await;
     let mut coll = KbCollectionDoc::new_owned("kb-sealed", &env.daemon.fingerprint(), "daemon");
     coll.set_transport_policy(TransportPolicy::Hub);
-    let _ = coll.set_encryption(mae_sync::kb::Encryption::E2e);
+    // The owner's signed switch (#1111: the flag alone is refused).
+    let d = &env.daemon;
+    let (fp, pk) = (d.fingerprint(), d.public().to_bytes());
+    let _ = coll.author_e2e_genesis("kb-sealed", &fp, &d.secret_bytes(), &pk, vec![7; 80], 0);
     env.store
         .share_doc(
             "kbc:kb-sealed",

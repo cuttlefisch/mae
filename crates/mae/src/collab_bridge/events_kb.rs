@@ -537,7 +537,7 @@ pub(super) fn drain_kb_node_updates(editor: &mut Editor, collab_tx: &mpsc::Sende
                 .collab
                 .kb_collection_state
                 .get(&kb_id)
-                .is_some_and(|s| kb_collection_is_e2e(s))
+                .is_some_and(|s| kb_collection_is_e2e(&kb_id, s))
         {
             String::new()
         } else {
@@ -582,7 +582,7 @@ pub(super) fn drain_kb_node_updates(editor: &mut Editor, collab_tx: &mpsc::Sende
             .collab
             .kb_collection_state
             .get(&pu.kb_id)
-            .is_some_and(|s| kb_collection_is_e2e(s));
+            .is_some_and(|s| kb_collection_is_e2e(&pu.kb_id, s));
         let cmd = CollabCommand::KbNodeUpdate {
             kb_id: pu.kb_id,
             node_id: pu.node_id,
@@ -615,7 +615,7 @@ pub(super) fn drain_kb_node_updates(editor: &mut Editor, collab_tx: &mpsc::Sende
             .collab
             .kb_collection_state
             .get(&kb_id)
-            .is_some_and(|s| kb_collection_is_e2e(s));
+            .is_some_and(|s| kb_collection_is_e2e(&kb_id, s));
         let cmd = CollabCommand::KbNodeUpdate {
             kb_id,
             node_id,

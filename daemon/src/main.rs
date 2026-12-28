@@ -620,6 +620,15 @@ fn refuse_invalid_config(
         }
         std::process::exit(1);
     }
+    let audit = config.audit.issues(config.activity.enabled);
+    if !audit.is_empty() {
+        eprintln!("Error: invalid [audit]; the daemon will not start:");
+        for p in &audit {
+            tracing::error!(problem = %p, "audit configuration error");
+            eprintln!("  - {p}");
+        }
+        std::process::exit(1);
+    }
     let second_factor = config.oauth.check_second_factor();
     if !second_factor.is_empty() {
         eprintln!("Error: invalid second-factor configuration; the daemon will not start:");
@@ -806,6 +815,8 @@ async fn spawn_oauth_listener(
         store.site_cache().set_capacity(config.oauth.site_cache_kbs);
         // ADR-113 E8: what a controlled act's second-factor check reads.
         store.set_step_up_rule(config.oauth.step_up_rule());
+        // ADR-117 D9: from this file only.
+        store.set_audit_groups(config.audit.groups.clone());
     }
     let listener = match oauth::Listener::new(server_config, doc_store, self_issue, oauth_quota, ws)
     {
@@ -1834,6 +1845,14 @@ fn run_check_config(config: &DaemonConfig) {
     if !second_factor.is_empty() {
         eprintln!("Second-factor configuration issues:");
         for p in &second_factor {
+            eprintln!("  - {p}");
+        }
+        std::process::exit(1);
+    }
+    let audit = config.audit.issues(config.activity.enabled);
+    if !audit.is_empty() {
+        eprintln!("Audit configuration issues:");
+        for p in &audit {
             eprintln!("  - {p}");
         }
         std::process::exit(1);

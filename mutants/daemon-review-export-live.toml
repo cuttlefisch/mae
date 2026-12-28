@@ -44,10 +44,8 @@ targets = ["--lib"]
 filter = "test(a_client_reads_the_chain_only_as_the_kbs_owner)"
 ref = "the client method stays the owner's"
 [[mutant.edit]]
-file = "daemon/src/review/reads.rs"
-find = '''    if g.role != SyncRole::Owner {
-        return Err(McpError::role_forbidden(
-            "the event chain is readable by the owner and the auditor only".into(),'''
-replace = '''    if false && g.role != SyncRole::Owner {
-        return Err(McpError::role_forbidden(
-            "the event chain is readable by the owner and the auditor only".into(),'''
+file = "daemon/src/review/mod.rs"
+find = '''    if role != SyncRole::Owner {
+        return Err(McpError::role_forbidden(refusal.into(), None));'''
+replace = '''    if false && role != SyncRole::Owner {
+        return Err(McpError::role_forbidden(refusal.into(), None));'''

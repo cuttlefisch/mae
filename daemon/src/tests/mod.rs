@@ -73,6 +73,7 @@ pub(crate) fn isolated(tmp: &std::path::Path) -> crate::config::DaemonConfig {
 }
 
 mod activity_listener_tests;
+mod auditor_listener_tests;
 mod backup_crypt_tests;
 mod backup_tests;
 mod blob_bench_tests;

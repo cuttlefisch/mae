@@ -159,7 +159,7 @@ async fn local_block_fences_principal_at_every_derive_site() {
     // (d) LOCAL-ONLY: the synced op-log still lists bob as a member — the block lives
     //     only in this daemon's derived view, never as a propagated op-log Remove.
     let coll = load_coll(&store, "kbb").await;
-    let global = derive_valid_members(&coll.oplog_ops(), &owner_pk, 0);
+    let global = derive_valid_members(&coll.oplog_ops("kbb"), &owner_pk, 0);
     assert!(
         global.contains_key(&bob_fp),
         "the shared op-log still admits bob — the block was NOT propagated as a removal"

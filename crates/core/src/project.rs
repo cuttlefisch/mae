@@ -321,11 +321,16 @@ impl ProjectList {
     /// Rejects paths under `/tmp` or `/var/tmp` — these are transient and
     /// should not pollute the project list.
     pub fn touch(&mut self, root: PathBuf, name: String) -> bool {
+        let root = mae_kb::project_identity::plain_path(&root);
         if is_temp_dir(&root) {
             return false;
         }
         let now = now_iso8601();
-        if let Some(entry) = self.projects.iter_mut().find(|e| e.root == root) {
+        if let Some(entry) = self
+            .projects
+            .iter_mut()
+            .find(|e| mae_kb::project_identity::plain_path(&e.root) == root)
+        {
             entry.last_opened = now;
             entry.name = name;
             false
@@ -342,8 +347,13 @@ impl ProjectList {
     /// Unconditional upsert — bypasses the temp dir check.
     /// Used internally and in tests where temp paths are intentional.
     pub fn touch_unchecked(&mut self, root: PathBuf, name: String) -> bool {
+        let root = mae_kb::project_identity::plain_path(&root);
         let now = now_iso8601();
-        if let Some(entry) = self.projects.iter_mut().find(|e| e.root == root) {
+        if let Some(entry) = self
+            .projects
+            .iter_mut()
+            .find(|e| mae_kb::project_identity::plain_path(&e.root) == root)
+        {
             entry.last_opened = now;
             entry.name = name;
             false

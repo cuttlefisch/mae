@@ -75,6 +75,8 @@ struct Draft {
     node_ids_total: Option<u64>,
     revision: Option<String>,
     blob: Option<String>,
+    /// The event's `detail`: the role a request was answered under.
+    detail: Value,
     /// A JSON-RPC refusal answered inside a `200`.
     rpc_outcome: Option<(OutcomeResult, String)>,
 }
@@ -244,6 +246,12 @@ pub(crate) fn rpc(method: &str, params: &Value) {
         d.node_ids = s("node_id").map(|n| vec![n]);
         d.node_ids_total = None;
     });
+}
+
+/// The request was answered under `role`, which gives no membership (ADR-117
+/// D9's auditor): recorded so its reads are told apart from a member's.
+pub(crate) fn acting_as(role: &str) {
+    with_draft(|d, _| d.detail = json!({"role": role}));
 }
 
 /// The JSON-RPC answer: its outcome, and the nodes a read returned.
@@ -649,6 +657,7 @@ fn build_entry(
     ev.node_ids_total = d.node_ids_total;
     ev.revision = d.revision;
     ev.blob = d.blob;
+    ev.detail = d.detail;
     ev.result = result;
     ev.outcome_kind = outcome_kind;
     ev.peer = peer;

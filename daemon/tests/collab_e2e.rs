@@ -2617,7 +2617,7 @@ async fn kb_collection_op_stores_owner_signed_membership_keyblind() {
     let anchor = owner_id.public().to_bytes();
     let state = owner.full_state(&format!("kbc:{kb}")).await;
     let server = KbCollectionDoc::from_bytes(&state).unwrap();
-    let members = derive_valid_members(&server.oplog_ops(), &anchor, now);
+    let members = derive_valid_members(&server.oplog_ops(kb), &anchor, now);
     assert_eq!(
         members.get(&owner_id.fingerprint()).map(|m| m.role),
         Some(Role::Owner),
@@ -2651,7 +2651,7 @@ async fn kb_collection_op_stores_owner_signed_membership_keyblind() {
     );
     let state2 = owner.full_state(&format!("kbc:{kb}")).await;
     let server2 = KbCollectionDoc::from_bytes(&state2).unwrap();
-    let members2 = derive_valid_members(&server2.oplog_ops(), &anchor, now);
+    let members2 = derive_valid_members(&server2.oplog_ops(kb), &anchor, now);
     assert!(
         !members2.contains_key("SHA256:attacker"),
         "a forged op (signature != claimed author pubkey) is NOT a valid member"

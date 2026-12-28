@@ -64,7 +64,7 @@ async fn a_log_starting_with_a_members_rebind_keeps_every_member() {
     );
     let coll = load_coll(&h.store, KB).await;
     assert!(
-        coll.oplog_head().is_some(),
+        coll.oplog_head(KB).is_some(),
         "precondition: the KB now has a log"
     );
     assert_eq!(
@@ -161,7 +161,12 @@ async fn a_log_whose_root_the_anchor_did_not_sign_as_genesis_falls_back() {
             }
         }
         let coll = load_coll(&h.store, KB).await;
-        assert!(coll.oplog_head().is_some(), "{case}: precondition: a log");
+        // A record is there (a forged one is no head: `oplog_head` counts only
+        // ops that verify, ADR-026 Amendment 1).
+        assert!(
+            !coll.oplog_ops_any_kb().is_empty(),
+            "{case}: precondition: a log"
+        );
         everyone_still_writes(&mut h, &k, case).await;
         let (upd, _) = op(&mallory, 0, case);
         let r = h
@@ -200,7 +205,7 @@ async fn an_owner_rebind_as_the_first_record_keeps_every_member() {
         r.error
     );
     assert!(
-        load_coll(&h.store, KB).await.oplog_head().is_some(),
+        load_coll(&h.store, KB).await.oplog_head(KB).is_some(),
         "precondition: a log"
     );
     everyone_still_writes(&mut h, &k, "after the owner's rebind").await;

@@ -433,7 +433,18 @@ async fn with_the_switch_on_blanking_titles_needs_an_e2e_kb() {
         let state = h.store.encode_state(&format!("kbc:{KB}")).await.unwrap();
         let mut coll = KbCollectionDoc::from_bytes(&state).unwrap();
         if e2e {
-            let switch = coll.set_encryption(mae_sync::kb::Encryption::E2e);
+            // #1111: the flag alone is not a switch, even from the owner's
+            // session; the owner's signed `SetEncryption` is.
+            let mut flag_only = KbCollectionDoc::from_bytes(&state).unwrap();
+            let flip = flag_only.set_encryption(mae_sync::kb::Encryption::E2e);
+            expect_kind(
+                &h.call(k.owner.mtls(), op(&flip)).await,
+                "signature_required",
+                "flag",
+            );
+            let o = &k.owner;
+            let switch =
+                coll.author_e2e_genesis(KB, &o.fp, &o.id.secret_bytes(), &o.pk, vec![7; 80], 0);
             let r = h.call(k.owner.mtls(), op(&switch)).await;
             assert!(r.error.is_none(), "the switch: {:?}", r.error);
         }
