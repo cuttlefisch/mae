@@ -1,0 +1,58 @@
+# #1018: the HTTPS listener closes a connection with no request in progress,
+# so a stalled client cannot keep a slot under the connection cap.
+# High-risk: a network-facing auth listener.
+
+[[mutant]]
+id = "request-head-timeout/listener-unbounded"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(stalled_connections_give_their_slots_back)"
+ref = "#1018: every connection the listener serves is under the clock"
+[[mutant.edit]]
+file = "daemon/src/oauth.rs"
+find = '''crate::oauth_head_timeout::serve(&builder, io, limit, handle)'''
+replace = '''crate::oauth_head_timeout::serve(&builder, io, limit * 0, handle)'''
+
+[[mutant]]
+id = "request-head-timeout/never-dropped"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(stalled_connections_give_their_slots_back)"
+ref = "a peer that ignores the shutdown is dropped after the grace"
+[[mutant.edit]]
+file = "daemon/src/oauth_head_timeout.rs"
+find = '''                    return Ok(());'''
+replace = '''                    let _ = ();'''
+
+[[mutant]]
+id = "request-head-timeout/requests-not-counted"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_request_being_handled_is_never_cut_off)"
+ref = "a request at work is never cut off"
+[[mutant.edit]]
+file = "daemon/src/oauth_head_timeout.rs"
+find = '''        let idle = *changes.borrow_and_update() == 0;'''
+replace = '''        let idle = *changes.borrow_and_update() < usize::MAX;'''
+
+[[mutant]]
+id = "request-head-timeout/body-handed-over-whole"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(a_large_response_read_slowly_arrives_whole)"
+ref = "a large body stays in progress while a slow client reads it"
+[[mutant.edit]]
+file = "daemon/src/oauth_head_timeout.rs"
+find = '''        let n = self.rest.len().min(BODY_CHUNK);'''
+replace = '''        let n = self.rest.len().min(BODY_CHUNK * 1024);'''
+
+[[mutant]]
+id = "request-head-timeout/default-under-proxy-keepalive"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(the_default_outlasts_a_proxys_upstream_keep_alive)"
+ref = "the default is above a proxy's upstream keep-alive"
+[[mutant.edit]]
+file = "daemon/src/oauth_head_timeout.rs"
+find = '''pub(crate) const DEFAULT_REQUEST_HEAD_TIMEOUT_SECS: u64 = 75;'''
+replace = '''pub(crate) const DEFAULT_REQUEST_HEAD_TIMEOUT_SECS: u64 = 30;'''

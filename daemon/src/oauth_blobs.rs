@@ -195,6 +195,34 @@ pub(crate) fn charge_for(quota: &dyn QuotaCharger, principal: &str, default_byte
     }
 }
 
+/// A timeout a test can also expire on demand. In production it is
+/// [`tokio::time::timeout`] and holds nothing.
+#[derive(Default)]
+pub(crate) struct Expiry {
+    #[cfg(test)]
+    now: tokio::sync::Notify,
+}
+
+impl Expiry {
+    /// `work`, unless `limit` passes first (`None`).
+    async fn within<F: std::future::Future>(&self, limit: Duration, work: F) -> Option<F::Output> {
+        let timed = tokio::time::timeout(limit, work);
+        #[cfg(test)]
+        return tokio::select! {
+            r = timed => r.ok(),
+            () = self.now.notified() => None,
+        };
+        #[cfg(not(test))]
+        timed.await.ok()
+    }
+
+    /// End the wait now on this expiry, or the next one to start.
+    #[cfg(test)]
+    pub(crate) fn expire(&self) {
+        self.now.notify_one();
+    }
+}
+
 /// Each queue unit's uploads waiting for or holding a worker.
 #[derive(Default)]
 struct JobSlots(Mutex<HashMap<String, usize>>);
@@ -242,6 +270,9 @@ pub(crate) struct BlobRoutes {
     slots: Arc<JobSlots>,
     processor: Arc<Processor>,
     pub counters: Arc<Counters>,
+    /// The bounds `worker_wait` and `process_timeout` set.
+    pub worker_expiry: Expiry,
+    pub process_expiry: Expiry,
 }
 
 impl BlobRoutes {
@@ -257,7 +288,16 @@ impl BlobRoutes {
             slots: Arc::default(),
             processor: Arc::new(mae_daemon::blob_store::process::process),
             counters: Arc::default(),
+            worker_expiry: Expiry::default(),
+            process_expiry: Expiry::default(),
         }
+    }
+
+    /// Every worker, once no job holds one (tests).
+    #[cfg(test)]
+    pub(crate) async fn workers_idle(&self) -> tokio::sync::SemaphorePermit<'_> {
+        let all = u32::try_from(self.limits.workers).expect("a test's worker count");
+        self.workers.acquire_many(all).await.expect("never closed")
     }
 
     /// Replace the processor (tests: one they can hold and release).
@@ -696,10 +736,14 @@ async fn process_and_commit(
         )));
     };
     let wait = Arc::clone(&routes.workers).acquire_owned();
-    let permit = match tokio::time::timeout(routes.limits.worker_wait, wait).await {
-        Ok(Ok(permit)) => permit,
-        Ok(Err(_closed)) => return Err(Box::new(internal_fault())),
-        Err(_elapsed) => return Err(Box::new(busy("no image worker was free in time"))),
+    let permit = match routes
+        .worker_expiry
+        .within(routes.limits.worker_wait, wait)
+        .await
+    {
+        Some(Ok(permit)) => permit,
+        Some(Err(_closed)) => return Err(Box::new(internal_fault())),
+        None => return Err(Box::new(busy("no image worker was free in time"))),
     };
     routes.counters.processed.fetch_add(1, Ordering::Relaxed);
     let job = Arc::new(Job::new());
@@ -723,14 +767,18 @@ async fn process_and_commit(
             &worker_job,
         )
     });
-    let joined = match tokio::time::timeout(routes.limits.process_timeout, &mut work).await {
-        Ok(joined) => joined,
+    let joined = match routes
+        .process_expiry
+        .within(routes.limits.process_timeout, &mut work)
+        .await
+    {
+        Some(joined) => joined,
         // Cancelled before it committed: it never will.
-        Err(_elapsed) if job.cancel() => Ok(Err(UploadError::Process(ProcessError::Undecodable(
+        None if job.cancel() => Ok(Err(UploadError::Process(ProcessError::Undecodable(
             "processing took too long".into(),
         )))),
         // Already committing: that is the outcome, and it is moments away.
-        Err(_elapsed) => work.await,
+        None => work.await,
     };
     let result = joined.unwrap_or_else(|_panicked| {
         Err(UploadError::Process(ProcessError::Undecodable(

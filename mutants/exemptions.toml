@@ -10,3 +10,11 @@
 # so an old one never excuses a later change, and only with a reason of 40 or
 # more characters saying what the change does and why no stored data can go
 # wrong. Entries stay as the record of what was exempted, and why.
+
+[[exemption]]
+file = "daemon/src/doc_store.rs"
+reason = "adds a cfg(test) hook point, between_export_reads, to the test-only Pauses struct; production code is unchanged and no row is written"
+
+[[exemption]]
+file = "daemon/src/doc_store_review.rs"
+reason = "adds two cfg(test) methods that set and take the export's test hook; they compile only in tests and write no row"

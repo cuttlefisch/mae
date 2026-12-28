@@ -3,7 +3,8 @@
 //! this daemon owns.
 //!
 //! `export` writes a KB's chain as JSON Lines (header, events, a head signed
-//! now), from the stopped daemon's store. `verify` checks such a file with no
+//! now), to `--out` or stdout: through the running daemon's operator socket
+//! or, with it stopped, from the store. `verify` checks such a file with no
 //! daemon configuration or database at all, under a key the operator brings
 //! (`--key`), never the one the file claims, and with `--against`, that it
 //! extends a head kept from an earlier export: the only check that shows the
@@ -15,7 +16,7 @@
 //! through the running daemon's operator socket or, with it stopped, on the
 //! store; the change is recorded on the review log as the operator.
 //!
-//! @ai-caution: [security] Operator-only and offline, like `kb history`:
+//! @ai-caution: [security] Operator-only (the operator socket or the store),
 //! never an MCP tool or an agent-reachable RPC (principle #16). `kb/review.events`
 //! is the owner's paged read of the same lines.
 
@@ -26,13 +27,14 @@ use mae_daemon::review::chain;
 
 use crate::config::DaemonConfig;
 
-const USAGE: &str = "usage: mae-daemon kb review export --kb-id <id> --out <file>\n\
+const USAGE: &str = "usage: mae-daemon kb review export --kb-id <id> [--out <file>]\n\
      \x20      mae-daemon kb review verify --in <file> --key <base64> [--against <head-file>]\n\
      \x20      mae-daemon kb review set-policy --kb-id <id> (--json <object> | --file <path>)\n\
      set-policy: the object kb/review.set_policy takes (review_enabled, in_force_on_approval,\n\
      reviewers, approvers, draft_readers, group_labels, forbid_self_approval, …), for a KB this daemon owns; running or\n\
      stopped daemon.\n\
-     export needs the daemon stopped; verify needs neither the daemon nor its configuration.\n\
+     export: running or stopped daemon, to stdout without --out; verify needs neither the\n\
+     daemon nor its configuration.\n\
      A head file is one exported `head` line, kept where the daemon's key and database do not reach.";
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -76,7 +78,6 @@ fn parse(action: &str, rest: &[String]) -> Result<Args, String> {
     }
     let missing = match action {
         "export" if a.kb_id.is_none() => Some("--kb-id"),
-        "export" if a.out.is_none() => Some("--out"),
         "verify" if a.input.is_none() => Some("--in"),
         "verify" if a.key.is_none() => Some("--key"),
         "set-policy" if a.kb_id.is_none() => Some("--kb-id"),
@@ -198,21 +199,24 @@ async fn set_policy(config: &DaemonConfig, a: &Args) -> Result<String, String> {
 }
 
 async fn export(config: &DaemonConfig, a: &Args) -> Result<String, String> {
-    let (kb_id, path) = (
-        a.kb_id.as_deref().unwrap_or_default(),
-        a.out.as_ref().unwrap(),
-    );
-    let store = crate::seed_apply_cli::open_exclusive(config)?;
-    store
-        .doc_store
-        .set_signer(Arc::new(crate::token_cli::load_identity(config)?));
-    let lines = mae_daemon::review::export_lines(&store.doc_store, kb_id)
-        .await
-        .map_err(|e| e.message)?;
-    let text: String = lines
-        .iter()
-        .map(|l| serde_json::to_string(l).expect("plain data") + "\n")
-        .collect();
+    let kb_id = a.kb_id.as_deref().unwrap_or_default();
+    let socket = mae_daemon::operator_socket::path(&config.effective_data_dir());
+    let text = match mae_daemon::operator_socket::request_export(&socket, kb_id).await? {
+        Some(text) => text,
+        None => {
+            let store = crate::seed_apply_cli::open_exclusive(config)?;
+            store
+                .doc_store
+                .set_signer(Arc::new(crate::token_cli::load_identity(config)?));
+            mae_daemon::review::export_text(&store.doc_store, kb_id)
+                .await
+                .map_err(|e| e.message)?
+        }
+    };
+    let Some(path) = &a.out else {
+        // `run` ends what it prints with the newline taken off here.
+        return Ok(text.strip_suffix('\n').unwrap_or(&text).to_string());
+    };
     // Never overwrite: an export kept earlier is what a later one is checked against.
     let mut f = std::fs::OpenOptions::new()
         .write(true)
@@ -221,12 +225,11 @@ async fn export(config: &DaemonConfig, a: &Args) -> Result<String, String> {
         .map_err(|e| format!("{}: {e}", path.display()))?;
     std::io::Write::write_all(&mut f, text.as_bytes())
         .map_err(|e| format!("{}: {e}", path.display()))?;
-    let head = lines.last().expect("an export ends with its head");
+    let head = text.lines().last().expect("an export ends with its head");
     Ok(format!(
-        "wrote {} ({} events); its head line, to keep elsewhere:\n{}",
+        "wrote {} ({} events); its head line, to keep elsewhere:\n{head}",
         path.display(),
-        lines.len() - 2,
-        serde_json::to_string(head).expect("plain data")
+        text.lines().count() - 2,
     ))
 }
 
@@ -268,7 +271,8 @@ mod tests {
     #[test]
     fn flags_belong_to_their_action_and_required_ones_are_required() {
         assert!(parse("export", &v(&["--kb-id", "k", "--out", "f"])).is_ok());
-        assert!(parse("export", &v(&["--kb-id", "k"])).is_err());
+        assert!(parse("export", &v(&["--kb-id", "k"])).is_ok());
+        assert!(parse("export", &v(&["--out", "f"])).is_err());
         assert!(parse("verify", &v(&["--in", "f", "--key=AA"])).is_ok());
         assert!(parse("verify", &v(&["--in", "f"])).is_err());
         assert!(parse("verify", &v(&["--in", "f", "--key", "k", "--kb-id", "k"])).is_err());

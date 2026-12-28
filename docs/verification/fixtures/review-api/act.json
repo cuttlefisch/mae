@@ -77,7 +77,8 @@
           "code": -32603,
           "message": "an author of a revision cannot act on it",
           "data": {
-            "kind": "author_cannot_approve"
+            "kind": "author_cannot_approve",
+            "acknowledgeable": true
           }
         }
       }
@@ -101,7 +102,8 @@
           "code": -32603,
           "message": "the authors of this revision cannot be established",
           "data": {
-            "kind": "authors_unknown"
+            "kind": "authors_unknown",
+            "acknowledgeable": true
           }
         }
       }

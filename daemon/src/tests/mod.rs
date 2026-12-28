@@ -102,6 +102,7 @@ mod kb_socket_malformed_and_disconnect_tests;
 mod kb_store_routing_tests;
 mod kb_write_concurrency_tests;
 mod multi_instance_tests;
+mod request_head_timeout_tests;
 mod seed_live_tests;
 mod seed_store_access_tests;
 mod site_bench_tests;

@@ -764,6 +764,10 @@ async fn apply_membership_change(
             "cannot remove the owner of KB '{kb_id}'"
         )));
     }
+    let listed = coll
+        .member_roles()
+        .iter()
+        .any(|m| m.fingerprint == ch.member);
     let update = if ch.add {
         let label = member_label::stored(Some(ch.label), &[ch.member]);
         coll.upsert_member(ch.member, label, ch.role)
@@ -796,6 +800,12 @@ async fn apply_membership_change(
     // success — but if the peer-verifiable signed op-log did not get the
     // matching op, say so rather than implying both landed (audit #589.4).
     let mut result = serde_json::json!({ "kb_id": kb_id, "member": ch.member, "added": ch.add });
+    // `added` alone read as "the add failed" on a removal (#1086): `action`
+    // names what was asked, and `removed` whether the member was listed.
+    result["action"] = serde_json::json!(if ch.add { "add" } else { "remove" });
+    if !ch.add {
+        result["removed"] = serde_json::json!(listed);
+    }
     result["signed_oplog"] = serde_json::json!(appended.failure().is_none());
     if let Some(e) = appended.failure() {
         result["warning"] = serde_json::json!(format!(

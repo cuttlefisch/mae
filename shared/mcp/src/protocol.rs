@@ -896,19 +896,41 @@ impl McpError {
         Self::kinded(-32603, message, "not_reviewer", serde_json::json!({}))
     }
 
-    /// The caller is an author of the revision (ADR-113 D3).
+    /// The caller is an author of the revision (ADR-113 D3). The soft block:
+    /// `acknowledgeable` says the same call with the acknowledgement and an
+    /// `override_reason` passes it.
     pub fn author_cannot_approve(message: String) -> Self {
         Self::kinded(
             -32603,
             message,
             "author_cannot_approve",
-            serde_json::json!({}),
+            serde_json::json!({ "acknowledgeable": true }),
         )
     }
 
-    /// The revision's authors cannot be established (ADR-113 A3).
+    /// The revision's authors cannot be established (ADR-113 A3); a soft
+    /// block, as [`McpError::author_cannot_approve`].
     pub fn authors_unknown(message: String) -> Self {
-        Self::kinded(-32603, message, "authors_unknown", serde_json::json!({}))
+        Self::kinded(
+            -32603,
+            message,
+            "authors_unknown",
+            serde_json::json!({ "acknowledgeable": true }),
+        )
+    }
+
+    /// The KB's `forbid_self_approval` policy (ADR-124 D5): the hard refusal,
+    /// for an author and for authors that cannot be established, which no
+    /// acknowledgement lifts. It keeps the kind `author_cannot_approve`, so a
+    /// client that knows only the kind still works. A second constructor of an
+    /// existing kind, so not in `every_kinded_error`.
+    pub fn self_approval_forbidden(message: String) -> Self {
+        Self::kinded(
+            -32603,
+            message,
+            "author_cannot_approve",
+            serde_json::json!({ "acknowledgeable": false, "policy": "forbid_self_approval" }),
+        )
     }
 
     /// The presenting key was revoked when its binding was removed (ADR-098

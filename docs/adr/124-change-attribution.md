@@ -236,7 +236,8 @@ revision it was copied from.
     block only for kinds that set it.
     *(As built, KB-wide first: the review policy's `forbid_self_approval`, set through
     `kb/review.set_policy` by the owner only. It refuses an author, and a revision whose authors
-    are unknown, with `author_cannot_approve` whatever is acknowledged. It is read live at the act.
+    are unknown, with `author_cannot_approve` whatever is acknowledged, and `data` says so
+    (`acknowledgeable: false`, `policy: "forbid_self_approval"`). It is read live at the act.
     Resolved persons, and per-kind scope, wait for A4.)*
 - **The resolved person** is the ADR-098 member, never the device key:
   - an `unattested` op resolves to the member that owns its device key, so every device key of one

@@ -41,7 +41,7 @@ mod reads;
 pub mod store;
 pub mod strength;
 
-pub use reads::export_lines;
+pub use reads::{export_lines, export_text};
 
 #[cfg(test)]
 mod tests;

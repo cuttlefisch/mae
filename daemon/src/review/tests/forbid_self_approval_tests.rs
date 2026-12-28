@@ -7,6 +7,7 @@
 use serde_json::{json, Value};
 
 use super::act_tests::{approver, as_, policy, requested, signed_in, status, NOW};
+use super::fixture_shape_tests::{fixture, refusal};
 use super::*;
 use crate::doc_editors::{Attribution, InternalWriter};
 use crate::oauth_self_issue::PrincipalKind;
@@ -319,4 +320,80 @@ fn a_store_from_an_earlier_release_upgrades_with_the_switch_off() {
     p.forbid_self_approval = false;
     store::put_policy(&c, "kb-old", &p).unwrap();
     assert!(!store::policy(&c, "kb-old").unwrap().forbid_self_approval);
+}
+
+/// The refusal's whole `data`, the part a client branches on.
+fn data_of(r: Result<Value, McpError>) -> Value {
+    let e = r.expect_err("a refusal");
+    e.data.as_deref().expect("a kinded refusal").clone()
+}
+
+/// Both self-approval refusals, for an author and for unknown authors, under
+/// each policy, tell a client in `data` whether an acknowledgement would lift
+/// them, and the retry proves it: `acknowledgeable` is true exactly when the
+/// acknowledged call succeeds. Kills a field left off, a field that says the
+/// same under both policies, and one that promises a retry that is refused.
+#[tokio::test]
+async fn a_self_approval_refusal_says_whether_an_acknowledgement_lifts_it() {
+    for (client, forbid, unknown) in [
+        (801, false, false),
+        (802, false, true),
+        (803, true, false),
+        (804, true, true),
+    ] {
+        let env = env().await;
+        policy(&env, json!({ "forbid_self_approval": forbid })).await;
+        let who = if unknown {
+            seed_edit(&env, "n1", client).await;
+            approver(&env)
+        } else {
+            author(&env)
+        };
+        let (_, revs) = requested(&env, &["n1"]).await;
+        let plain = json!({"kb_id": KB, "revision_id": revs[0]});
+        let expected = match (forbid, unknown) {
+            (true, _) => json!({"kind": "author_cannot_approve", "acknowledgeable": false,
+                "policy": "forbid_self_approval"}),
+            (false, false) => json!({"kind": "author_cannot_approve", "acknowledgeable": true}),
+            (false, true) => json!({"kind": "authors_unknown", "acknowledgeable": true}),
+        };
+        let first = data_of(as_(&env, &who, "kb/review.approve", plain).await);
+        assert_eq!(first, expected, "forbid={forbid} unknown={unknown}");
+        let case = match (forbid, unknown) {
+            (true, _) => "forbid_self_approval: an author or unknown authors, acknowledged or not",
+            (false, false) => "an author, not acknowledged",
+            (false, true) => "the authors cannot be established, not acknowledged",
+        };
+        assert_eq!(first, refusal(&fixture("approve"), case), "fixture {case}");
+        let retry = as_(&env, &who, "kb/review.approve", acked(&revs[0])).await;
+        assert_eq!(
+            first["acknowledgeable"],
+            json!(retry.is_ok()),
+            "forbid={forbid} unknown={unknown}: {retry:?}"
+        );
+        if forbid {
+            assert_eq!(data_of(retry), expected, "the acknowledged retry");
+        }
+    }
+}
+
+/// The policy never binds a rejection, so there the refusal stays
+/// acknowledgeable under it. Kills a field read from the KB's policy rather
+/// than from the rule the act applies.
+#[tokio::test]
+async fn under_the_policy_a_rejection_refusal_is_still_acknowledgeable() {
+    let env = env().await;
+    policy(&env, json!({"forbid_self_approval": true})).await;
+    let (rq, revs) = requested(&env, &["n1"]).await;
+    let p = json!({"kb_id": KB, "revision_id": revs[0], "request_id": rq, "reason": "No."});
+    let who = author(&env);
+    let d = data_of(as_(&env, &who, "kb/review.reject", p.clone()).await);
+    assert_eq!(
+        d,
+        json!({"kind": "author_cannot_approve", "acknowledgeable": true})
+    );
+    let mut ack = p;
+    ack["acknowledge_self_approval"] = json!(true);
+    ack["override_reason"] = json!("Sole approver on duty.");
+    as_(&env, &who, "kb/review.reject", ack).await.unwrap();
 }

@@ -86,7 +86,6 @@ id = "daemon-blob-store/commit-after-processing-timeout"
 runner = "daemon"
 targets = ["--bin", "mae-daemon"]
 filter = "test(a_job_that_times_out_stores_and_charges_nothing_and_the_next_proceeds)"
-equivalent = "suspended, not equivalent: its guard test is quarantined (#1080), so nextest runs 0 tests and the control aborts the shard; re-enable with the #1080 fix"
 [[mutant.edit]]
 file = "daemon/src/blob_store/upload.rs"
 find = '''    if !job.claim_commit() {'''
@@ -121,3 +120,14 @@ filter = "test(principals_in_no_tenant_share_the_default_budget_and_an_agent_is_
 file = "daemon/src/oauth_blobs.rs"
 find = '''            quota: StorageQuota::unassigned(default_bytes),'''
 replace = '''            quota: StorageQuota::unassigned(0),'''
+
+[[mutant]]
+id = "daemon-blob-store/processing-timeout-unbounded"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(the_configured_processing_timeout_ends_a_held_job)"
+[[mutant.edit]]
+file = "daemon/src/oauth_blobs.rs"
+find = '''        .within(routes.limits.process_timeout, &mut work)'''
+replace = '''        .within(Duration::MAX, &mut work)'''
+

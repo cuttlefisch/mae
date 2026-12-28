@@ -173,6 +173,14 @@ struct Shared {
     closing: AtomicBool,
     /// Woken when `requests_in_flight` reaches zero.
     idle: tokio::sync::Notify,
+    /// Woken after each batch is answered ([`ActivityRecord::until_drained`]).
+    drained: tokio::sync::Notify,
+    /// `commit_timeout_ms`, here so a test can change it on a running record.
+    commit_timeout_ms: AtomicU64,
+    /// Batches the writer has taken off the queue, so a test can wait until
+    /// it holds one.
+    #[cfg(test)]
+    batches_taken: tokio::sync::watch::Sender<u64>,
     last_commit_us: AtomicI64,
     batches: AtomicU64,
     events: AtomicU64,
@@ -187,6 +195,10 @@ struct Shared {
     /// writer still does then is what a caller can read before it happens.
     #[cfg(test)]
     pause_after_answer_ms: AtomicU64,
+    /// A test's stall once the writer holds the lock and before it appends,
+    /// milliseconds: a writer the scheduler has not run again, forced.
+    #[cfg(test)]
+    pause_before_append_ms: AtomicU64,
     /// Head lines that could not be written or were dropped (D13). Each head
     /// is still in the record and its export.
     head_lines_lost: AtomicU64,
@@ -268,6 +280,9 @@ impl ActivityRecord {
         signing: Option<Signing>,
     ) -> Arc<Self> {
         let shared = Arc::new(Shared::default());
+        shared
+            .commit_timeout_ms
+            .store(settings.commit_timeout_ms, Ordering::SeqCst);
         let sink = sink.map(|s| spawn_sink(s, sink_queue, Arc::clone(&shared), write_lines));
         let heads = signing.map(|s| HeadState {
             identity: s.identity,
@@ -380,7 +395,7 @@ impl ActivityRecord {
     pub async fn commit_as(&self, entry: Entry, pre_auth: bool) -> Result<(), Unavailable> {
         let (ack, done) = oneshot::channel();
         let events = entry_events(&entry);
-        let limit = Duration::from_millis(self.settings.commit_timeout_ms);
+        let limit = self.commit_timeout();
         if pre_auth {
             self.shared
                 .pre_auth_in_flight
@@ -465,7 +480,7 @@ impl ActivityRecord {
     /// delays a count and never drops it, and the sweep never stalls on it.
     /// Returns how many went back.
     pub async fn flush_coalesced(&self, now_us: i64) -> usize {
-        let limit = Duration::from_millis(self.settings.commit_timeout_ms);
+        let limit = self.commit_timeout();
         let mut ready = self.coalescer.drain_expired(now_us).into_iter();
         while let Some(entry) = ready.next() {
             // A send cut off by the timeout sent nothing (`mpsc` is cancel
@@ -479,6 +494,48 @@ impl ActivityRecord {
             }
         }
         0
+    }
+
+    fn commit_timeout(&self) -> Duration {
+        Duration::from_millis(self.shared.commit_timeout_ms.load(Ordering::SeqCst))
+    }
+
+    /// For tests: resolves once the record is healthy and every queued event
+    /// has committed, so a held writer that was released has caught up. Its
+    /// recovery takes a busy wait or a retry pause, which the next call must
+    /// not race.
+    #[doc(hidden)]
+    pub async fn until_drained(&self) {
+        loop {
+            let notified = self.shared.drained.notified();
+            tokio::pin!(notified);
+            // Registered before the state is read, as in `until_idle`.
+            notified.as_mut().enable();
+            if self.healthy() && self.shared.queue_depth.load(Ordering::SeqCst) == 0 {
+                return;
+            }
+            notified.await;
+        }
+    }
+
+    /// For tests: replace the commit timeout, so one that expires at once on
+    /// a held writer does not also bound the commits after it is released.
+    #[doc(hidden)]
+    pub fn set_commit_timeout_for_test(&self, ms: u64) {
+        self.shared.commit_timeout_ms.store(ms, Ordering::SeqCst);
+    }
+
+    /// Resolves once the writer has taken `n` batches off the queue.
+    #[cfg(test)]
+    pub async fn wait_batches_taken(&self, n: u64) {
+        let mut rx = self.shared.batches_taken.subscribe();
+        rx.wait_for(|t| *t >= n).await.expect("the writer runs");
+    }
+
+    /// The queue's free slots.
+    #[cfg(test)]
+    pub fn queue_free(&self) -> usize {
+        self.tx.capacity()
     }
 
     /// Queue `msg`, counted in the depth before the writer can take it out.
@@ -536,6 +593,14 @@ impl ActivityRecord {
     pub fn pause_after_answer_for_test(&self, ms: u64) {
         self.shared
             .pause_after_answer_ms
+            .store(ms, Ordering::SeqCst);
+    }
+
+    /// Stall the writer this long each time it takes the write lock.
+    #[cfg(test)]
+    pub fn pause_before_append_for_test(&self, ms: u64) {
+        self.shared
+            .pause_before_append_ms
             .store(ms, Ordering::SeqCst);
     }
 
@@ -786,6 +851,10 @@ fn run_writer(
                 next = rx.try_recv().ok();
             }
         }
+        #[cfg(test)]
+        if !batch.is_empty() {
+            shared.batches_taken.send_modify(|n| *n += 1);
+        }
         commit_batch(
             &mut db,
             &path,
@@ -834,13 +903,7 @@ fn commit_batch(
             // Abandonment is checked once the lock is held: a waiter that gave
             // up while the writer waited for it is stored as refused.
             Some(db) => db
-                .append_signed(
-                    || {
-                        mark_abandoned(&mut batch);
-                        batch.iter().map(|p| p.entry.clone()).collect()
-                    },
-                    sign,
-                )
+                .append_signed(|| entries_to_append(&mut batch, shared), sign)
                 .map_err(|e| e.to_string()),
             None => match ActivityDb::open(path) {
                 Ok(opened) => {
@@ -880,7 +943,7 @@ fn commit_batch(
                 }
                 answer(shared, batch, true);
                 #[cfg(test)]
-                pause_after_answer(shared);
+                stall(&shared.pause_after_answer_ms);
                 return;
             }
             Err(e) if tick_only => {
@@ -900,9 +963,20 @@ fn commit_batch(
     }
 }
 
+/// The batch's entries, read once the writer holds the write lock.
+fn entries_to_append(
+    batch: &mut [Pending],
+    #[cfg_attr(not(test), allow(unused_variables))] shared: &Shared,
+) -> Vec<Entry> {
+    #[cfg(test)]
+    stall(&shared.pause_before_append_ms);
+    mark_abandoned(batch);
+    batch.iter().map(|p| p.entry.clone()).collect()
+}
+
 #[cfg(test)]
-fn pause_after_answer(shared: &Shared) {
-    let ms = shared.pause_after_answer_ms.load(Ordering::SeqCst);
+fn stall(ms: &AtomicU64) {
+    let ms = ms.load(Ordering::SeqCst);
     if ms > 0 {
         std::thread::sleep(Duration::from_millis(ms));
     }
@@ -1011,6 +1085,7 @@ fn answer(shared: &Shared, batch: Vec<Pending>, committed: bool) {
     for ack in batch.into_iter().filter_map(|p| p.ack) {
         let _ = ack.send(committed);
     }
+    shared.drained.notify_waiters();
 }
 
 /// A waiter that gave up has already answered its caller with the record's

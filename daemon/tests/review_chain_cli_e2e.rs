@@ -9,6 +9,9 @@
 //! store judges a policy as the serving daemon would (its `[oauth]` second
 //! factors, its binding table) and records the operator on the chain.
 
+#[cfg(unix)]
+mod daemon_harness;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
@@ -446,4 +449,139 @@ async fn set_policy_never_binds_a_kb_to_a_second_factor_the_daemon_accepts_none_
     let out = set_policy(tmp.path(), &cfg, &json!({"approval_requires_mfa": true}));
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     assert!(stderr(&out).contains("accepts none"), "{}", stderr(&out));
+}
+
+/// [`config`] for a daemon that will run: the collab service on the reserved
+/// port, key mode, so it signs as the identity that wrote the chain.
+#[cfg(unix)]
+fn serving_config(dir: &Path, collab_port: u16) -> PathBuf {
+    let d = dir.display();
+    let path = dir.join("daemon.toml");
+    std::fs::write(
+        &path,
+        format!(
+            "socket = '{d}/kb.sock'\ndata_dir = '{d}/data'\n\n[collab]\nenabled = true\n\
+             bind = '127.0.0.1:{collab_port}'\n\n[collab.storage]\ndata_dir = '{d}/collab'\n\n\
+             [collab.auth]\nmode = 'key'\nidentity_dir = '{d}/identity'\n\
+             authorized_keys = '{d}/identity/authorized_keys'\n\
+             keystore = '{d}/identity/trusted_keys'\n"
+        ),
+    )
+    .unwrap();
+    path
+}
+
+/// The export of a RUNNING daemon, through the real binary: taken while the
+/// daemon holds the store, it is the stopped daemon's export (header and every
+/// event byte for byte; the head differs only in when it was signed), it
+/// verifies, it is never written over a kept one, and with a byte changed or an
+/// event dropped it does not verify. Without `--out` it goes to stdout.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_daemon_exports_the_chain_the_stopped_one_does() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let key = write_chain(&dir).await;
+    // Key mode wants at least one client authorized.
+    let client = Identity::generate("client").public().to_line();
+    std::fs::write(dir.join("identity/authorized_keys"), format!("{client}\n")).unwrap();
+    let cfg = serving_config(&dir, 1);
+    let cfg_s = cfg.display().to_string();
+    let export = |out: Option<&Path>| {
+        let mut args = vec!["kb", "review", "export", "--kb-id", KB, "--config", &cfg_s];
+        let out = out.map(|o| o.display().to_string());
+        if let Some(o) = &out {
+            args.extend(["--out", o]);
+        }
+        daemon(&dir, &args)
+    };
+    let stopped = dir.join("stopped.jsonl");
+    ok(&export(Some(&stopped)), "export, stopped");
+
+    let log = dir.join("daemon.log");
+    let _running = daemon_harness::spawn_ready(|ports| {
+        serving_config(&dir, ports.collab);
+        let mut cmd = tokio::process::Command::new(env!("CARGO_BIN_EXE_mae-daemon"));
+        cmd.arg("--config")
+            .arg(&cfg)
+            .env("HOME", &dir)
+            .env("XDG_RUNTIME_DIR", &dir)
+            .env("XDG_CONFIG_HOME", dir.join("config"))
+            .env("XDG_DATA_HOME", dir.join("xdg-data"));
+        daemon_harness::Launch {
+            cmd,
+            status_socket: dir.join("kb.sock"),
+            log: log.clone(),
+            collab: true,
+            oauth: None,
+        }
+    })
+    .await;
+
+    let live = dir.join("live.jsonl");
+    let printed = ok(&export(Some(&live)), "export, running");
+    let (a, b) = (
+        std::fs::read_to_string(&stopped).unwrap(),
+        std::fs::read_to_string(&live).unwrap(),
+    );
+    let (a_lines, b_lines): (Vec<&str>, Vec<&str>) = (a.lines().collect(), b.lines().collect());
+    assert_eq!(a_lines.len(), 5, "header, three events, head: {a}");
+    assert_eq!(a_lines[..4], b_lines[..4]);
+    let head = |line: &str| -> Value {
+        let line: Value = serde_json::from_str(line).unwrap();
+        let bytes =
+            mae_sync::encoding::base64_to_update(line["canonical"].as_str().unwrap()).unwrap();
+        let mut head: Value = serde_json::from_slice(&bytes).unwrap();
+        head.as_object_mut().unwrap().remove("signed_at").unwrap();
+        head
+    };
+    assert_eq!(head(a_lines[4]), head(b_lines[4]));
+    assert!(a.ends_with('\n') && b.ends_with('\n'));
+    // The head line printed to keep is the file's.
+    assert_eq!(printed.lines().last(), b_lines.last().copied());
+
+    let verify = |text: &str| {
+        let file = dir.join("check.jsonl");
+        std::fs::write(&file, text).unwrap();
+        daemon(
+            &dir,
+            &[
+                "kb",
+                "review",
+                "verify",
+                "--in",
+                &file.display().to_string(),
+                "--key",
+                &key,
+            ],
+        )
+    };
+    assert!(ok(&verify(&b), "verify").contains("3 events"));
+    let mut changed = b.clone().into_bytes();
+    let at = b.find("\"canonical\":\"").unwrap() + 20;
+    changed[at] = if changed[at] == b'A' { b'B' } else { b'A' };
+    refused(
+        &verify(std::str::from_utf8(&changed).unwrap()),
+        "a changed byte",
+    );
+    let dropped: String = b_lines
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != 2)
+        .map(|(_, l)| format!("{l}\n"))
+        .collect();
+    refused(&verify(&dropped), "a dropped event");
+
+    let again = export(Some(&live));
+    assert_eq!(again.status.code(), Some(1), "{}", stderr(&again));
+    assert_eq!(
+        std::fs::read_to_string(&live).unwrap(),
+        b,
+        "not overwritten"
+    );
+
+    let piped = ok(&export(None), "export to stdout");
+    assert_eq!(piped.lines().count(), 5, "{piped}");
+    assert!(piped.lines().take(4).eq(b_lines[..4].iter().copied()));
+    assert!(ok(&verify(&piped), "verify stdout").contains("3 events"));
 }

@@ -7,7 +7,8 @@
 //! account the daemon runs as, and never another for even an instant (the
 //! socket is born under the process umask before it is narrowed). It serves the membership
 //! commands, the review-policy command (`mae-daemon kb review set-policy`),
-//! `kb rename`, `kb set-writers`, `kb withdraw`/`kb restore` and `kb seed --update`, and nothing else. The KB socket the editor talks to does not serve them,
+//! `kb rename`, `kb set-writers`, `kb withdraw`/`kb restore`, `kb seed --update` and
+//! `kb review export`, and nothing else. The KB socket the editor talks to does not serve them,
 //! and no MCP tool or Scheme primitive calls them (CLAUDE.md principle #16: a
 //! control that bounds who may read a KB, or who reviews it, is not on the
 //! agent's surface).
@@ -34,7 +35,7 @@ pub fn path(data_dir: &Path) -> PathBuf {
 }
 
 #[cfg(unix)]
-pub use unix::{bind, request, request_waiting, serve};
+pub use unix::{bind, request, request_export, request_waiting, serve};
 
 /// What `kb.seed_update` hands the daemon's seed runner (G1.1a): the
 /// arguments the operator's `kb seed` was given, `--git` made absolute, who
@@ -77,6 +78,12 @@ pub async fn request(
 
 /// As [`request`]; not on this platform either.
 #[cfg(not(unix))]
+pub async fn request_export(_path: &Path, _kb_id: &str) -> Result<Option<String>, String> {
+    Ok(None)
+}
+
+/// As [`request`]; not on this platform either.
+#[cfg(not(unix))]
 pub async fn request_waiting(
     _path: &Path,
     _method: &str,
@@ -95,6 +102,7 @@ mod unix {
     use mae_mcp::broadcast::SharedBroadcaster;
     use serde_json::{json, Value};
     use tokio::io::BufReader;
+    use tokio::net::unix::OwnedReadHalf;
     use tokio::net::{UnixListener, UnixStream};
 
     use crate::collab_handler::{
@@ -110,6 +118,12 @@ mod unix {
     /// The largest answer the CLI reads: a seed update's report lists every
     /// node it changed.
     const MAX_ANSWER: usize = 64 * 1024 * 1024;
+    /// How long a chain export may take to build, and to cross the socket.
+    const EXPORT_WAIT: Duration = Duration::from_secs(10 * 60);
+    /// The most a review export's second frame may claim (4 GiB): far above
+    /// any real chain, so only a garbled or hostile length is refused, before
+    /// anything is allocated for it.
+    const EXPORT_MAX_BYTES: usize = 4 << 30;
 
     /// `dir`, created `0700` or narrowed to it; refused if it is a symlink or not
     /// a directory, so the socket's directory is never one another account chose.
@@ -203,6 +217,9 @@ mod unix {
             Ok(req) => {
                 let id = req.get("id").cloned().unwrap_or(Value::Null);
                 let result = match req["method"].as_str() {
+                    Some("review.export") => {
+                        return export_review(store, &mut w, id, &req["params"]).await
+                    }
                     Some("kb.seed_update") => seed_update(store, seed, &req["params"]).await,
                     _ => handle(store, bc, &req).await,
                 };
@@ -216,6 +233,33 @@ mod unix {
                 "error": {"code": -32700, "message": "not JSON"}}),
         };
         mae_mcp::write_framed(&mut w, reply.to_string().as_bytes(), IO_TIMEOUT).await
+    }
+
+    /// `review.export` (ADR-113 E10): a reply, then, when it is a result, the
+    /// export as a second frame, verbatim. A chain only grows, so it is not
+    /// put inside the reply, whose size the reader bounds.
+    async fn export_review(
+        store: &DocStore,
+        w: &mut tokio::net::unix::OwnedWriteHalf,
+        id: Value,
+        p: &Value,
+    ) -> std::io::Result<()> {
+        let text = match p["kb_id"].as_str() {
+            Some(kb_id) => crate::review::export_text(store, kb_id)
+                .await
+                .map_err(|e| e.message),
+            None => Err("kb_id is required".to_string()),
+        };
+        let reply = match &text {
+            Ok(_) => json!({"jsonrpc": "2.0", "id": id, "result": {}}),
+            Err(message) => json!({"jsonrpc": "2.0", "id": id,
+                "error": {"code": -32603, "message": message}}),
+        };
+        mae_mcp::write_framed(w, reply.to_string().as_bytes(), IO_TIMEOUT).await?;
+        match text {
+            Ok(text) => mae_mcp::write_framed(w, text.as_bytes(), EXPORT_WAIT).await,
+            Err(_) => Ok(()),
+        }
     }
 
     /// One operator command. The identity it signs as is the daemon's own.
@@ -373,6 +417,41 @@ mod unix {
         params: Value,
         wait: Duration,
     ) -> Result<Option<Value>, String> {
+        Ok(call(path, method, params, wait)
+            .await?
+            .map(|(result, _)| result))
+    }
+
+    /// The running daemon's review chain export of `kb_id`, whole: a frame cut
+    /// short is an error. `Ok(None)` as for [`request`].
+    pub async fn request_export(path: &Path, kb_id: &str) -> Result<Option<String>, String> {
+        let params = json!({"kb_id": kb_id});
+        let Some((_, mut r)) = call(path, "review.export", params, EXPORT_WAIT).await? else {
+            return Ok(None);
+        };
+        frame(&mut r, EXPORT_MAX_BYTES, EXPORT_WAIT).await.map(Some)
+    }
+
+    async fn frame(
+        r: &mut BufReader<OwnedReadHalf>,
+        max: usize,
+        wait: Duration,
+    ) -> Result<String, String> {
+        tokio::time::timeout(wait, mae_mcp::read_message_limited(r, max))
+            .await
+            .map_err(|_| "operator socket: no answer".to_string())?
+            .map_err(|e| format!("operator socket: {e}"))?
+            .ok_or_else(|| "operator socket: closed without an answer".to_string())
+    }
+
+    /// Send one command and read its reply: the result, and the connection for
+    /// a method that sends more after it.
+    async fn call(
+        path: &Path,
+        method: &str,
+        params: Value,
+        wait: Duration,
+    ) -> Result<Option<(Value, BufReader<OwnedReadHalf>)>, String> {
         let stream = match UnixStream::connect(path).await {
             Ok(s) => s,
             Err(e)
@@ -391,15 +470,11 @@ mod unix {
             .await
             .map_err(|e| format!("operator socket: {e}"))?;
         let mut r = BufReader::new(r);
-        let reply = tokio::time::timeout(wait, mae_mcp::read_message_limited(&mut r, MAX_ANSWER))
-            .await
-            .map_err(|_| "operator socket: no answer".to_string())?
-            .map_err(|e| format!("operator socket: {e}"))?
-            .ok_or("operator socket: closed without an answer")?;
+        let reply = frame(&mut r, MAX_ANSWER, wait).await?;
         let v: Value = serde_json::from_str(&reply).map_err(|e| format!("operator socket: {e}"))?;
         match v.get("error") {
             Some(e) => Err(e["message"].as_str().unwrap_or("refused").to_string()),
-            None => Ok(Some(v["result"].clone())),
+            None => Ok(Some((v["result"].clone(), r))),
         }
     }
 }

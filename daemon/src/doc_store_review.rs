@@ -64,6 +64,18 @@ impl DocStore {
         (self.clock)()
     }
 
+    /// Set the one-shot hook (see [`Self::take_between_export_reads`]).
+    #[cfg(test)]
+    pub(crate) fn hook_between_export_reads(&self, hook: super::ReadHook) {
+        *self.pauses.between_export_reads.lock().unwrap() = Some(hook);
+    }
+
+    /// Take the one-shot test hook the chain's export runs between its reads.
+    #[cfg(test)]
+    pub(crate) fn take_between_export_reads(&self) -> Option<super::ReadHook> {
+        self.pauses.between_export_reads.lock().unwrap().take()
+    }
+
     /// Run `op` over the review tables in one write transaction, as the
     /// store's one writer. `op`'s error rolls it back.
     pub async fn review_write<T: Send + 'static>(

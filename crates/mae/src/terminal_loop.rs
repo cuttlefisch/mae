@@ -808,21 +808,23 @@ pub(crate) async fn run_headless_self_test(
                     conv.push_tool_call(&call.name);
                 }
 
-                // Note (#358): this self-test path does not call
-                // check_kb_residency at all -- a separate, pre-existing gap
-                // outside this fix's scope. Threading the provider through
-                // still correctly seed-preserves/non-seed-filters results
-                // for kb_search/kb_search_context/kb_agenda on this path.
                 let provider = editor.ai.provider.clone();
-                let exec_result = execute_tool_with_requester(
+                let exec_result = match crate::ai_residency::residency_refusal(
                     editor,
                     &call,
-                    all_tools,
-                    permission_policy,
                     Some(provider.as_str()),
-                    // No MCP session -- this is the --self-test path.
-                    None,
-                );
+                ) {
+                    Some(refused) => ExecuteResult::Immediate(refused),
+                    None => execute_tool_with_requester(
+                        editor,
+                        &call,
+                        all_tools,
+                        permission_policy,
+                        Some(provider.as_str()),
+                        // No MCP session -- this is the --self-test path.
+                        None,
+                    ),
+                };
 
                 match exec_result {
                     // ADR-090 D3: `--self-test` is headless by definition —

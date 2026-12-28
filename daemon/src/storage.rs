@@ -1570,7 +1570,8 @@ impl StorageBackend for SqliteBackend {
              LIMIT 1",
         )?;
         stmt.bind((1, doc_name))?;
-        Ok(matches!(stmt.next(), Ok(sqlite::State::Row)))
+        // A step error is an error, never "absent".
+        Ok(matches!(stmt.next()?, sqlite::State::Row))
     }
 
     async fn delete_document(&self, doc_name: &str) -> Result<(), StorageError> {
@@ -1862,6 +1863,22 @@ mod tests {
         assert_eq!(state.wal_tail.len(), 2);
         assert_eq!(state.wal_tail[0].update, b"update1");
         assert_eq!(state.wal_tail[1].update, b"update2");
+    }
+
+    /// A lookup that fails while reading a row is an error, not "absent".
+    #[tokio::test]
+    async fn doc_exists_reports_a_failed_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.db");
+        let backend = SqliteBackend::open(&path).unwrap();
+        sqlite::open(&path)
+            .unwrap()
+            .execute(
+                "ALTER TABLE snapshots RENAME TO snapshots_real;
+                 CREATE VIEW snapshots AS SELECT abs(-9223372036854775808) AS doc_name;",
+            )
+            .unwrap();
+        assert!(backend.doc_exists("d").await.is_err());
     }
 
     #[tokio::test]

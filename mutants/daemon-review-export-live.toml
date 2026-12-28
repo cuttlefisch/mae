@@ -1,0 +1,53 @@
+# The review chain's export from a running daemon (ADR-113 E10). One mutant per
+# property, each named for the test that must catch it.
+
+[[mutant]]
+id = "review-export-live/torn-read"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_act_during_the_export_does_not_tear_the_chain)"
+ref = "the events and the head come from one snapshot"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''            let last = store::last_event(c, &kb)?;'''
+replace = '''            c.execute("COMMIT")?;
+            c.execute("BEGIN")?;
+            let last = store::last_event(c, &kb)?;'''
+
+[[mutant]]
+id = "review-export-live/socket-bytes-differ"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_running_daemon_answers_the_bytes_the_store_exports)"
+ref = "the socket carries the export verbatim"
+[[mutant.edit]]
+file = "daemon/src/operator_socket.rs"
+find = '''            Ok(text) => mae_mcp::write_framed(w, text.as_bytes(), EXPORT_WAIT).await,'''
+replace = '''            Ok(text) => mae_mcp::write_framed(w, text.trim_end().as_bytes(), EXPORT_WAIT).await,'''
+
+[[mutant]]
+id = "review-export-live/running-daemon-not-asked"
+runner = "daemon"
+targets = ["--test", "review_chain_cli_e2e"]
+filter = "test(a_running_daemon_exports_the_chain_the_stopped_one_does)"
+ref = "the command asks a running daemon rather than opening its store"
+[[mutant.edit]]
+file = "daemon/src/review_cli.rs"
+find = '''    let text = match mae_daemon::operator_socket::request_export(&socket, kb_id).await? {'''
+replace = '''    let _ = &socket;
+    let text = match None::<String> {'''
+
+[[mutant]]
+id = "review-export-live/events-not-owner-only"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_client_reads_the_chain_only_as_the_kbs_owner)"
+ref = "the client method stays the owner's"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''    if g.role != SyncRole::Owner {
+        return Err(McpError::role_forbidden(
+            "the event chain is readable by the owner and the auditor only".into(),'''
+replace = '''    if false && g.role != SyncRole::Owner {
+        return Err(McpError::role_forbidden(
+            "the event chain is readable by the owner and the auditor only".into(),'''

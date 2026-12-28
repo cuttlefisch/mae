@@ -226,6 +226,12 @@ pub struct OAuthConfig {
     /// did). Same shape as `collab.max_connections`/`p2p.max_connections`
     /// (`conn_limit::ConnLimiter`, `0` = unlimited).
     pub max_connections: usize,
+    /// Longest a connection may have no request in progress, seconds: while
+    /// a request head is still arriving (HTTP/1 or HTTP/2, from the end of
+    /// the TLS handshake) and between requests. It then closes and frees its
+    /// `max_connections` slot (#1018). Default 75, see
+    /// `oauth_head_timeout::DEFAULT_REQUEST_HEAD_TIMEOUT_SECS`. `0`: no limit.
+    pub request_head_timeout_secs: u64,
     /// Deprecated and ignored (ADR-119 Amendment 2 B4): ADR-073's view at
     /// `GET /kb/{kb_id}/view` is retired; the live site (`site_enabled`)
     /// replaces it. Still accepted so an existing config keeps loading, with
@@ -428,6 +434,7 @@ impl Default for OAuthConfig {
             kb_query_max_model_nodes: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_NODES,
             kb_query_max_model_ports: mae_daemon::kb_floor_model::DEFAULT_MAX_MODEL_PORTS,
             max_connections: 256,
+            request_head_timeout_secs: crate::oauth_head_timeout::DEFAULT_REQUEST_HEAD_TIMEOUT_SECS,
             webview_enabled: false,
             self_issued_tokens_enabled: false,
             self_issued_token_ttl_secs: 3600,

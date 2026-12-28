@@ -352,3 +352,147 @@ async fn kb_join_of_a_kb_that_was_never_shared_is_refused() {
         "the refused join still materialized the collection"
     );
 }
+
+// kb/share treats a KB stored on disk as existing, whether or not it is in
+// memory. Each test below evicts the KB first.
+
+const EVICTED_KB: &str = "evicted-share";
+const EVICTED_NODE: &str = "concept:architecture";
+
+async fn share_as(
+    store: &Arc<DocStore>,
+    bc: &SharedBroadcaster,
+    who: &str,
+    node_state: &[u8],
+    docs: &mut HashSet<String>,
+) -> JsonRpcResponse {
+    let mut coll = mae_sync::kb::KbCollectionDoc::new_owned(EVICTED_KB, who, who);
+    coll.add_node(EVICTED_NODE, EVICTED_NODE);
+    let msg = serde_json::json!({
+        "jsonrpc":"2.0","id":1,"method":"kb/share",
+        "params":{
+            "kb_id": EVICTED_KB, "name": who, "creator": who,
+            "collection_state": update_to_base64(&coll.encode_state()),
+            "nodes": [{"id": EVICTED_NODE, "state": update_to_base64(node_state)}],
+        }
+    });
+    dispatch_as(store, bc, Some(who), Some(&fp(who)), msg, docs).await
+}
+
+/// Disconnect every doc the session holds and evict, then confirm the KB is
+/// out of memory and still on disk.
+async fn evict_kb(store: &Arc<DocStore>, docs: &mut HashSet<String>) {
+    // Both docs, however many times each was counted as connected.
+    docs.clear();
+    for doc in [
+        format!("kbc:{EVICTED_KB}"),
+        mae_sync::kb_node_doc_name(EVICTED_KB, EVICTED_NODE),
+    ] {
+        for _ in 0..8 {
+            store.track_client_disconnect(&doc).await.unwrap();
+        }
+    }
+    store.evict_idle(0).await;
+    for doc in [
+        format!("kbc:{EVICTED_KB}"),
+        mae_sync::kb_node_doc_name(EVICTED_KB, EVICTED_NODE),
+    ] {
+        assert!(!store.has_doc(&doc).await, "precondition: {doc} in memory");
+        assert!(
+            store.has_durable_doc(&doc).await,
+            "precondition: {doc} not on disk"
+        );
+    }
+}
+
+#[tokio::test]
+async fn kb_share_of_an_evicted_kb_by_another_principal_is_refused() {
+    let store = test_doc_store();
+    let bc = test_broadcaster();
+    let (mut alice, mut mallory) = (HashSet::new(), HashSet::new());
+    let n = make_test_node(EVICTED_NODE, "Architecture", "ALICE-ORIGINAL", &[]);
+    let r = share_as(&store, &bc, "alice", &n, &mut alice).await;
+    assert!(r.error.is_none(), "first share: {r:?}");
+
+    // The refusal while the KB is in memory is the reference.
+    let warm = share_as(&store, &bc, "mallory", &n, &mut mallory).await;
+    let warm = warm.error.expect("refused while in memory");
+    assert_eq!(warm.code, mae_mcp::protocol::KB_ID_OWNED_BY_ANOTHER);
+
+    evict_kb(&store, &mut alice).await;
+    let before = load_coll(&store, EVICTED_KB).await;
+    evict_kb(&store, &mut mallory).await;
+
+    let cold = share_as(&store, &bc, "mallory", &n, &mut mallory).await;
+    let cold = cold.error.expect("refused when evicted");
+    assert_eq!((cold.code, cold.data), (warm.code, warm.data));
+
+    let after = load_coll(&store, EVICTED_KB).await;
+    assert_eq!(after.owner(), fp("alice"));
+    assert_eq!(after.owner(), before.owner());
+    for who in ["alice", "mallory"] {
+        assert_eq!(after.role_of(&fp(who)), before.role_of(&fp(who)), "{who}");
+    }
+    assert_eq!(after.member_roles().len(), before.member_roles().len());
+}
+
+#[tokio::test]
+async fn an_owner_reshare_of_an_evicted_kb_keeps_the_daemon_membership() {
+    let store = test_doc_store();
+    let bc = test_broadcaster();
+    let mut alice = HashSet::new();
+    let n = make_test_node(EVICTED_NODE, "Architecture", "ALICE-ORIGINAL", &[]);
+    let r = share_as(&store, &bc, "alice", &n, &mut alice).await;
+    assert!(r.error.is_none(), "first share: {r:?}");
+    let add = kb_member_msg("kb/add_member", EVICTED_KB, &fp("bob"), Some("editor"));
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("alice"),
+        Some(&fp("alice")),
+        add,
+        &mut alice,
+    )
+    .await;
+    assert!(r.error.is_none(), "add member: {r:?}");
+
+    evict_kb(&store, &mut alice).await;
+
+    let r = share_as(&store, &bc, "alice", &n, &mut alice).await;
+    assert!(r.error.is_none(), "owner re-share: {r:?}");
+    let after = load_coll(&store, EVICTED_KB).await;
+    assert_eq!(
+        after.role_of(&fp("bob")),
+        Some(mae_sync::kb::Role::Editor),
+        "member lost"
+    );
+}
+
+#[tokio::test]
+async fn an_owner_reshare_merges_an_evicted_node() {
+    let store = test_doc_store();
+    let bc = test_broadcaster();
+    let mut alice = HashSet::new();
+    let n = make_test_node(EVICTED_NODE, "Architecture", "ALICE-ORIGINAL", &[]);
+    let r = share_as(&store, &bc, "alice", &n, &mut alice).await;
+    assert!(r.error.is_none(), "first share: {r:?}");
+
+    // An edit the daemon holds and the owner's copy does not.
+    let doc = mae_sync::kb_node_doc_name(EVICTED_KB, EVICTED_NODE);
+    let mut node = mae_sync::kb::KbNodeDoc::from_bytes(&n).unwrap();
+    let edit = node.set_body("STORED-EDIT");
+    store
+        .apply_update(&doc, &edit, None, TEST_BY)
+        .await
+        .unwrap();
+
+    evict_kb(&store, &mut alice).await;
+
+    let r = share_as(&store, &bc, "alice", &n, &mut alice).await;
+    assert!(r.error.is_none(), "owner re-share: {r:?}");
+    let body = read_node_body(&store, &bc, "alice", EVICTED_KB, EVICTED_NODE, &mut alice).await;
+    assert!(
+        body.contains("STORED-EDIT"),
+        "stored content lost: {body:?}"
+    );
+}

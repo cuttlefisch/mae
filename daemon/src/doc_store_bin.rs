@@ -184,7 +184,9 @@ impl DocStore {
         let _gate = self.replace_gate(&doc_name).write().await;
         // G1.2: a purge destroys content, which nobody does on a read-only KB.
         self.refuse_if_read_only(&doc_name).await?;
-        let state = match self.has_durable_doc(&doc_name).await {
+        // A failed lookup stops the purge: the record would hash the node's
+        // content as empty.
+        let state = match self.try_has_durable_doc(&doc_name).await? {
             false => Vec::new(),
             true => {
                 let entry = self.get_or_create(&doc_name).await?;

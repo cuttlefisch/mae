@@ -125,3 +125,51 @@ ref = "with self-approval forbidden, the pending list offers no acknowledgement"
 file = "daemon/src/review/my_pending.rs"
 find = '''                (!self.forbid).then_some("acknowledge_self_approval"),'''
 replace = '''                Some("acknowledge_self_approval"),'''
+
+[[mutant]]
+id = "review-forbid-self-approval/hard-refusal-reads-as-soft"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_self_approval_refusal_says_whether_an_acknowledgement_lifts_it)"
+ref = "the hard refusal says no acknowledgement lifts it"
+[[mutant.edit]]
+file = "daemon/src/review/acts.rs"
+find = '''        return Err(McpError::self_approval_forbidden('''
+replace = '''        return Err(McpError::author_cannot_approve('''
+
+[[mutant]]
+id = "review-forbid-self-approval/soft-author-unmarked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(under_the_policy_a_rejection_refusal_is_still_acknowledgeable)"
+ref = "the soft author refusal says an acknowledgement lifts it"
+[[mutant.edit]]
+file = "shared/mcp/src/protocol.rs"
+find = '''            "author_cannot_approve",
+            serde_json::json!({ "acknowledgeable": true }),'''
+replace = '''            "author_cannot_approve",
+            serde_json::json!({}),'''
+
+[[mutant]]
+id = "review-forbid-self-approval/soft-unknown-unmarked"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_self_approval_refusal_says_whether_an_acknowledgement_lifts_it)"
+ref = "the unknown-authors refusal says an acknowledgement lifts it"
+[[mutant.edit]]
+file = "shared/mcp/src/protocol.rs"
+find = '''            "authors_unknown",
+            serde_json::json!({ "acknowledgeable": true }),'''
+replace = '''            "authors_unknown",
+            serde_json::json!({}),'''
+
+[[mutant]]
+id = "review-forbid-self-approval/removal-not-reported"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_removal_over_rpc_says_whether_anyone_was_removed)"
+ref = "#1086: a removal says whether the member was listed"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_membership.rs"
+find = '''        result["removed"] = serde_json::json!(listed);'''
+replace = '''        result["removed"] = serde_json::json!(true);'''

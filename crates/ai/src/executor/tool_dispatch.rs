@@ -774,7 +774,7 @@ fn dispatch_tool(
 /// Scans left to right: a bare `_` decodes to `-`, but first checks for the
 /// 4-character `_XX_` hex-escape triplet (two lowercase hex digits) used to
 /// recover any non-hyphen character `sanitize_command_name` had to escape.
-pub(crate) fn unsanitize_command_name(tool_suffix: &str) -> String {
+pub fn unsanitize_command_name(tool_suffix: &str) -> String {
     let chars: Vec<char> = tool_suffix.chars().collect();
     let mut out = String::with_capacity(chars.len());
     let mut i = 0;
