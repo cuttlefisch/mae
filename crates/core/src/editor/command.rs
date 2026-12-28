@@ -1357,6 +1357,24 @@ impl Editor {
 
 /// The ex `:rename` and `:copy` effects, split out of `execute_command`
 /// (#969 added their write refusals, which the per-function ratchet counts).
+/// Whether `topic` is one plain file name, safe to join to the help directory.
+///
+/// The component check is the general rule. On Windows `C:x` is a
+/// drive-relative path whose `join` discards the base; other platforms read it
+/// as an ordinary name, so `:` is refused everywhere to give one rule (it also
+/// names an NTFS stream).
+pub(super) fn is_topic_name(topic: &str) -> bool {
+    let mut parts = std::path::Path::new(topic).components();
+    let one_name = matches!(
+        (parts.next(), parts.next()),
+        (Some(std::path::Component::Normal(name)), None) if name == topic
+    );
+    one_name
+        && !topic.contains(['/', '\\', ':'])
+        && !topic.contains("..")
+        && !topic.starts_with('.')
+}
+
 impl Editor {
     /// `:rename <new-path>`: move the active buffer's file. An AI-originated
     /// rename is a write at both ends, so both are refused like a save (#969).
@@ -1402,10 +1420,9 @@ impl Editor {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or("scratch");
-        // A topic is one file name: a separator, `..` or a leading dot would
-        // reach a file outside the help directory, one this command must not
-        // create or replace.
-        if topic.contains(['/', '\\']) || topic.contains("..") || topic.starts_with('.') {
+        // Refused: a topic that could reach a file outside the help directory,
+        // one this command must not create or replace.
+        if !is_topic_name(topic) {
             self.set_status(format!("help-edit: '{topic}' is not a topic name"));
             return;
         }

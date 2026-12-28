@@ -466,23 +466,71 @@ fn an_agent_cannot_create_config_with_help_edit() {
 /// file outside the help directory, for an agent or the human.
 #[test]
 fn help_edit_takes_a_topic_name_never_a_path() {
+    fn tree(dir: &std::path::Path, out: &mut std::collections::BTreeSet<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                tree(&path, out);
+            }
+            out.insert(path);
+        }
+    }
+    let listing = |dir: &std::path::Path| {
+        let mut out = std::collections::BTreeSet::new();
+        tree(dir, &mut out);
+        out
+    };
+
     with_config_home(|home| {
         let notes = home.join("notes.org");
         std::fs::write(&notes, "* mine\n").unwrap();
-        for topic in ["../../notes", "../notes", "a/b", "a\\b", ".hidden", ".."] {
+        let before = listing(home);
+        for topic in [
+            "../../notes",
+            "../notes",
+            "a/b",
+            "a\\b",
+            ".hidden",
+            "..",
+            "C:x",
+            "c:",
+        ] {
             let mut editor = Editor::new();
-            editor.with_ai_dispatch_scope(|e| e.dispatch_ex_command("help-edit", Some(topic)));
-            editor.dispatch_ex_command("help-edit", Some(topic));
-            assert_eq!(
-                std::fs::read_to_string(&notes).unwrap(),
-                "* mine\n",
-                "{topic}"
-            );
-            assert!(
-                editor.status_msg.contains("not a topic name"),
-                "{topic}: {}",
-                editor.status_msg
-            );
+            for agent in [true, false] {
+                let case = format!("{topic} agent={agent}");
+                editor.set_status("");
+                if agent {
+                    editor.with_ai_dispatch_scope(|e| {
+                        e.dispatch_ex_command("help-edit", Some(topic))
+                    });
+                } else {
+                    editor.dispatch_ex_command("help-edit", Some(topic));
+                }
+                assert!(
+                    editor.status_msg.contains("not a topic name"),
+                    "{case}: {}",
+                    editor.status_msg
+                );
+                assert_eq!(listing(home), before, "{case}");
+                assert_eq!(
+                    std::fs::read_to_string(&notes).unwrap(),
+                    "* mine\n",
+                    "{case}"
+                );
+            }
         }
     });
+}
+
+#[test]
+fn a_topic_name_is_one_plain_file_name() {
+    use crate::editor::command::is_topic_name;
+    for good in ["notes", "my topic", "v1.2", "é-ü"] {
+        assert!(is_topic_name(good), "{good}");
+    }
+    for bad in [
+        "", ".", "..", "a..b", ".hidden", "a/b", "a/", "/a", "a\\b", "C:x", "c:", "a:b",
+    ] {
+        assert!(!is_topic_name(bad), "{bad:?}");
+    }
 }

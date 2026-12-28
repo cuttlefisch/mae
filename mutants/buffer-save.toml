@@ -496,7 +496,7 @@ filter = "test(help_edit_takes_a_topic_name_never_a_path)"
 ref = "a help-edit topic is one file name, never a path out of the help directory"
 [[mutant.edit]]
 file = "crates/core/src/editor/command.rs"
-find = '''        if topic.contains(['/', '\\']) || topic.contains("..") || topic.starts_with('.') {'''
+find = '''        if !is_topic_name(topic) {'''
 replace = '''        if false {'''
 
 [[mutant]]
