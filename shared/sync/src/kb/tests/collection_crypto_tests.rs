@@ -47,7 +47,7 @@ fn author_e2e_genesis_signs_encryption_self_wraps_and_relays_to_peers() {
     let (secret, pubkey, owner_fp) = oplog_keypair(1);
     let mut coll = KbCollectionDoc::new_owned("KB", &owner_fp, "alice");
     assert_eq!(
-        derive_encryption(&coll.oplog_ops(), &pubkey),
+        derive_encryption(&coll.oplog_ops("KB"), &pubkey),
         Encryption::None,
         "unencrypted before enable"
     );
@@ -59,7 +59,7 @@ fn author_e2e_genesis_signs_encryption_self_wraps_and_relays_to_peers() {
     // Authoritative mode is the SIGNED op-log; the unsigned flag mirrors it; and the
     // owner recovers its OWN self-wrapped content key from the log.
     assert_eq!(
-        derive_encryption(&coll.oplog_ops(), &pubkey),
+        derive_encryption(&coll.oplog_ops("KB"), &pubkey),
         Encryption::E2e,
         "signed SetEncryption(e2e) latched"
     );
@@ -69,7 +69,8 @@ fn author_e2e_genesis_signs_encryption_self_wraps_and_relays_to_peers() {
         "unsigned flag set for display"
     );
     assert_eq!(
-        derive_content_key(&coll.oplog_ops(), &pubkey, &owner_fp, &secret).map(|c| *c.as_bytes()),
+        derive_content_key(&coll.oplog_ops("KB"), &pubkey, &owner_fp, &secret)
+            .map(|c| *c.as_bytes()),
         Some(*k.as_bytes()),
         "owner recovers its self-wrapped key"
     );
@@ -79,12 +80,13 @@ fn author_e2e_genesis_signs_encryption_self_wraps_and_relays_to_peers() {
     let mut peer = KbCollectionDoc::new_owned("KB", &owner_fp, "alice");
     peer.apply_update(&delta).unwrap();
     assert_eq!(
-        derive_encryption(&peer.oplog_ops(), &pubkey),
+        derive_encryption(&peer.oplog_ops("KB"), &pubkey),
         Encryption::E2e,
         "peer derives e2e from the relayed delta"
     );
     assert_eq!(
-        derive_content_key(&peer.oplog_ops(), &pubkey, &owner_fp, &secret).map(|c| *c.as_bytes()),
+        derive_content_key(&peer.oplog_ops("KB"), &pubkey, &owner_fp, &secret)
+            .map(|c| *c.as_bytes()),
         Some(*k.as_bytes()),
         "the owner on a fresh replica still recovers the key"
     );
@@ -92,7 +94,7 @@ fn author_e2e_genesis_signs_encryption_self_wraps_and_relays_to_peers() {
     // A different identity (a non-member) recovers nothing — no wrap targets them.
     let (other_secret, _other_pubkey, other_fp) = oplog_keypair(2);
     assert!(
-        derive_content_key(&coll.oplog_ops(), &pubkey, &other_fp, &other_secret).is_none(),
+        derive_content_key(&coll.oplog_ops("KB"), &pubkey, &other_fp, &other_secret).is_none(),
         "a non-member recovers no content key"
     );
 
@@ -102,7 +104,7 @@ fn author_e2e_genesis_signs_encryption_self_wraps_and_relays_to_peers() {
     coll.author_e2e_genesis("KB", &owner_fp, &secret, &pubkey, k2_wrap, 1001);
     assert!(coll.oplog_len() >= len_before, "re-enable never DROPS ops");
     assert_eq!(
-        derive_encryption(&coll.oplog_ops(), &pubkey),
+        derive_encryption(&coll.oplog_ops("KB"), &pubkey),
         Encryption::E2e,
         "still e2e after re-enable"
     );
@@ -141,7 +143,7 @@ fn author_member_admit_delivers_the_key_stores_pubkey_and_keeps_epoch_consistent
     // stored (for re-wrap on rotation, 3c).
     assert_eq!(coll.role_of(&mfp), Some(Role::Editor));
     assert_eq!(
-        derive_content_key(&coll.oplog_ops(), &opk, &mfp, &msec).map(|c| *c.as_bytes()),
+        derive_content_key(&coll.oplog_ops("KB"), &opk, &mfp, &msec).map(|c| *c.as_bytes()),
         Some(*k.as_bytes()),
         "the admitted member recovers the content key"
     );
@@ -154,7 +156,7 @@ fn author_member_admit_delivers_the_key_stores_pubkey_and_keeps_epoch_consistent
     // Epoch consistency (the dual-write): the member's signed Admit op carries the SAME
     // epoch as the member_roles entry the daemon's fence reads.
     let admit = coll
-        .oplog_ops()
+        .oplog_ops("KB")
         .into_iter()
         .find(|o| o.op.subject == mfp && o.op.action == MembershipAction::Admit)
         .unwrap();
@@ -173,12 +175,12 @@ fn author_member_admit_delivers_the_key_stores_pubkey_and_keeps_epoch_consistent
     );
     let peer = KbCollectionDoc::from_bytes(&coll.encode_state()).unwrap();
     assert_eq!(
-        derive_content_key(&peer.oplog_ops(), &opk, &mfp, &msec).map(|c| *c.as_bytes()),
+        derive_content_key(&peer.oplog_ops("KB"), &opk, &mfp, &msec).map(|c| *c.as_bytes()),
         Some(*k.as_bytes()),
         "the member recovers the key on a peer replica too"
     );
     assert!(
-        derive_content_key(&coll.oplog_ops(), &opk, &xfp, &_xsec).is_none(),
+        derive_content_key(&coll.oplog_ops("KB"), &opk, &xfp, &_xsec).is_none(),
         "a non-member recovers no key"
     );
 }
@@ -230,7 +232,7 @@ fn rebind_rotates_identity_and_owner_rewrap_delivers_key_through_a_peer_replica(
         1002,
     );
     // Membership transfers to the successor; the predecessor is retired.
-    let m = derive_valid_members(&coll.oplog_ops(), &opk, 2000);
+    let m = derive_valid_members(&coll.oplog_ops("KB"), &opk, 2000);
     assert!(!m.contains_key(&bfp), "predecessor retired");
     assert_eq!(
         m.get(&b2fp).map(|x| x.role),
@@ -239,7 +241,7 @@ fn rebind_rotates_identity_and_owner_rewrap_delivers_key_through_a_peer_replica(
     );
     // ...but the successor can't read yet (no wrap targets the new key).
     assert!(
-        derive_content_key(&coll.oplog_ops(), &opk, &b2fp, &b2sec).is_none(),
+        derive_content_key(&coll.oplog_ops("KB"), &opk, &b2fp, &b2sec).is_none(),
         "successor cannot decrypt until the owner re-wraps"
     );
 
@@ -251,24 +253,24 @@ fn rebind_rotates_identity_and_owner_rewrap_delivers_key_through_a_peer_replica(
     // The successor now recovers the SAME content key — proven on a FRESH PEER replica
     // (the v3 Rebind op + the re-wrap Admit both survived yrs serialization).
     let peer = KbCollectionDoc::from_bytes(&coll.encode_state()).unwrap();
-    let pm = derive_valid_members(&peer.oplog_ops(), &opk, 2000);
+    let pm = derive_valid_members(&peer.oplog_ops("KB"), &opk, 2000);
     assert!(!pm.contains_key(&bfp), "peer agrees: predecessor retired");
     assert!(pm.contains_key(&b2fp), "peer agrees: successor present");
     assert_eq!(
-        derive_content_key(&peer.oplog_ops(), &opk, &b2fp, &b2sec).map(|c| *c.as_bytes()),
+        derive_content_key(&peer.oplog_ops("KB"), &opk, &b2fp, &b2sec).map(|c| *c.as_bytes()),
         Some(*k.as_bytes()),
         "the rotated member recovers the content key on a peer replica"
     );
     // A non-member still recovers nothing (selective oracle).
     assert!(
-        derive_content_key(&peer.oplog_ops(), &opk, &xfp, &_xsec).is_none(),
+        derive_content_key(&peer.oplog_ops("KB"), &opk, &xfp, &_xsec).is_none(),
         "a non-member recovers no key after rotation"
     );
     // Planned-rotation property (ADR-040 threat model): the OLD key, still held by the
     // user during a planned rotation, retains read access to pre-rotation content (its
     // original wrap is untouched — only a §D3 rotation revokes that).
     assert_eq!(
-        derive_content_key(&peer.oplog_ops(), &opk, &bfp, &bsec).map(|c| *c.as_bytes()),
+        derive_content_key(&peer.oplog_ops("KB"), &opk, &bfp, &bsec).map(|c| *c.as_bytes()),
         Some(*k.as_bytes()),
         "old key retains read access to history (planned rotation, not §D3 revocation)"
     );
@@ -349,7 +351,7 @@ fn recovery_key_signed_rebind_is_honored_and_forgery_is_rejected() {
     // On a FRESH peer: the recovery-key rotation is honored (s2 inherits Editor, m retired);
     // the forged one is NOT (g2 is not a member — the registry binds recovery to R alone).
     let peer = KbCollectionDoc::from_bytes(&coll.encode_state()).unwrap();
-    let m = derive_valid_members(&peer.oplog_ops(), &opk, 2000);
+    let m = derive_valid_members(&peer.oplog_ops("KB"), &opk, 2000);
     assert_eq!(
         m.get(&s2fp).map(|x| x.role),
         Some(Role::Editor),

@@ -72,7 +72,7 @@ fn plan_register_recovery_key_targets_member_kbs_and_publishes_the_key() {
     let m_plan = plans.iter().find(|p| p.kb_id == "kb-m").unwrap();
     let mut peer = KbCollectionDoc::from_bytes(&kb_collections["kb-m"]).unwrap();
     peer.apply_update(&m_plan.deltas[0]).unwrap();
-    let registry = recovery_registry(&peer.oplog_ops());
+    let registry = recovery_registry(&peer.oplog_ops("kb-m"));
     assert_eq!(
         registry.get(&mfp),
         Some(&rec_pubkey),
@@ -140,7 +140,7 @@ fn plan_recovery_rotation_is_honored_by_derive_only_with_a_registered_key() {
     // HONORS the recovery (registry binds the signer) — successor inherits Editor, old retired.
     let mut peer = KbCollectionDoc::from_bytes(&reg_plans[0].new_replica).unwrap();
     peer.apply_update(&rec_plans[0].deltas[0]).unwrap();
-    let derived = derive_valid_members(&peer.oplog_ops(), &opk, 3000);
+    let derived = derive_valid_members(&peer.oplog_ops("kb"), &opk, 3000);
     assert_eq!(
         derived.get(&nfp).map(|x| x.role),
         Some(Role::Editor),
@@ -155,7 +155,7 @@ fn plan_recovery_rotation_is_honored_by_derive_only_with_a_registered_key() {
     // NOT honored — the successor never becomes a member (no registered key authorizes it).
     let mut bare = KbCollectionDoc::from_bytes(&kb.encode_state()).unwrap(); // no registration
     bare.apply_update(&rec_plans[0].deltas[0]).unwrap();
-    let bare_derived = derive_valid_members(&bare.oplog_ops(), &opk, 3000);
+    let bare_derived = derive_valid_members(&bare.oplog_ops("kb"), &opk, 3000);
     assert!(
         !bare_derived.contains_key(&nfp),
         "a recovery rebind with no registered recovery key is rejected by derive"

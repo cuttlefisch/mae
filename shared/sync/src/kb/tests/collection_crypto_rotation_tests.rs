@@ -38,7 +38,7 @@ fn owner_recovery_via_recovery_key_preserves_owner_chain() {
         1002,
     );
     let peer = KbCollectionDoc::from_bytes(&coll.encode_state()).unwrap();
-    let m = derive_valid_members(&peer.oplog_ops(), &opk, 2000);
+    let m = derive_valid_members(&peer.oplog_ops("KB"), &opk, 2000);
     assert_eq!(
         m.get(&o2fp).map(|x| x.role),
         Some(Role::Owner),
@@ -46,7 +46,7 @@ fn owner_recovery_via_recovery_key_preserves_owner_chain() {
     );
     assert!(!m.contains_key(&ofp), "the lost owner key is retired");
     assert_eq!(
-        derive_encryption(&peer.oplog_ops(), &opk),
+        derive_encryption(&peer.oplog_ops("KB"), &opk),
         Encryption::E2e,
         "the KB stays E2e across owner recovery (owner chain honors the recovery Rebind)"
     );
@@ -93,7 +93,7 @@ fn owner_self_rotation_rewraps_to_new_key_anchored_on_genesis() {
 
     // Fresh peer replica: derive everything from the anchored (OLD) genesis pubkey.
     let peer = KbCollectionDoc::from_bytes(&coll.encode_state()).unwrap();
-    let m = derive_valid_members(&peer.oplog_ops(), &opk, 2000);
+    let m = derive_valid_members(&peer.oplog_ops("KB"), &opk, 2000);
     assert!(!m.contains_key(&ofp), "predecessor owner retired");
     assert_eq!(
         m.get(&o2fp).map(|x| x.role),
@@ -101,17 +101,17 @@ fn owner_self_rotation_rewraps_to_new_key_anchored_on_genesis() {
         "successor inherits Owner"
     );
     assert_eq!(
-        derive_encryption(&peer.oplog_ops(), &opk),
+        derive_encryption(&peer.oplog_ops("KB"), &opk),
         Encryption::E2e,
         "still e2e via the owner chain after rotation"
     );
     assert_eq!(
-        derive_content_key(&peer.oplog_ops(), &opk, &o2fp, &o2sec).map(|c| *c.as_bytes()),
+        derive_content_key(&peer.oplog_ops("KB"), &opk, &o2fp, &o2sec).map(|c| *c.as_bytes()),
         Some(*k.as_bytes()),
         "rotated owner recovers the content key with the new key"
     );
     assert!(
-        derive_content_key(&peer.oplog_ops(), &opk, &xfp, &_xsec).is_none(),
+        derive_content_key(&peer.oplog_ops("KB"), &opk, &xfp, &_xsec).is_none(),
         "a non-member recovers nothing"
     );
 }
@@ -151,13 +151,13 @@ fn member_admit_must_chain_on_the_current_collection_not_a_stale_pre_enable_base
     );
     daemon.apply_update(&enable_delta).unwrap();
     assert_eq!(
-        daemon.oplog_ops().len(),
+        daemon.oplog_ops("KB").len(),
         2,
         "daemon holds genesis + SetEncryption after enable"
     );
     let head_before_admit = {
         // The op the admit MUST chain onto (the SetEncryption, latest in causal order).
-        let ops = daemon.oplog_ops();
+        let ops = daemon.oplog_ops("KB");
         ops.iter()
             .find(|o| o.op.action == MembershipAction::SetEncryption)
             .map(|o| o.chain_hash())
@@ -182,7 +182,7 @@ fn member_admit_must_chain_on_the_current_collection_not_a_stale_pre_enable_base
             1001,
         );
         let admit = stale
-            .oplog_ops()
+            .oplog_ops("KB")
             .into_iter()
             .find(|o| o.op.subject == mfp)
             .expect("admit authored");
@@ -209,7 +209,7 @@ fn member_admit_must_chain_on_the_current_collection_not_a_stale_pre_enable_base
         1001,
     );
     let admit = current
-        .oplog_ops()
+        .oplog_ops("KB")
         .into_iter()
         .find(|o| o.op.subject == mfp)
         .expect("admit authored");
@@ -222,7 +222,7 @@ fn member_admit_must_chain_on_the_current_collection_not_a_stale_pre_enable_base
     // Adversarial: a duplicate echo of our own op must be idempotent (the racy re-apply path).
     daemon.apply_update(&good_delta).unwrap();
     assert_eq!(
-        daemon.oplog_ops().len(),
+        daemon.oplog_ops("KB").len(),
         3,
         "genesis + SetEncryption + admit all survive the merge (and the echo)"
     );
@@ -231,19 +231,19 @@ fn member_admit_must_chain_on_the_current_collection_not_a_stale_pre_enable_base
     // sees E2e mode intact — the user-visible success the bug denied.
     let joiner = KbCollectionDoc::from_bytes(&daemon.encode_state()).unwrap();
     assert_eq!(
-        derive_encryption(&joiner.oplog_ops(), &opk),
+        derive_encryption(&joiner.oplog_ops("KB"), &opk),
         Encryption::E2e,
         "E2e mode survives (genesis anchor + SetEncryption intact)"
     );
     assert_eq!(
-        derive_content_key(&joiner.oplog_ops(), &opk, &mfp, &msec).map(|c| *c.as_bytes()),
+        derive_content_key(&joiner.oplog_ops("KB"), &opk, &mfp, &msec).map(|c| *c.as_bytes()),
         Some(*k.as_bytes()),
         "the approved member derives the content key from the relayed collection"
     );
     // A non-member still derives nothing.
     let (xsec, _xpk, xfp) = oplog_keypair(33);
     assert!(
-        derive_content_key(&joiner.oplog_ops(), &opk, &xfp, &xsec).is_none(),
+        derive_content_key(&joiner.oplog_ops("KB"), &opk, &xfp, &xsec).is_none(),
         "a non-member recovers no key"
     );
 }
@@ -301,7 +301,7 @@ fn rotate_on_remove_rekeys_remaining_members_and_strands_the_removed_one() {
     // Everyone holds k before rotation.
     for (fp, sec) in [(&ofp, &osec), (&bfp, &bsec), (&cfp, &csec)] {
         assert_eq!(
-            derive_content_key(&coll.oplog_ops(), &opk, fp, sec).map(|c| *c.as_bytes()),
+            derive_content_key(&coll.oplog_ops("KB"), &opk, fp, sec).map(|c| *c.as_bytes()),
             Some(*k.as_bytes()),
             "every member holds k before rotation"
         );
@@ -325,7 +325,7 @@ fn rotate_on_remove_rekeys_remaining_members_and_strands_the_removed_one() {
     ];
     let delta = coll.author_rotate_on_remove("KB", &bfp, &rewraps, &ofp, &osec, &opk, 2000);
 
-    let ops = coll.oplog_ops();
+    let ops = coll.oplog_ops("KB");
     // (1) The two remaining members converge on k'.
     assert_eq!(
         derive_content_key(&ops, &opk, &ofp, &osec).map(|c| *c.as_bytes()),
@@ -365,7 +365,7 @@ fn rotate_on_remove_rekeys_remaining_members_and_strands_the_removed_one() {
     // (as the key-blind daemon ships it) and agrees on every point.
     let mut peer = KbCollectionDoc::from_bytes(&pre_rotation_state).unwrap();
     peer.apply_update(&delta).unwrap();
-    let pops = peer.oplog_ops();
+    let pops = peer.oplog_ops("KB");
     assert_eq!(
         derive_content_key(&pops, &opk, &cfp, &csec).map(|c| *c.as_bytes()),
         Some(*k2.as_bytes()),

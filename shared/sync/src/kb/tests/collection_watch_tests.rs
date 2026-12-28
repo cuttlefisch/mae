@@ -90,7 +90,7 @@ fn every_change_to_an_encryption_input_touches_the_watch() {
     assert!(touched_by(&replica, &up), "owner replaced");
 
     // An op deleted from the log, and a field inside an op's record.
-    let first = owner.oplog_ops()[0].chain_hash();
+    let first = owner.oplog_ops("kb")[0].chain_hash();
     let edit = |key: Option<&str>| {
         let root = owner.doc.get_or_insert_map(COLLECTION_MAP);
         let mut txn = owner.doc.transact_mut();
@@ -126,7 +126,7 @@ fn a_pending_change_is_reported_by_the_write_that_integrates_it() {
     let (mut owner, replica, keys) = pair();
     let first = signed(&mut owner, &keys, MembershipAction::SetEncryption, "e2e");
     let head = owner
-        .oplog_ops()
+        .oplog_ops("kb")
         .into_iter()
         .find(|o| o.op.action == MembershipAction::SetEncryption)
         .unwrap()
@@ -144,9 +144,9 @@ fn a_pending_change_is_reported_by_the_write_that_integrates_it() {
         txn.encode_update_v1()
     };
     let t = touched_by(&replica, &second);
-    assert_eq!(replica.oplog_ops().len(), 1, "held pending");
+    assert_eq!(replica.oplog_ops("kb").len(), 1, "held pending");
     assert!(!t, "pending: nothing integrated");
     assert!(touched_by(&replica, &first), "the integrating write");
-    assert_eq!(replica.oplog_ops().len(), 2);
+    assert_eq!(replica.oplog_ops("kb").len(), 2);
     assert_eq!(replica.encode_state().len(), owner.encode_state().len());
 }

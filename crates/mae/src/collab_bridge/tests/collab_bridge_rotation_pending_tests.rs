@@ -184,11 +184,15 @@ impl Hub {
         let update = req["params"]["update"].as_str().unwrap().to_string();
         let delta = mae_sync::encoding::base64_to_update(&update).unwrap();
         let replica = &self.replicas[&kb];
-        let before: HashSet<String> = replica.oplog_ops().iter().map(|o| o.chain_hash()).collect();
+        let before: HashSet<String> = replica
+            .oplog_ops_any_kb()
+            .iter()
+            .map(|o| o.chain_hash())
+            .collect();
         let mut probe = KbCollectionDoc::from_bytes(&replica.encode_state()).unwrap();
         probe.apply_update(&delta).unwrap();
         let fresh: Vec<_> = probe
-            .oplog_ops()
+            .oplog_ops_any_kb()
             .into_iter()
             .filter(|o| !before.contains(&o.chain_hash()))
             .collect();
@@ -490,7 +494,7 @@ fn rebind_subject(seed: &[u8], first: &[Seen]) -> String {
     let mut probe = KbCollectionDoc::from_bytes(seed).unwrap();
     probe.apply_update(&delta).unwrap();
     probe
-        .oplog_ops()
+        .oplog_ops_any_kb()
         .into_iter()
         .find(|o| o.op.action == MembershipAction::Rebind)
         .unwrap()
