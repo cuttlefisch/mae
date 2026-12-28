@@ -23,6 +23,7 @@ pub mod line_kind_spans;
 pub mod messages;
 pub mod notifications;
 pub mod overlay;
+pub mod screen_row;
 pub mod shell;
 pub mod spans;
 pub mod splash;
