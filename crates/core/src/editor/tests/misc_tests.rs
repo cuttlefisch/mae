@@ -129,7 +129,8 @@ fn test_open_file_non_conv_preserves_ai() {
     let conv_idx = editor.ensure_conversation_buffer_idx();
     editor.switch_to_buffer(conv_idx);
     // Create a temp file.
-    let dir = std::env::temp_dir().join("mae_test_open_non_conv");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_open_non_conv");
     let _ = fs::create_dir_all(&dir);
     let file_path = dir.join("test.txt");
     fs::write(&file_path, "hello").unwrap();

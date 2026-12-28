@@ -616,7 +616,8 @@ fn revert_buffer_fires_hooks() {
     editor.hooks.add("before-revert", "test-before-revert-fn");
     editor.hooks.add("after-revert", "test-after-revert-fn");
     // Create a temp file so revert has something to load.
-    let dir = std::env::temp_dir();
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().to_path_buf();
     let path = dir.join("mae_test_revert_hooks.txt");
     {
         let mut f = std::fs::File::create(&path).unwrap();

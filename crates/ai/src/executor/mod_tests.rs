@@ -522,7 +522,8 @@ fn debug_state_with_self_debug() {
 
 #[test]
 fn file_read_temp_file() {
-    let dir = std::env::temp_dir();
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().to_path_buf();
     let path = dir.join("mae_test_file_read.txt");
     std::fs::write(&path, "hello\nworld\n").unwrap();
 
@@ -548,7 +549,8 @@ fn file_read_temp_file() {
 
 #[test]
 fn open_file_creates_buffer() {
-    let dir = std::env::temp_dir();
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().to_path_buf();
     let path = dir.join("mae_test_open_file.txt");
     std::fs::write(&path, "line1\nline2\n").unwrap();
 
@@ -573,7 +575,8 @@ fn open_file_creates_buffer() {
 
 #[test]
 fn open_file_deduplicates() {
-    let dir = std::env::temp_dir();
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().to_path_buf();
     let path = dir.join("mae_test_open_dedup.txt");
     std::fs::write(&path, "content\n").unwrap();
 
@@ -693,12 +696,24 @@ fn close_buffer_modified_with_force() {
     );
 }
 
+/// An editor whose self-test sandbox directory, which a plan creates under the
+/// system temp dir, is removed when the test ends.
+struct SelfTestEditor(Editor);
+
+impl Drop for SelfTestEditor {
+    fn drop(&mut self) {
+        if let Some(dir) = &self.0.test_sandbox_dir {
+            super::sandbox::cleanup_sandbox(dir);
+        }
+    }
+}
+
 #[test]
 fn self_test_suite_lsp_has_readiness_check() {
-    let mut editor = Editor::new();
+    let mut editor = SelfTestEditor(Editor::new());
     let call = make_call("self_test_suite", serde_json::json!({"categories": "lsp"}));
     let result = unwrap_immediate(execute_tool(
-        &mut editor,
+        &mut editor.0,
         &call,
         &all_tools(),
         &tool_behaviour_policy(),
@@ -788,7 +803,8 @@ fn buffer_write_by_name() {
 
 #[test]
 fn create_file_and_open() {
-    let dir = std::env::temp_dir();
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().to_path_buf();
     let path = dir.join("mae_test_create_file.txt");
     // Clean up first
     std::fs::remove_file(&path).ok();
@@ -1208,10 +1224,10 @@ fn ai_permissions_tool_exists_in_definitions() {
 
 #[test]
 fn self_test_suite_returns_all_categories() {
-    let mut editor = Editor::new();
+    let mut editor = SelfTestEditor(Editor::new());
     let call = make_call("self_test_suite", serde_json::json!({}));
     let result = unwrap_immediate(execute_tool(
-        &mut editor,
+        &mut editor.0,
         &call,
         &all_tools(),
         &tool_behaviour_policy(),
@@ -1230,10 +1246,10 @@ fn self_test_suite_returns_all_categories() {
 
 #[test]
 fn self_test_plan_v3_has_setup_and_instructions() {
-    let mut editor = Editor::new();
+    let mut editor = SelfTestEditor(Editor::new());
     let call = make_call("self_test_suite", serde_json::json!({}));
     let result = unwrap_immediate(execute_tool(
-        &mut editor,
+        &mut editor.0,
         &call,
         &all_tools(),
         &tool_behaviour_policy(),
@@ -1264,13 +1280,13 @@ fn self_test_plan_v3_has_setup_and_instructions() {
 
 #[test]
 fn self_test_suite_filters_categories() {
-    let mut editor = Editor::new();
+    let mut editor = SelfTestEditor(Editor::new());
     let call = make_call(
         "self_test_suite",
         serde_json::json!({"categories": "editing,help"}),
     );
     let result = unwrap_immediate(execute_tool(
-        &mut editor,
+        &mut editor.0,
         &call,
         &all_tools(),
         &tool_behaviour_policy(),
@@ -1340,10 +1356,10 @@ fn self_test_suite_grade_without_results_reports_failure() {
 /// so the fix doesn't over-correct into breaking the common case.
 #[test]
 fn self_test_suite_valid_plan_action_still_succeeds() {
-    let mut editor = Editor::new();
+    let mut editor = SelfTestEditor(Editor::new());
     let call = make_call("self_test_suite", serde_json::json!({"action": "plan"}));
     let result = unwrap_immediate(execute_tool(
-        &mut editor,
+        &mut editor.0,
         &call,
         &all_tools(),
         &tool_behaviour_policy(),
@@ -1401,30 +1417,30 @@ fn self_test_suite_exists_in_definitions() {
 
 #[test]
 fn self_test_suite_auto_saves_state() {
-    let mut editor = Editor::new();
-    assert!(!editor.self_test_active);
-    assert!(editor.state_stack.is_empty());
+    let mut editor = SelfTestEditor(Editor::new());
+    assert!(!editor.0.self_test_active);
+    assert!(editor.0.state_stack.is_empty());
 
     let call = make_call("self_test_suite", serde_json::json!({}));
     let result = unwrap_immediate(execute_tool(
-        &mut editor,
+        &mut editor.0,
         &call,
         &all_tools(),
         &tool_behaviour_policy(),
     ));
     assert!(result.success);
-    assert!(editor.self_test_active, "self_test_active should be set");
-    assert_eq!(editor.state_stack.len(), 1, "state should be saved");
+    assert!(editor.0.self_test_active, "self_test_active should be set");
+    assert_eq!(editor.0.state_stack.len(), 1, "state should be saved");
 
     // Calling again should NOT double-save
     let call2 = make_call("self_test_suite", serde_json::json!({}));
     let _ = unwrap_immediate(execute_tool(
-        &mut editor,
+        &mut editor.0,
         &call2,
         &all_tools(),
         &tool_behaviour_policy(),
     ));
-    assert_eq!(editor.state_stack.len(), 1, "should not double-save");
+    assert_eq!(editor.0.state_stack.len(), 1, "should not double-save");
 }
 
 #[test]
@@ -1449,13 +1465,13 @@ fn self_test_plan_instructions_no_manual_save_restore() {
 
 #[test]
 fn self_test_plan_has_performance_category() {
-    let mut editor = Editor::new();
+    let mut editor = SelfTestEditor(Editor::new());
     let call = make_call(
         "self_test_suite",
         serde_json::json!({"categories": "performance"}),
     );
     let result = unwrap_immediate(execute_tool(
-        &mut editor,
+        &mut editor.0,
         &call,
         &all_tools(),
         &tool_behaviour_policy(),
