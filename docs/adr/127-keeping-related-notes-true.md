@@ -135,13 +135,21 @@ states what of it an implementation needs to reproduce the hashed fields from or
 
 - A node's property drawer is not in its body (the drawer is its properties, as written: links in
   its values are not rewritten). A heading node's title is its heading text without stars, todo
-  keyword, priority, `COMMENT` marker and tags; the keyword is its todo state.
+  keyword, priority and tags; the keyword is its todo state. (A heading marked `COMMENT` is no
+  node, so no title holds that marker.)
 - **A title is plain text** (a heading's, a `#+title`, a list item's): a link reads as its
   description (else the store form's, else its path); the marks of all six kinds of emphasis,
   `*bold*`, `/italic/`, `_underline_`, `+strike+`, `=verbatim=` and `~code~`, are dropped and their
   contents kept; everything else (an entity, a macro, a timestamp, `x^2`) stays as written; then
   each run of blanks and line ends is one space and the ends are trimmed. This is what a reader of
   the rendered note reads, so adding emphasis to a title moves no hash.
+- **A link in a title with no description** reads as its PATH as Org reads it (D1a: a line break
+  with the blanks around it is one space, backslashes halved), whole: `id:`, a `::search` and a
+  `?query` stay (`[[id:x]]` reads `id:x`), a `#+LINK:` abbreviation is not expanded (`[[ex:foo]]`
+  reads `ex:foo`), and an angle link's PATH is without its `<` and `>`. A description of blanks
+  is none. The store form's description (after `|`) is a KB link's only, and only a non-empty
+  one: `[[x|y]]` reads `y`, `[[x|]]` reads `x|`. (Vectors `title-link-paths`,
+  `title-link-without-description`.)
 - **A file node's title** is the value of **every `#+title:` keyword in the file** (any letter
   case), each trimmed, joined by one space, the whole trimmed, then read as plain text (which makes each run of blanks one space): one under
   a heading, in a quote or center block, in a drawer or in a `COMMENT` subtree counts too. A line
@@ -162,7 +170,8 @@ states what of it an implementation needs to reproduce the hashed fields from or
   a `note`). The todo state is the node's `#+todo_state:`, none without one (vectors
   `file-keywords`, `file-keywords-empty-last`).
 - **Todo keywords** of a heading are those of the file's own `#+TODO:`, `#+SEQ_TODO:` and
-  `#+TYP_TODO:` lines when it has any, and otherwise the fixed set `TODO`, `NEXT`, `WAIT`, `DONE`,
+  `#+TYP_TODO:` lines when it has any, even only empty ones (then no heading has a keyword), and
+  otherwise the fixed set `TODO`, `NEXT`, `WAIT`, `DONE`,
   `CANCELLED`, `DEFERRED` (case-sensitive); a KB's declared vocabulary plays no part. A keyword
   is followed by a space or the end of the line; in a `#+TODO:` line a `(…)` suffix (`OPEN(o)`) is
   not part of the word, `|` separates open from done states, and an empty line declares no keywords.
@@ -177,7 +186,9 @@ states what of it an implementation needs to reproduce the hashed fields from or
   too, one character to one character, as Emacs's `case-fold-search` folds them (`:NÚMERO:` is
   `número`). A repeated key keeps its last value, then every `KEY+` value in order, joined by one
   space; a value of exactly `nil` is no value, and a key left with none is absent (vector
-  `property-key-reading`). **The node's own `ID` is never among them.** A file
+  `property-key-reading`). A key written with no value is kept, with the empty value (it is no
+  claim and no state: both need a non-empty value; vector `property-empty-value`). **The node's
+  own `ID` is never among them.** A file
   node's `KIND` and `ALIASES` are not either (they are fields, not properties); a heading or list
   item node keeps `kind` and `aliases` among its properties as well. Neither is ever a claim (D1's
   never-claim list).
@@ -201,6 +212,14 @@ states what of it an implementation needs to reproduce the hashed fields from or
   non-blank lines are all `:KEY: value`. Its title is the text of its first paragraph before the
   drawer, after `TAG :: ` when the item has a tag (the id when there is neither); its tags are the
   file's `#+filetags`; its properties are its drawer's; it has no todo state.
+- **What a list item's title leaves out**, as Org's item syntax reads the line, after the bullet
+  and in this order: a counter cookie (`[@3]`, `[@start:3]`, `[@a]`: digits or one ASCII letter),
+  whether or not blanks follow it; then a checkbox (`[ ]`, `[X]`, `[x]` or `[-]`) followed by a
+  space, a tab or the line's end. Both are optional and neither is title text: `- [@3] [ ] x`
+  has the title `x`. What does not fit that order or form is title text (`[ ] [@3] x` has the
+  title `[@3] x`; `[y] x` and `[ ]x` stay whole). Only an unordered item (`-`, `+`, `*`) has a
+  tag: in an ordered one (`1.`, `1)`) `TAG :: ` is part of the text as written. (Vectors
+  `list-item-checkbox…`, `list-item-counter…`.)
 - **The body of a heading node** starts after its heading line, planning line and property drawer;
   a list item node's after its drawer. Both stop at the first node nested in them; what follows the
   nested nodes is the continuation. A type note (`:KIND: kb-type`) is one node: everything after its
@@ -232,9 +251,15 @@ changes.
 **Which links.** A bracket link, `[[PATH]]` or `[[PATH][DESCRIPTION]]`, as Org reads one: PATH holds
 no unescaped `[` or `]`. Everything else is kept byte for byte: plain and angle links, and any
 bracket link in the places below. **A bracket pair that is part of a plain link is no bracket
-link.** Org's plain link (`org-link-plain-re`) is, at the start of a word, a registered link type, a
-`:`, and a path: one or more of either a character other than `][ \t\n()<>`, or a *group*, ending
-in a `/`, a group, or a character that is not punctuation or blank. A group is an opener (`<`, `(`
+link.** **The registered link types** are `id`, `eww`, `rmail`, `mhe`, `irc`, `info`, `gnus`,
+`docview`, `bibtex`, `bbdb`, `w3m`, `doi`, `file+sys`, `file+emacs`, `shell`, `news`, `mailto`,
+`https`, `http`, `ftp`, `help`, `file` and `elisp`, in any letter case (what `emacs -Q` registers
+with Org 9.7.11; a `#+LINK:` line adds none). They decide plain and angle links only, and are not
+the closed list of PATH schemes below. Org's plain link (`org-link-plain-re`) is, at the start of
+a word, a registered link type, a `:`, and a path: **one or more units followed by a last unit**,
+so at least two. A unit is a character other than `][ \t\n()<>` or a *group*; the last unit is a
+`/`, a group, or a character that is not punctuation or blank. (So `elisp:[[id:x][D]]`, one group
+and nothing more, is no plain link, and its bracket link is read.) A group is an opener (`<`, `(`
 or `[`), then any number of such characters or of one nested group holding only such characters,
 then a closer (`]`, `)` or `>`). So in `https://[[id:x][host.name]]/path` the `[[…][…]]` is a group
 of the web address: one plain link, no `id:` link, no edge. A nested group admits no blank, so in
@@ -251,12 +276,19 @@ The places:
 - a footnote definition that nothing references (it runs to the next definition, heading or two
   blank lines, so it can hold more than its line);
 - a drawer other than a property drawer;
-- a `COMMENT` subtree or an excluded-tag (`:noexport:`) subtree;
+- a `COMMENT` subtree or an excluded-tag (`:noexport:`) subtree. The excluded tags are the words
+  of **all** the `#+EXCLUDE_TAGS:` lines outside `COMMENT` subtrees together, which replace the
+  default `noexport`; a `#+TAGS:` group tag stands for its members too. A file tag that is an
+  excluded tag excludes every heading: no heading, and no list item under one, is a node (an
+  item before the first heading still is). The headings' text stays in the file node's body,
+  where the second pass (below) reads it without the file tag, so its links are rewritten and give
+  edges (vectors `link-exclude-tags-accumulate`, `link-exclude-tag-group`,
+  `link-excluded-file-tag`, `excluded-file-tag-keeps-a-zeroth-item`);
 - what is under a heading whose own tags include `ARCHIVE` (that exact case): its drawer, its text
   and its subheadings, none of which is a node, nor is the heading itself. The heading's own line
   is read (vectors `link-archive`, `link-archive-title`);
 - content left out by selection. When the file has `#+SELECT_TAGS:` lines (outside `COMMENT`
-  subtrees) and some heading or file tag carries one of those tags, only headings carrying one,
+  subtrees; the words of all of them together select) and some heading or file tag carries one of those tags, only headings carrying one,
   everything under them and their ancestors are read; every other heading is unread, and so is
   the zeroth section, apart from its property drawer (vectors `link-select-tags-in-the-body`,
   `link-select-tags-outside-the-body`);
@@ -282,7 +314,9 @@ the end of its element**, as ADR-112's parser bounds it. A heading's title and a
 one line's text. A paragraph ends at a blank line, a heading (stars at column 0), the start of a
 list item, a table row, a keyword line, a comment line, a fixed-width line, a horizontal rule, a
 `#+begin_…` block, and a drawer that has its `:END:` (a `:NAME:` line with none is text), among
-Org's other element starts; a plain line break ends nothing. A mark still open there is text, and
+Org's other element starts; a plain line break ends nothing. A list item also ends before a
+non-blank line indented no deeper than its bullet, and at two blank lines, and its paragraph with
+it (vector `link-verbatim-stops-at-the-end-of-a-list-item`). A mark still open there is text, and
 the links after it are read (vectors `link-verbatim-stops-at-a-…`,
 `link-verbatim-ends-at-a-blank-line`). That set is the closing regexp of
 `org-element--parse-generic-emphasis`, the same as the post-match entry of
@@ -321,9 +355,12 @@ empty query is kept, as `?`).
 "[[" TARGET ( "#" FRAGMENT )? ( "?" QUERY )? ( "|" DESCRIPTION )? "]]"
 ```
 
-TARGET and FRAGMENT are the parsed values (so `id:` and the `::search` option are gone); QUERY is
-the text after the first `?` before any `|`, as written; DESCRIPTION is the bracket description as
-written (line breaks kept), else the one after `|` in PATH. So:
+TARGET and FRAGMENT are the parsed values, so from PATH **as read** (above; `id:` and the
+`::search` option are gone). QUERY and DESCRIPTION are copied from the source **as written**, line
+breaks and backslashes kept: QUERY is what follows the first `?` of PATH before its first `|`;
+DESCRIPTION is the bracket description, else what follows the first `|` of PATH. So `[[some⏎name]]`
+(⏎ a line break) is stored `[[some name]]`, but `[[id:t|a⏎c]]` is stored `[[t|a⏎c]]`, and that
+store form, read again, stays byte for byte (vector `link-path-as-written`). So:
 
 | written | stored |
 |---|---|
