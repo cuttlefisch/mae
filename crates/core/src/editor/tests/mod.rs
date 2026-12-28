@@ -25,6 +25,7 @@ mod shell_tests;
 mod table_tests;
 mod text_index_domain_tests;
 mod text_object_tests;
+mod tilde_tests;
 mod visual_tests;
 
 // Shared test helpers used across multiple test modules

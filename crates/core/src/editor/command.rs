@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::file_picker::expand_tilde;
 use crate::theme::bundled_theme_names;
 
 use super::ex_parse::{self, ExWriteQuit, SetAction};
@@ -20,7 +21,7 @@ impl Editor {
             // `:w <filename>` — save-as
             if let Some(path) = args {
                 let idx = self.active_buffer_idx();
-                self.buffers[idx].set_file_path(std::path::PathBuf::from(path));
+                self.buffers[idx].set_file_path(expand_tilde(path).into());
                 self.redetect_language_for(idx);
             }
             self.save_current_buffer();
@@ -48,7 +49,7 @@ impl Editor {
         match command {
             "e" => {
                 if let Some(path) = args {
-                    self.open_file(path);
+                    self.open_file(expand_tilde(path));
                 } else {
                     // No args = revert current buffer (like vim :e)
                     self.dispatch_builtin("revert-buffer");
@@ -225,7 +226,7 @@ impl Editor {
                             self.set_status("Usage: :kb-register <name> <directory>");
                         } else {
                             let name = parts[0];
-                            let dir = crate::file_picker::expand_tilde(parts[1].trim());
+                            let dir = expand_tilde(parts[1].trim());
                             self.kb_register(name, std::path::Path::new(&dir));
                         }
                     }
@@ -406,7 +407,7 @@ impl Editor {
             "saveas" => {
                 if let Some(path) = args.map(str::trim).filter(|s| !s.is_empty()) {
                     let idx = self.active_buffer_idx();
-                    self.buffers[idx].set_file_path(std::path::PathBuf::from(path));
+                    self.buffers[idx].set_file_path(expand_tilde(path).into());
                     self.redetect_language_for(idx);
                     self.save_current_buffer();
                 } else {
@@ -1290,8 +1291,8 @@ impl Editor {
             self.set_status(format!("Usage: :{} <path>", cmd));
             return;
         }
-        let path = Path::new(path_str);
-        match op(self, path) {
+        let path = std::path::PathBuf::from(expand_tilde(path_str));
+        match op(self, &path) {
             Ok(n) => self.set_status(format!(
                 "{} {} entries {} {}",
                 verb,
@@ -1364,7 +1365,7 @@ impl Editor {
             self.set_status("Buffer has no file path");
             return;
         };
-        let new = std::path::PathBuf::from(new_path);
+        let new = std::path::PathBuf::from(expand_tilde(new_path));
         if let Err(e) = self
             .refuse_untrusted_write(&old_path, super::WriteOrigin::Command)
             .and_then(|()| self.refuse_untrusted_write(&new, super::WriteOrigin::Command))
@@ -1401,7 +1402,7 @@ impl Editor {
             self.set_status("Buffer has no file path");
             return;
         };
-        let new = std::path::PathBuf::from(new_path);
+        let new = std::path::PathBuf::from(expand_tilde(new_path));
         if let Err(e) = self.refuse_untrusted_write(&new, super::WriteOrigin::Command) {
             self.set_status(e);
             return;

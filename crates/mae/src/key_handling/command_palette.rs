@@ -716,15 +716,7 @@ fn apply_mini_dialog(editor: &mut Editor, dialog: mae_core::command_palette::Min
                 return;
             }
             // Expand ~ and create directory
-            let expanded = if dir_str.starts_with('~') {
-                if let Ok(home) = std::env::var("HOME") {
-                    dir_str.replacen('~', &home, 1)
-                } else {
-                    dir_str.clone()
-                }
-            } else {
-                dir_str.clone()
-            };
+            let expanded = mae_core::file_picker::expand_tilde(&dir_str);
             let _ = std::fs::create_dir_all(&expanded);
             let _ = editor.set_option("kb_notes_dir", &dir_str);
             let _ = editor.save_option_to_init("kb_notes_dir");
