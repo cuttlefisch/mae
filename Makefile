@@ -796,16 +796,11 @@ clean-cache:
 	rm -rf target/*/incremental daemon/target/*/incremental
 	@echo "Reclaimed incremental caches (both workspaces)."
 
-## prune-artifacts: delete cargo build artifacts older than DAYS (default 7) across
-## every target dir in the repo. The complement to clean-cache: that target reclaims
-## INCREMENTAL sessions (now off by default), this one reclaims the stale TEST
-## BINARIES cargo never garbage-collects — a new hash-suffixed binary per changed
-## rebuild, with the previous one left behind forever. That is what kept growing
-## after incremental was disabled. Measured 2026-08-05: 101 GB total, 52 GB of it
-## older than a week, 38 GB in daemon/target/debug/deps alone (the daemon is a
-## separate workspace per ADR-014, so it builds its own full-debuginfo copy of every
-## dependency). Safe by construction: cargo rebuilds whatever is missing, so
-## over-pruning costs time, never correctness. Use DRY=1 to preview.
+## prune-artifacts: remove superseded cargo artifacts older than DAYS (default 7); DRY=1 previews
+## Safe to run at any time: it holds cargo's build locks, always keeps the newest
+## unit of each crate and artifact type, and removes only older ones past DAYS.
+## scripts/prune-build-artifacts.sh says how it decides and what it cannot know.
+## The complement to clean-cache, which drops incremental sessions.
 prune-artifacts:
 	@./scripts/prune-build-artifacts.sh $(if $(DRY),-n,) -d $(or $(DAYS),7)
 
