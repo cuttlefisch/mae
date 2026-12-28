@@ -842,9 +842,12 @@ impl Buffer {
     /// Reload buffer contents from its backing file. Returns Ok(()) on
     /// success, Err if file_path is None or the read fails. Clears the
     /// modified flag and undo/redo history.
+    ///
+    /// Callers go through [`crate::Editor::reload_buffer`], which also drops
+    /// the editor state that refers to the old text.
     #[must_use = "ignoring a failed reload silently leaves the buffer's on-screen \
                   content out of sync with what the caller believes is on disk"]
-    pub fn reload_from_disk(&mut self) -> std::io::Result<()> {
+    pub(crate) fn reload_from_disk(&mut self) -> std::io::Result<()> {
         let path = self
             .file_path
             .as_ref()
@@ -862,6 +865,11 @@ impl Buffer {
         self.undo_stack.clear();
         self.saved_undo_depth = Some(0);
         self.redo_stack.clear();
+        // An open group's actions hold offsets into the old text. It stays
+        // open, empty, so that whoever began it can still end it.
+        if let Some(group) = &mut self.undo_group_acc {
+            group.clear();
+        }
         Ok(())
     }
 

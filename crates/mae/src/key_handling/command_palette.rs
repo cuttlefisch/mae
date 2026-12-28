@@ -603,7 +603,7 @@ fn apply_mini_dialog(editor: &mut Editor, dialog: mae_core::command_palette::Min
         MiniDialogContext::RevertBuffer { buf_idx } => {
             let buf_idx = *buf_idx;
             if buf_idx < editor.buffers.len() {
-                match editor.buffers[buf_idx].reload_from_disk() {
+                match editor.reload_buffer(buf_idx) {
                     Ok(()) => {
                         let name = editor.buffers[buf_idx].name.clone();
                         editor.set_status(format!("Reloaded: {}", name));
@@ -949,5 +949,40 @@ mod tests {
             1,
             "confirming the dialog must run the deferred block"
         );
+    }
+
+    /// #576: the revert dialog can run while an insert session is open. Its
+    /// undo actions hold offsets into the text being replaced, so `u` must not
+    /// apply them to the reloaded (here shorter) file.
+    #[test]
+    fn revert_dialog_during_insert_leaves_nothing_of_the_old_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        std::fs::write(&path, "one\n").unwrap();
+        let mut editor = Editor::new();
+        let mut scheme = new_scheme();
+        editor.open_file(&path);
+        let idx = editor.active_buffer_idx();
+
+        editor.dispatch_builtin("enter-insert-mode");
+        for ch in "a long line typed before the reload ".chars() {
+            let win = editor.window_mgr.focused_window_mut();
+            editor.buffers[idx].insert_char(win, ch);
+        }
+        editor.buffers[idx].save().unwrap();
+        std::fs::write(&path, "new\n").unwrap();
+        // Force the change to be seen whatever the clock's resolution.
+        editor.buffers[idx].file_mtime = Some(std::time::UNIX_EPOCH);
+        editor.check_and_reload_buffer(idx);
+        assert!(editor.mini_dialog.is_some(), "the reload prompt");
+
+        handle_command_palette_mode(&mut editor, &mut scheme, make_key(KeyCode::Char('y')));
+        assert_eq!(editor.buffers[idx].text(), "new\n");
+        editor.clamp_all_cursors();
+        for command in ["enter-normal-mode", "undo", "dot-repeat", "undo"] {
+            editor.dispatch_builtin(command);
+            assert_eq!(editor.buffers[idx].text(), "new\n", "{command}");
+        }
+        assert!(!editor.buffers[idx].in_undo_group());
     }
 }

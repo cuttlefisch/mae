@@ -362,12 +362,27 @@ impl Editor {
     /// rows apply nowhere else, and `.` must not replay an older change.
     fn release_session_of(&mut self, gone: &Buffer) {
         if gone.has_insert_group() {
-            self.vi.insert_start_offset = None;
-            self.vi.insert_initiated_by = None;
-            self.vi.pending_block_insert = None;
-            self.vi.last_edit = None;
+            self.forget_change_in_progress();
             self.vi.insert_session_orphaned = true;
         }
+    }
+
+    fn forget_change_in_progress(&mut self) {
+        self.vi.insert_start_offset = None;
+        self.vi.insert_initiated_by = None;
+        self.vi.pending_block_insert = None;
+        self.vi.last_edit = None;
+    }
+
+    /// Reload a buffer from its file, in place. An insert session on it goes
+    /// on, but what it recorded of the old text is dropped: its undo actions,
+    /// its offsets and block rows, and the change `.` would repeat.
+    pub fn reload_buffer(&mut self, idx: usize) -> std::io::Result<()> {
+        self.buffers[idx].reload_from_disk()?;
+        if self.buffers[idx].has_insert_group() {
+            self.forget_change_in_progress();
+        }
+        Ok(())
     }
 
     /// The dot-repeat record a normal insert exit would leave, for a session

@@ -417,6 +417,70 @@ fn a_departed_block_insert_touches_no_other_buffer() {
     assert_eq!(run(true), run(false));
 }
 
+/// A reload replaces the text under a live insert session, here with a shorter
+/// one: nothing recorded before it may be undone or repeated on the new text,
+/// and what is typed after it is still one undo unit.
+#[test]
+fn a_reload_during_insert_leaves_nothing_of_the_old_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("reloaded.txt");
+    for command in ["enter-insert-mode", "change-word-forward"] {
+        for crdt in [false, true] {
+            let case = format!("{command} crdt={crdt}");
+            std::fs::write(&path, TEXT).unwrap();
+            let mut editor = editor_with_text("");
+            editor.buffers[0] = crate::Buffer::from_file(&path).unwrap();
+            if crdt {
+                editor.buffers[0].enable_sync(7);
+            }
+            go(&mut editor, 2, 4);
+            editor.dispatch_builtin(command);
+            type_text(&mut editor, "typed before ");
+            editor.buffers[0].save().unwrap();
+            std::fs::write(&path, "short\n").unwrap();
+            editor.reload_buffer(0).unwrap();
+            assert!(editor.buffers[0].in_undo_group(), "{case}");
+            editor.clamp_all_cursors();
+            go(&mut editor, 0, 0);
+            type_text(&mut editor, "after ");
+            editor.dispatch_builtin("enter-normal-mode");
+            assert!(!editor.buffers[0].in_undo_group(), "{case}");
+            assert_eq!(text(&editor), "after short\n", "{case}");
+            editor.dispatch_builtin("dot-repeat");
+            assert_eq!(text(&editor), "after short\n", "dot: {case}");
+            editor.dispatch_builtin("undo");
+            // A shared buffer's history is the CRDT's, not these stacks.
+            if !crdt {
+                assert_eq!(text(&editor), "short\n", "undo: {case}");
+            }
+        }
+    }
+}
+
+/// With no session on the buffer, `.` still repeats the last change after a
+/// reload; a reload that fails changes nothing.
+#[test]
+fn a_reload_outside_insert_keeps_the_last_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("reloaded.txt");
+    std::fs::write(&path, TEXT).unwrap();
+    let mut editor = editor_with_text("");
+    editor.buffers[0] = crate::Buffer::from_file(&path).unwrap();
+    editor.dispatch_builtin("delete-line");
+    editor.reload_buffer(0).unwrap();
+    go(&mut editor, 0, 0);
+    editor.dispatch_builtin("dot-repeat");
+    assert_eq!(text(&editor), TEXT.split_once('\n').unwrap().1);
+
+    editor.dispatch_builtin("enter-insert-mode");
+    type_text(&mut editor, "kept ");
+    std::fs::remove_file(&path).unwrap();
+    assert!(editor.reload_buffer(0).is_err());
+    editor.dispatch_builtin("enter-normal-mode");
+    editor.dispatch_builtin("undo");
+    assert_eq!(text(&editor), TEXT.split_once('\n').unwrap().1);
+}
+
 /// How the buffer holding a live insert session can go away.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Gone {

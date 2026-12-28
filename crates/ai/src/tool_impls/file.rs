@@ -306,7 +306,7 @@ fn surface_created_file(
         .unwrap_or(path)
         .to_string();
     if let Some(existing) = editor.find_buffer_by_name(&file_name) {
-        if let Err(e) = editor.buffers[existing].reload_from_disk() {
+        if let Err(e) = editor.reload_buffer(existing) {
             return Err(format!(
                 "Created '{}' ({} bytes) on disk, but the already-open buffer '{}' failed to \
                  reload the new content: {}",
@@ -414,6 +414,41 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #576: an agent overwrites a file while the user is typing into it. The
+    /// session goes on, and `u` undoes only what was typed after the reload.
+    #[test]
+    fn create_file_over_a_buffer_being_typed_into_keeps_undo_on_the_new_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("typed_into_576.txt");
+        std::fs::write(&path, "one\n").unwrap();
+        let mut editor = Editor::new();
+        editor.open_file(&path);
+        let idx = editor.active_buffer_idx();
+        let type_text = |editor: &mut Editor, text: &str| {
+            for ch in text.chars() {
+                let win = editor.window_mgr.focused_window_mut();
+                editor.buffers[idx].insert_char(win, ch);
+            }
+        };
+
+        editor.dispatch_builtin("enter-insert-mode");
+        type_text(&mut editor, "a long line typed before the reload ");
+        editor.with_ai_dispatch_scope(|e| {
+            execute_create_file(
+                e,
+                &serde_json::json!({"path": path.to_str().unwrap(), "content": "new\n"}),
+            )
+            .unwrap();
+        });
+        editor.clamp_all_cursors();
+        type_text(&mut editor, "after ");
+        editor.dispatch_builtin("enter-normal-mode");
+        editor.dispatch_builtin("undo");
+        assert_eq!(editor.buffers[idx].text(), "new\n");
+        editor.dispatch_builtin("dot-repeat");
+        assert_eq!(editor.buffers[idx].text(), "new\n", "dot-repeat");
     }
 
     /// #577 review B1: a repository ships `.mae/init.scm -> ../setup.scm` with

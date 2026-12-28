@@ -222,9 +222,12 @@ ref = "a killed session's change is forgotten"
 [[mutant.edit]]
 file = "crates/core/src/editor/edit_ops.rs"
 find = '''
-            self.vi.last_edit = None;
+            self.forget_change_in_progress();
             self.vi.insert_session_orphaned = true;'''
 replace = '''
+            self.vi.insert_start_offset = None;
+            self.vi.insert_initiated_by = None;
+            self.vi.pending_block_insert = None;
             self.vi.insert_session_orphaned = true;'''
 
 [[mutant]]
@@ -332,3 +335,37 @@ ref = "only the session's window vouches for the typed range"
 file = "crates/core/src/editor/edit_ops.rs"
 find = '''.find(|w| Some(w.id) == session)'''
 replace = '''.find(|w| Some(w.id) != session)'''
+
+[[mutant]]
+id = "dot-repeat-undo/reload-keeps-group"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_reload_during_insert_leaves_nothing_of_the_old_text)"
+ref = "a reload drops the open undo group's actions"
+[[mutant.edit]]
+file = "crates/core/src/buffer.rs"
+find = '''
+            group.clear();
+'''
+replace = '''
+            let _ = group;
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/reload-keeps-change"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_reload_during_insert_leaves_nothing_of_the_old_text)"
+ref = "a reload drops the change in progress"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''
+        if self.buffers[idx].has_insert_group() {
+            self.forget_change_in_progress();
+        }
+'''
+replace = '''
+        if false {
+            self.forget_change_in_progress();
+        }
+'''
