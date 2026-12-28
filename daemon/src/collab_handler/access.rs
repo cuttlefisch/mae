@@ -302,7 +302,8 @@ pub(crate) async fn kb_access_with_coll(
     //
     // @ai-caution: [security] This is the ONE place withdrawal is decided:
     // every HTTP read, WebSocket request, join, delivery and blob transfer
-    // asks this function. A check added in one transport's handler instead
+    // asks this function, and so does `review::owner_or_auditor_gate` for
+    // ADR-117 D9's auditor, with no principal. A check added in one transport's handler instead
     // leaves the others open (`mutants/kb-withdraw.toml`).
     if !matches!(decision, AccessDecision::Deny(_)) {
         match doc_store.kb_withdrawn(kb_id).await {

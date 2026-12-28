@@ -70,4 +70,17 @@ async fn the_record_tells_an_auditors_read_from_the_owners() {
     assert_eq!(reads[0]["detail"], json!({"role": "auditor"}));
     assert_eq!(reads[0]["principal"]["id"], json!(auditor));
     assert_eq!(reads[1]["detail"], Value::Null, "the owner's read");
+
+    // A refused auditor is still recorded as one, also when the KB does not
+    // exist. (One refusal: the record coalesces later ones of the same kind.)
+    let p = json!({"kb_id": "no-such-kb"});
+    h.rpc(Some(&auditor_token), "kb/review.events", p).await;
+    let e = h
+        .bodies()
+        .into_iter()
+        .rfind(|e| e["route"] == "kb/review.events")
+        .unwrap();
+    assert_eq!(e["kb_id"], "no-such-kb", "{e}");
+    assert_eq!(e["outcome"]["result"], "refused", "{e}");
+    assert_eq!(e["detail"], json!({"role": "auditor"}), "{e}");
 }

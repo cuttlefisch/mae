@@ -55,8 +55,8 @@ filter = "test(the_kbs_state_refuses_the_auditor_as_it_refuses_the_owner)"
 ref = "a withdrawn KB answers nobody, the auditor included"
 [[mutant.edit]]
 file = "daemon/src/review/mod.rs"
-find = '''        if store.kb_withdrawn(kb_id).await.map_err(storage_fault)? {'''
-replace = '''        if false && store.kb_withdrawn(kb_id).await.map_err(storage_fault)? {'''
+find = '''        Ok(_) => Err(not_admitted()),'''
+replace = '''        Ok(_) => Ok(()),'''
 
 [[mutant]]
 id = "daemon-review-auditor/read-not-recorded"
@@ -79,3 +79,91 @@ ref = "no auditor on a daemon that keeps no activity record"
 file = "daemon/src/audit.rs"
 find = '''        if !self.groups.is_empty() && !activity_enabled {'''
 replace = '''        if false && !activity_enabled {'''
+
+[[mutant]]
+id = "daemon-review-auditor/start-unchecked"
+runner = "daemon"
+targets = ["--test", "audit_startup_e2e"]
+filter = "test(an_auditor_without_the_activity_record_refuses_the_daemon)"
+ref = "a normal start refuses a bad [audit]"
+[[mutant.edit]]
+file = "daemon/src/main.rs"
+find = '''    let audit = config.audit.issues(config.activity.enabled);
+    if !audit.is_empty() {
+        eprintln!("Error: invalid [audit]'''
+replace = '''    let audit = Vec::<String>::new();
+    if !audit.is_empty() {
+        eprintln!("Error: invalid [audit]'''
+
+[[mutant]]
+id = "daemon-review-auditor/check-config-unchecked"
+runner = "daemon"
+targets = ["--test", "audit_startup_e2e"]
+filter = "test(an_auditor_without_the_activity_record_refuses_the_daemon)"
+ref = "--check-config refuses a bad [audit]"
+[[mutant.edit]]
+file = "daemon/src/main.rs"
+find = '''    let audit = config.audit.issues(config.activity.enabled);
+    if !audit.is_empty() {
+        eprintln!("Audit configuration issues'''
+replace = '''    let audit = Vec::<String>::new();
+    if !audit.is_empty() {
+        eprintln!("Audit configuration issues'''
+
+[[mutant]]
+id = "daemon-review-auditor/blank-group-starts"
+runner = "daemon"
+targets = ["--test", "audit_startup_e2e"]
+filter = "test(a_blank_audit_group_refuses_the_daemon)"
+ref = "a blank group name stops the daemon"
+[[mutant.edit]]
+file = "daemon/src/audit.rs"
+find = '''if self.groups.iter().any(|g| g.trim().is_empty()) {'''
+replace = '''if false {'''
+
+[[mutant]]
+id = "daemon-review-auditor/blank-group-matches"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_blank_audit_group_matches_no_token_group)"
+ref = "an empty name matches no token group"
+[[mutant.edit]]
+file = "daemon/src/audit.rs"
+find = '''!g.is_empty() && sign_in.groups.contains(g)'''
+replace = '''sign_in.groups.contains(g)'''
+
+[[mutant]]
+id = "daemon-review-auditor/blocklisted-read"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_blocklisted_auditor_is_refused)"
+ref = "this daemon's blocklist stops an auditor"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''if store.kb_blocklist(kb_id).await.contains(principal) {'''
+replace = '''if false && store.kb_blocklist(kb_id).await.contains(principal) {'''
+
+[[mutant]]
+id = "daemon-review-auditor/e2e-or-review-off-read"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_e2e_kb_refuses_the_auditor)"
+ref = "an E2E or review-off KB refuses the auditor"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''        open_policy(store, kb_id, &coll, true).await?;
+        return Ok(());'''
+replace = '''        return Ok(());'''
+
+[[mutant]]
+id = "daemon-review-auditor/refused-unmarked"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(the_record_tells_an_auditors_read_from_the_owners)"
+ref = "a refused auditor is recorded as one"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''            if auditor {
+                crate::audit::note();'''
+replace = '''            if false && auditor {
+                crate::audit::note();'''

@@ -123,7 +123,9 @@ mod tests {
 
     #[test]
     fn a_blank_group_and_a_misspelt_key_are_refused() {
-        assert!(!with(&[" "]).issues(true).is_empty());
+        for blank in ["", " ", "\t "] {
+            assert!(!with(&["a", blank]).issues(true).is_empty(), "{blank:?}");
+        }
         assert!(toml::from_str::<AuditSettings>("group = [\"a\"]").is_err());
     }
 }

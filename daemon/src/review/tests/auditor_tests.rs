@@ -3,7 +3,7 @@
 //! what makes an auditor (the group, a person binding, a second factor) but not
 //! all of it, and an auditor reaching past the one read.
 
-use mae_sync::kb::Transport;
+use mae_sync::kb::{Encryption, KbCollectionDoc, Transport, TransportPolicy};
 use serde_json::{json, Value};
 
 use super::*;
@@ -173,6 +173,54 @@ async fn the_role_opens_no_write_no_content_and_no_other_read() {
         let got = kb_access(&env.store, KB, Some(&who.principal), op, Transport::Hub).await;
         assert!(matches!(got, Ok(AccessDecision::Deny(_))), "{op:?}");
     }
+}
+
+/// The blocklist is the urgent removal: it stops an auditor as it stops a
+/// member, on this KB only.
+#[tokio::test]
+async fn a_blocklisted_auditor_is_refused() {
+    let env = audited_env(&[GROUP]).await;
+    let who = auditor();
+    events(&env, &who).await.unwrap();
+    env.store
+        .add_kb_block("another-kb", &who.principal)
+        .await
+        .unwrap();
+    events(&env, &who).await.unwrap();
+    env.store.add_kb_block(KB, &who.principal).await.unwrap();
+    let (got, marked) = crate::audit::observed(events(&env, &who)).await;
+    assert_eq!(err_kind(got), "not_member");
+    assert!(marked, "a refused auditor is recorded as one");
+    env.store.remove_kb_block(KB, &who.principal).await.unwrap();
+    events(&env, &who).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_e2e_kb_refuses_the_auditor() {
+    let env = audited_env(&[GROUP]).await;
+    let kb = "kb-sealed";
+    let mut coll = KbCollectionDoc::new_owned(kb, &env.owner, "owner");
+    coll.set_transport_policy(TransportPolicy::Hub);
+    let _ = coll.set_encryption(Encryption::E2e);
+    env.store
+        .share_doc(
+            &format!("kbc:{kb}"),
+            &coll.encode_state(),
+            Attribution::Principal("seed"),
+        )
+        .await
+        .unwrap();
+    for who in [auditor(), person(&env.owner)] {
+        let p = json!({"kb_id": kb});
+        let got = crate::review::dispatch("kb/review.events", &p, &env.store, &who, limits()).await;
+        assert_eq!(err_kind(got), "e2e_unsupported");
+    }
+}
+
+/// An empty name in the list (which startup refuses) matches no token group.
+#[tokio::test]
+async fn a_blank_audit_group_matches_no_token_group() {
+    refused_as_before(&[""], |p| signed_in(p, &[""], &["mfa"])).await;
 }
 
 /// The KB's own state still applies: the auditor gets what the owner gets for

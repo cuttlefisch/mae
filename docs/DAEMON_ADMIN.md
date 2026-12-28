@@ -1298,7 +1298,9 @@ A request is an auditor's when all of these hold:
 
 The role is not a membership: it gives no write, no node content and no other method. Each read made
 under it is recorded in the activity record with `"detail": {"role": "auditor"}`, so it can be told
-apart from an owner's read. For that reason the daemon does not start when `[audit] groups` is set
+apart from an owner's read, and so is a request refused under it. This daemon's local blocklist for a
+KB (`kb/block_principal`) refuses a blocked auditor on that KB, and a withdrawn, E2E or review-off KB
+refuses the auditor as it refuses the owner. For that reason the daemon does not start when `[audit] groups` is set
 and `[activity] enabled` is off. Only this file names the groups; restart the daemon after changing
 it.
 

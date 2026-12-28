@@ -395,8 +395,9 @@ async fn open_policy(
 }
 
 /// The gate of a read the owner and ADR-117 D9's auditor share. The owner is
-/// admitted by its role; the auditor without one, and the KB's own state
-/// (withdrawn, E2E, review off) refuses it as it refuses the owner. Everyone
+/// admitted by its role; the auditor without one, and this daemon's blocklist
+/// for the KB and the KB's own state (withdrawn, E2E, review off) still refuse
+/// it. An auditor's request is marked as one even when refused. Everyone
 /// else gets [`gate`]'s refusal, then `role_forbidden` with `refusal`.
 ///
 /// @ai-caution: [security] The auditor skips membership here and nowhere else.
@@ -407,14 +408,20 @@ pub(crate) async fn owner_or_auditor_gate(
     who: &ValidatedPrincipal,
     refusal: &str,
 ) -> Result<(), McpError> {
-    let coll = readable_collection(store, kb_id).await?;
-    let role = admitted_role(store, kb_id, &coll, &who.principal).await;
-    if role != Some(SyncRole::Owner) && crate::audit::is_auditor(store, who) {
-        crate::audit::note();
-        // `kb_access` decides withdrawal for members; the auditor asks it here.
-        if store.kb_withdrawn(kb_id).await.map_err(storage_fault)? {
-            return Err(not_admitted());
+    let auditor = crate::audit::is_auditor(store, who);
+    let coll = match readable_collection(store, kb_id).await {
+        Ok(coll) => coll,
+        Err(refused) => {
+            if auditor {
+                crate::audit::note();
+            }
+            return Err(refused);
         }
+    };
+    let role = admitted_role(store, kb_id, &coll, &who.principal).await;
+    if auditor && role != Some(SyncRole::Owner) {
+        crate::audit::note();
+        refuse_auditor(store, kb_id, &coll, &who.principal).await?;
         open_policy(store, kb_id, &coll, true).await?;
         return Ok(());
     }
@@ -426,6 +433,40 @@ pub(crate) async fn owner_or_auditor_gate(
         return Err(McpError::role_forbidden(refusal.into(), None));
     }
     Ok(())
+}
+
+/// What refuses a KB to a caller whose right to it is not membership: this
+/// daemon's local blocklist (ADR-039 A2), then withdrawal. Withdrawal is asked
+/// of `kb_access`, where it is decided for everyone, with no principal: the
+/// caller no role check stops.
+async fn refuse_auditor(
+    store: &DocStore,
+    kb_id: &str,
+    coll: &KbCollectionDoc,
+    principal: &str,
+) -> Result<(), McpError> {
+    if store.kb_blocklist(kb_id).await.contains(principal) {
+        return Err(not_admitted());
+    }
+    let open = collab_handler::kb_access_with_coll(
+        store,
+        kb_id,
+        None,
+        collab_handler::KbOp::Read,
+        Transport::Hub,
+        Some(coll),
+    )
+    .await;
+    match open {
+        Ok(AccessDecision::Allow) => Ok(()),
+        Ok(_) => Err(not_admitted()),
+        Err(r) => {
+            tracing::warn!(kb_id, error = %r.message, "publication review: KB state unreadable");
+            Err(McpError::internal_fault(
+                "the KB's state could not be read".into(),
+            ))
+        }
+    }
 }
 
 /// Refuse anyone below `required` (`role_forbidden`).
