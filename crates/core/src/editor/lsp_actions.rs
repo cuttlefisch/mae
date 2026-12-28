@@ -13,6 +13,15 @@ struct TextEditJson {
 }
 
 impl Editor {
+    /// The open buffer a workspace-edit URI targets. Apply and the rename
+    /// preview both resolve through this, so they agree on what is skipped.
+    fn workspace_edit_target(&self, uri: &str) -> Option<usize> {
+        let path = uri.strip_prefix("file://").unwrap_or(uri);
+        self.buffers
+            .iter()
+            .position(|b| b.file_path().map(|p| p.to_string_lossy()) == Some(path.into()))
+    }
+
     /// Queue a `textDocument/codeAction` request at the cursor.
     pub fn lsp_request_code_action(&mut self) {
         let (uri, lang_id) = {
@@ -130,12 +139,7 @@ impl Editor {
         let mut files_edited = 0usize;
         let mut files_skipped = 0usize;
         for (uri, text_edits) in edits {
-            let path = uri.strip_prefix("file://").unwrap_or(&uri);
-            let buf_idx = self
-                .buffers
-                .iter()
-                .position(|b| b.file_path().map(|p| p.to_string_lossy()) == Some(path.into()));
-            let Some(idx) = buf_idx else {
+            let Some(idx) = self.workspace_edit_target(&uri) else {
                 files_skipped += 1;
                 continue; // buffer not open — skip
             };
@@ -268,27 +272,26 @@ impl Editor {
     /// Open a *Rename Preview* buffer showing the unified diff of all
     /// affected locations. Called by the binary when a rename workspace edit
     /// arrives and preview mode is active.
-    pub fn show_rename_preview(&mut self, edits_json: &str, new_name: &str) {
+    pub fn show_rename_preview(&mut self, edits_json: &str) {
         let Ok(edits) = serde_json::from_str::<Vec<(String, Vec<TextEditJson>)>>(edits_json) else {
             self.set_status("[LSP] failed to parse rename preview");
             return;
         };
 
-        let mut diff_text = format!("Rename Preview → '{}'\n\n", new_name);
-        let mut total_changes = 0usize;
+        let mut diff_text = String::from("Rename Preview\n\n");
+        // Counted as apply will treat them: per open or unopened file.
+        let (mut applied_changes, mut applied_files) = (0usize, 0usize);
+        let (mut skipped_changes, mut skipped_files) = (0usize, 0usize);
 
         for (uri, text_edits) in &edits {
             let path = uri.strip_prefix("file://").unwrap_or(uri);
             diff_text.push_str(&format!("--- {}\n+++ {}\n", path, path));
 
             // Read buffer content for context
-            let buf_idx = self
-                .buffers
-                .iter()
-                .position(|b| b.file_path().map(|p| p.to_string_lossy()) == Some(path.into()));
-
-            if let Some(idx) = buf_idx {
+            if let Some(idx) = self.workspace_edit_target(uri) {
                 let buf = &self.buffers[idx];
+                applied_files += 1;
+                applied_changes += text_edits.len();
                 for edit in text_edits {
                     let line = edit.start_line as usize;
                     if line < buf.rope().len_lines() {
@@ -320,20 +323,37 @@ impl Editor {
                             new_line.push_str(&edit.new_text);
                         }
                         diff_text.push_str(&format!("+{}\n", new_line));
-                        total_changes += 1;
+                    } else {
+                        // Apply clamps the position and still inserts.
+                        diff_text.push_str(&format!(
+                            "@@ line {} is past the end of the buffer @@\n+{}\n",
+                            line + 1,
+                            edit.new_text
+                        ));
                     }
                 }
             } else {
-                diff_text.push_str(&format!("  (file not open: {})\n", path));
-                total_changes += text_edits.len();
+                diff_text.push_str(&format!(
+                    "  (file not open: {}, {} change(s) will be skipped)\n",
+                    path,
+                    text_edits.len()
+                ));
+                skipped_files += 1;
+                skipped_changes += text_edits.len();
             }
         }
 
-        diff_text.push_str(&format!(
-            "\n{} change(s) across {} file(s)",
-            total_changes,
-            edits.len()
-        ));
+        let mut summary = format!(
+            "{} change(s) in {} file(s) will be applied",
+            applied_changes, applied_files
+        );
+        if skipped_files > 0 {
+            summary.push_str(&format!(
+                "; {} change(s) in {} file(s) will be skipped (not open in a buffer)",
+                skipped_changes, skipped_files
+            ));
+        }
+        diff_text.push_str(&format!("\n{}", summary));
         diff_text.push_str("\nPress Enter to apply, Esc to abort");
 
         // Create or reuse the rename preview buffer
@@ -359,8 +379,8 @@ impl Editor {
         self.window_mgr.focused_window_mut().scroll_offset = 0;
 
         self.set_status(format!(
-            "[LSP] Rename preview: {} change(s) — Enter to apply, Esc to abort",
-            total_changes
+            "[LSP] Rename preview: {} — Enter to apply, Esc to abort",
+            summary
         ));
     }
 
@@ -660,5 +680,88 @@ mod tests {
             "a rename that touched zero open buffers must say so plainly: {}",
             editor.status_msg
         );
+    }
+
+    /// One-line replacement of the three characters at the start of `line`.
+    fn edit_at(line: u32, new_text: &str) -> serde_json::Value {
+        serde_json::json!({
+            "start_line": line, "start_character": 0,
+            "end_line": line, "end_character": 3,
+            "new_text": new_text
+        })
+    }
+
+    fn preview_text(editor: &Editor) -> String {
+        let preview = editor.buffers.iter().find(|b| b.name == "*Rename Preview*");
+        preview.expect("preview buffer").text()
+    }
+
+    /// #569: the preview must count what apply will do. Two edits in the open
+    /// file and three in the unopened one, so no total can pass for another.
+    #[test]
+    fn rename_preview_counts_match_what_apply_does() {
+        let mut editor = editor_with_file("/tmp/preview_open.rs", "abc one\nabc two\n");
+        let edit_json = serde_json::json!([
+            [
+                "file:///tmp/preview_open.rs",
+                [edit_at(0, "xyzzy"), edit_at(1, "plugh")]
+            ],
+            [
+                "file:///tmp/preview_closed.rs",
+                [edit_at(0, "q"), edit_at(4, "r"), edit_at(9, "s")]
+            ]
+        ])
+        .to_string();
+
+        editor.show_rename_preview(&edit_json);
+
+        let summary = "2 change(s) in 1 file(s) will be applied; \
+                       3 change(s) in 1 file(s) will be skipped (not open in a buffer)";
+        let preview = preview_text(&editor);
+        assert!(preview.contains(summary), "preview: {preview}");
+        assert!(
+            preview
+                .contains("(file not open: /tmp/preview_closed.rs, 3 change(s) will be skipped)"),
+            "preview: {preview}"
+        );
+        assert!(editor.status_msg.contains(summary), "{}", editor.status_msg);
+
+        editor.apply_pending_rename();
+
+        let buf = editor.buffers.iter().find(|b| b.file_path().is_some());
+        assert_eq!(buf.unwrap().text(), "xyzzy one\nplugh two\n");
+        assert!(
+            editor
+                .status_msg
+                .contains("applied to 1 file(s); 1 affected file(s)"),
+            "{}",
+            editor.status_msg
+        );
+    }
+
+    /// Apply clamps a line past the end of an open buffer and still inserts
+    /// the text, so the preview must count that edit too.
+    #[test]
+    fn rename_preview_counts_an_edit_past_the_end_of_an_open_buffer() {
+        let mut editor = editor_with_file("/tmp/preview_short.rs", "abc\n");
+        let edit_json = serde_json::json!([[
+            "file:///tmp/preview_short.rs",
+            [edit_at(0, "xyz"), edit_at(7, "tail")]
+        ]])
+        .to_string();
+
+        editor.show_rename_preview(&edit_json);
+
+        let preview = preview_text(&editor);
+        assert!(
+            preview.contains("2 change(s) in 1 file(s) will be applied"),
+            "preview: {preview}"
+        );
+        assert!(!preview.contains("skipped"), "preview: {preview}");
+
+        editor.apply_pending_rename();
+
+        let text = editor.buffers[0].text();
+        assert!(text.contains("xyz") && text.contains("tail"), "{text:?}");
     }
 }
