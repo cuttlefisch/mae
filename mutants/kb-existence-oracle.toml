@@ -29,11 +29,22 @@ id = "kb-existence/transport-told-to-a-stranger"
 runner = "daemon"
 targets = ["--bin", "mae-daemon"]
 filter = "test(a_stranger_cannot_tell_a_missing_kb_from_one_they_cannot_read)"
-ref = "a non-member is refused before the transport policy is read"
+ref = "a non-member is never told a KB's transport policy"
+# Two guards give a non-member that answer, one before the transport policy is
+# read and one in the transport refusal, so both are removed.
 [[mutant.edit]]
 file = "daemon/src/collab_handler/access.rs"
 find = '''    if role.is_none() && op != KbOp::Join {'''
 replace = '''    if false {'''
+[[mutant.edit]]
+file = "daemon/src/collab_handler/access.rs"
+find = '''        if role.is_none() {
+            return Ok(AccessDecision::Deny(Refusal::not_member(format!(
+                "not a member of KB '{kb_id}'"
+            ))));
+        }
+'''
+replace = ''''''
 
 [[mutant]]
 id = "kb-existence/member-refused-as-a-stranger"

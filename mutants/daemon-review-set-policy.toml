@@ -4,7 +4,9 @@
 #
 # The gate, the owner check after it, the validation and the write are the
 # listener's own (`change_policy`), so daemon-review-pr4 and published-view
-# already mutate them; the persons check is mutated here against the operator.
+# already mutate them. The persons check is mutated here through the listener:
+# a KB the operator may set is the daemon's, whose lists name groups only, so
+# a named member never reaches that check on the operator's path.
 
 [[mutant]]
 id = "daemon-review-set-policy/any-owner-accepted"
@@ -32,7 +34,7 @@ replace = '''"kind": "person", "os_user": os_user,'''
 id = "daemon-review-set-policy/persons-check-skipped"
 runner = "daemon"
 targets = ["--lib"]
-filter = "test(bad_input_gets_the_same_refusal_as_the_listener_gives_the_owner)"
+filter = "test(the_performer_lists_are_stored_and_a_named_member_must_be_a_person)"
 ref = "the listener's validation: a named performer must be bound as a person"
 [[mutant.edit]]
 file = "daemon/src/review/methods.rs"
@@ -91,6 +93,7 @@ runner = "daemon"
 targets = ["--test", "review_chain_cli_e2e"]
 filter = "test(set_policy_on_a_stopped_daemon_judges_as_the_running_one)"
 ref = "a stopped daemon judges who is a person from the binding table the running one reads"
+equivalent = "the operator sets only a daemon-owned KB, where a named member is refused (groups_only) before the binding table is read, so loading it changes no answer"
 [[mutant.edit]]
 file = "daemon/src/review_cli.rs"
 find = '''    ds.set_bindings(Arc::new(table));'''
