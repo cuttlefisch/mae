@@ -566,3 +566,18 @@ fn insert_mode_ctrl_j_inserts_newline_when_popup_closed() {
         "Ctrl-J should still insert a newline when no completion popup is open, got {text_after:?}"
     );
 }
+
+/// Terminals report Shift+Tab as `BackTab` with SHIFT set; bindings store
+/// `BackTab` alone (#570).
+#[test]
+fn shift_tab_from_the_terminal_matches_an_s_tab_binding() {
+    let bound = mae_core::parse_key_seq_spaced("S-Tab");
+    for (code, modifiers) in [
+        (KeyCode::BackTab, KeyModifiers::SHIFT),
+        (KeyCode::BackTab, KeyModifiers::NONE),
+        (KeyCode::Tab, KeyModifiers::SHIFT),
+    ] {
+        let got = super::crossterm_to_keypress(&KeyEvent::new(code, modifiers)).unwrap();
+        assert_eq!(vec![got], bound, "{code:?} {modifiers:?}");
+    }
+}
