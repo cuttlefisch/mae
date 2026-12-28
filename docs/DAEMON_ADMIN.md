@@ -1278,6 +1278,30 @@ unverifiable. Times are RFC 3339 UTC (`2026-11-25`, `2026-11-25T10:30:00Z`). Unt
 exist, `verify` checks the chains only: it does not detect a record rewritten by someone able to
 recompute its hashes, nor a chain's last rows removed from the database.
 
+### The auditor (`[audit]`, ADR-117 D9)
+
+An auditor can read the publication-review history (`kb/review.events`) of every KB on this daemon,
+including KBs it is not a member of, and nothing else.
+
+```toml
+[audit]
+groups = ["mae-auditors"]   # groups at the identity provider; default empty: there is no auditor
+```
+
+A request is an auditor's when all of these hold:
+
+- it carries an identity-provider token whose binding is a `person` (never a self-issued token or an
+  agent);
+- the token's groups (`[oauth] groups_claim`) include one of `[audit] groups`, matched exactly;
+- the sign-in used a second factor: the token's `amr` holds a value listed in `[oauth]
+  second_factor_amr`. It does not have to be recent. With that list empty, nobody is an auditor.
+
+The role is not a membership: it gives no write, no node content and no other method. Each read made
+under it is recorded in the activity record with `"detail": {"role": "auditor"}`, so it can be told
+apart from an owner's read. For that reason the daemon does not start when `[audit] groups` is set
+and `[activity] enabled` is off. Only this file names the groups; restart the daemon after changing
+it.
+
 ### Periodic checks (`[verify]`, ADR-123 D11)
 
 The daemon can decide a catalogue of requirements against a KB on a schedule, as `kb_verify` does

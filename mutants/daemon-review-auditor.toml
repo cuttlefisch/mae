@@ -1,0 +1,81 @@
+# ADR-117 D9 (a): the read-only auditor on `kb/review.events`. One mutant per
+# guard, each named for the test that must catch it. Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "daemon-review-auditor/any-group-accepted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_group_the_daemon_does_not_name_grants_nothing)"
+ref = "only a group the daemon's own configuration names"
+[[mutant.edit]]
+file = "daemon/src/audit.rs"
+find = '''    named && second_factor_met(sign_in, &store.step_up_rule())'''
+replace = '''    let _ = named;
+    second_factor_met(sign_in, &store.step_up_rule())'''
+
+[[mutant]]
+id = "daemon-review-auditor/agent-accepted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(an_agent_is_never_an_auditor)"
+ref = "a person only: never an agent, whatever its claims"
+[[mutant.edit]]
+file = "daemon/src/audit.rs"
+find = '''who.kind == PrincipalKind::Person && '''
+replace = ''''''
+
+[[mutant]]
+id = "daemon-review-auditor/self-issued-accepted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_self_issued_token_is_never_an_auditor)"
+ref = "a sign-in at the identity provider only"
+[[mutant.edit]]
+file = "daemon/src/audit.rs"
+find = ''' && who.credential == Credential::IdpBound;'''
+replace = ''';'''
+
+[[mutant]]
+id = "daemon-review-auditor/no-second-factor"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(without_a_second_factor_at_sign_in_there_is_no_auditor)"
+ref = "a second factor at sign-in"
+[[mutant.edit]]
+file = "daemon/src/audit.rs"
+find = '''    sign_in.second_factor(&amr_only).is_some()'''
+replace = '''    let _ = (sign_in, amr_only);
+    true'''
+
+[[mutant]]
+id = "daemon-review-auditor/withdrawn-kb-read"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_kbs_state_refuses_the_auditor_as_it_refuses_the_owner)"
+ref = "a withdrawn KB answers nobody, the auditor included"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''        if store.kb_withdrawn(kb_id).await.map_err(storage_fault)? {'''
+replace = '''        if false && store.kb_withdrawn(kb_id).await.map_err(storage_fault)? {'''
+
+[[mutant]]
+id = "daemon-review-auditor/read-not-recorded"
+runner = "daemon"
+targets = ["--bin", "mae-daemon"]
+filter = "test(the_record_tells_an_auditors_read_from_the_owners)"
+ref = "each auditor read is recorded with its role"
+[[mutant.edit]]
+file = "daemon/src/oauth.rs"
+find = '''            crate::oauth_activity::acting_as(mae_daemon::audit::ROLE);'''
+replace = '''            let _ = mae_daemon::audit::ROLE;'''
+
+[[mutant]]
+id = "daemon-review-auditor/unrecorded-daemon-accepted"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_named_group_needs_the_activity_record)"
+ref = "no auditor on a daemon that keeps no activity record"
+[[mutant.edit]]
+file = "daemon/src/audit.rs"
+find = '''        if !self.groups.is_empty() && !activity_enabled {'''
+replace = '''        if false && !activity_enabled {'''

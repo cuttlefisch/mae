@@ -322,36 +322,61 @@ pub(crate) async fn gate(
     let Some(principal) = principal else {
         return Err(not_admitted());
     };
-    let coll = match collab_handler::load_collection(store, kb_id).await {
-        Ok(c) => c,
-        Err(r) if r.kind == collab_handler::RefusalKind::KbNotFound => return Err(not_admitted()),
+    let coll = readable_collection(store, kb_id).await?;
+    let Some(role) = admitted_role(store, kb_id, &coll, principal).await else {
+        return Err(not_admitted());
+    };
+    let policy = open_policy(store, kb_id, &coll, need_enabled).await?;
+    Ok(Gated { coll, role, policy })
+}
+
+/// The KB's collection; a KB that does not exist is `not_admitted`.
+async fn readable_collection(store: &DocStore, kb_id: &str) -> Result<KbCollectionDoc, McpError> {
+    match collab_handler::load_collection(store, kb_id).await {
+        Ok(c) => Ok(c),
+        Err(r) if r.kind == collab_handler::RefusalKind::KbNotFound => Err(not_admitted()),
         Err(r) => {
             tracing::warn!(kb_id, error = %r.message, "publication review: collection unreadable");
-            return Err(McpError::internal_fault(
+            Err(McpError::internal_fault(
                 "the KB's collection could not be read".into(),
-            ));
+            ))
         }
-    };
+    }
+}
+
+/// `principal`'s role when the KB admits it to read; `None` otherwise.
+async fn admitted_role(
+    store: &DocStore,
+    kb_id: &str,
+    coll: &KbCollectionDoc,
+    principal: &str,
+) -> Option<SyncRole> {
     let admitted = collab_handler::kb_access_with_coll(
         store,
         kb_id,
         Some(principal),
         collab_handler::KbOp::Read,
         Transport::Hub,
-        Some(&coll),
+        Some(coll),
     )
     .await;
     if !matches!(admitted, Ok(AccessDecision::Allow)) {
-        return Err(not_admitted());
+        return None;
     }
-    let Some(role) = collab_handler::member_role(store, kb_id, &coll, principal)
+    collab_handler::member_role(store, kb_id, coll, principal)
         .await
         .0
-    else {
-        return Err(not_admitted());
-    };
+}
+
+/// E9's gate after membership: E2E, then the review switch.
+async fn open_policy(
+    store: &DocStore,
+    kb_id: &str,
+    coll: &KbCollectionDoc,
+    need_enabled: bool,
+) -> Result<store::Policy, McpError> {
     // Fail closed: E2E by the signed op-log OR the collection's own flag.
-    if collab_handler::kb_is_e2e(store, kb_id, &coll).await {
+    if collab_handler::kb_is_e2e(store, kb_id, coll).await {
         return Err(McpError::e2e_unsupported(
             "publication review serves plaintext KBs only".into(),
         ));
@@ -366,7 +391,41 @@ pub(crate) async fn gate(
             "publication review is not enabled for this KB".into(),
         ));
     }
-    Ok(Gated { coll, role, policy })
+    Ok(policy)
+}
+
+/// The gate of a read the owner and ADR-117 D9's auditor share. The owner is
+/// admitted by its role; the auditor without one, and the KB's own state
+/// (withdrawn, E2E, review off) refuses it as it refuses the owner. Everyone
+/// else gets [`gate`]'s refusal, then `role_forbidden` with `refusal`.
+///
+/// @ai-caution: [security] The auditor skips membership here and nowhere else.
+/// Do not call this from a method that writes or returns node content.
+pub(crate) async fn owner_or_auditor_gate(
+    store: &DocStore,
+    kb_id: &str,
+    who: &ValidatedPrincipal,
+    refusal: &str,
+) -> Result<(), McpError> {
+    let coll = readable_collection(store, kb_id).await?;
+    let role = admitted_role(store, kb_id, &coll, &who.principal).await;
+    if role != Some(SyncRole::Owner) && crate::audit::is_auditor(store, who) {
+        crate::audit::note();
+        // `kb_access` decides withdrawal for members; the auditor asks it here.
+        if store.kb_withdrawn(kb_id).await.map_err(storage_fault)? {
+            return Err(not_admitted());
+        }
+        open_policy(store, kb_id, &coll, true).await?;
+        return Ok(());
+    }
+    let Some(role) = role else {
+        return Err(not_admitted());
+    };
+    open_policy(store, kb_id, &coll, true).await?;
+    if role != SyncRole::Owner {
+        return Err(McpError::role_forbidden(refusal.into(), None));
+    }
+    Ok(())
 }
 
 /// Refuse anyone below `required` (`role_forbidden`).

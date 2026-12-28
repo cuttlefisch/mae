@@ -36,7 +36,10 @@ const APP_ORIGIN: &str = "https://app.test";
 /// The node's body: never in a refused answer.
 const SECRET: &str = "the-body-only-a-reader-may-see";
 
-struct Harness {
+pub(super) struct Harness {
+    pub(super) store: Arc<mae_daemon::doc_store::DocStore>,
+    pub(super) owner: Arc<Identity>,
+    pub(super) bindings: Arc<mae_daemon::identity_binding::BindingStore>,
     addr: SocketAddr,
     daemon: Arc<Identity>,
     member: Identity,
@@ -96,7 +99,7 @@ fn rsa_key() -> (String, JwkOwned) {
 /// a 300 ms default failed `a_stop_waits_for_a_request_in_flight_to_record_its_event`
 /// in CI with an ordinary commit refused 503 (reproduced by delaying the
 /// commit 400 ms). A test whose subject is the timeout uses [`outage_settings`].
-fn record_settings(f: impl FnOnce(&mut ActivitySettings)) -> ActivitySettings {
+pub(super) fn record_settings(f: impl FnOnce(&mut ActivitySettings)) -> ActivitySettings {
     let mut s = ActivitySettings {
         enabled: true,
         commit_timeout_ms: 10_000,
@@ -114,7 +117,7 @@ fn outage_settings() -> ActivitySettings {
 }
 
 impl Harness {
-    async fn new(settings: Option<ActivitySettings>) -> Harness {
+    pub(super) async fn new(settings: Option<ActivitySettings>) -> Harness {
         Harness::at(settings, None).await
     }
 
@@ -182,6 +185,8 @@ impl Harness {
         ));
         let bindings = Arc::new(mae_daemon::identity_binding::BindingStore::open_memory().unwrap());
         let (rsa_pem, jwk) = rsa_key();
+        let store_handle = Arc::clone(&doc_store);
+        let bindings_handle = Arc::clone(&bindings);
         let mut listener = Listener::new(config(), Some(doc_store), Some(self_issue), quota, ws)
             .unwrap()
             .with_blobs(Some(blobs))
@@ -193,6 +198,9 @@ impl Harness {
         listener.jwks = Some(JwksCache::preloaded(vec![jwk]));
         let addr = serve(Arc::new(listener)).await;
         Harness {
+            store: store_handle,
+            owner,
+            bindings: bindings_handle,
             addr,
             daemon,
             member,
@@ -214,7 +222,7 @@ impl Harness {
     }
 
     /// An identity-provider token for `sub` (unbound: no binding exists).
-    fn idp_token(&self, sub: &str, extra: Value) -> String {
+    pub(super) fn idp_token(&self, sub: &str, extra: Value) -> String {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -254,7 +262,7 @@ impl Harness {
         Reply::parse(&out)
     }
 
-    async fn rpc(&self, token: Option<&str>, method: &str, params: Value) -> Reply {
+    pub(super) async fn rpc(&self, token: Option<&str>, method: &str, params: Value) -> Reply {
         let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
         self.send(
             "POST",
@@ -267,7 +275,7 @@ impl Harness {
     }
 
     /// Every stored body, in `gseq` order.
-    fn bodies(&self) -> Vec<Value> {
+    pub(super) fn bodies(&self) -> Vec<Value> {
         bodies_at(&self.db)
     }
 }
