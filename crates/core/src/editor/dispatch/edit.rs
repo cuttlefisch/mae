@@ -246,12 +246,14 @@ impl Editor {
                 self.record_edit_with_count("paste-before", count);
             }
             "open-line-below" => {
+                self.begin_change();
                 let idx = self.active_buffer_idx();
                 let win = self.window_mgr.focused_window_mut();
                 self.buffers[idx].open_line_below(win);
                 self.enter_insert_for_change("open-line-below");
             }
             "open-line-above" => {
+                self.begin_change();
                 let idx = self.active_buffer_idx();
                 let win = self.window_mgr.focused_window_mut();
                 self.buffers[idx].open_line_above(win);
@@ -276,7 +278,7 @@ impl Editor {
                 use crate::buffer_mode::BufferMode;
                 let mode = self.buffers[idx].kind.insert_mode();
                 if mode == Mode::Insert {
-                    self.buffers[idx].begin_undo_group();
+                    self.buffers[idx].begin_insert_group();
                 }
                 self.set_mode(mode);
             }
@@ -288,7 +290,7 @@ impl Editor {
                     self.window_mgr
                         .focused_window_mut()
                         .move_right(&self.buffers[idx]);
-                    self.buffers[idx].begin_undo_group();
+                    self.buffers[idx].begin_insert_group();
                 }
                 self.set_mode(mode);
             }
@@ -300,7 +302,7 @@ impl Editor {
                     self.window_mgr
                         .focused_window_mut()
                         .move_to_line_end(&self.buffers[idx]);
-                    self.buffers[idx].begin_undo_group();
+                    self.buffers[idx].begin_insert_group();
                 }
                 self.set_mode(mode);
             }
@@ -312,7 +314,7 @@ impl Editor {
                     self.window_mgr
                         .focused_window_mut()
                         .move_to_first_non_blank(&self.buffers[idx]);
-                    self.buffers[idx].begin_undo_group();
+                    self.buffers[idx].begin_insert_group();
                 }
                 self.set_mode(mode);
             }
@@ -322,43 +324,7 @@ impl Editor {
                     self.save_visual_state();
                 }
                 if self.mode == Mode::Insert {
-                    self.finalize_insert_for_repeat();
-
-                    if let Some((min_row, max_row, col)) = self.vi.pending_block_insert.take() {
-                        let idx = self.active_buffer_idx();
-                        if let Some(ref edit) = self.vi.last_edit {
-                            if let Some(ref text) = edit.inserted_text {
-                                if !text.is_empty() {
-                                    for row in (min_row + 1..=max_row).rev() {
-                                        if row < self.buffers[idx].line_count() {
-                                            let line_start =
-                                                self.buffers[idx].rope().line_to_char(row);
-                                            let line_len = self.buffers[idx]
-                                                .line_text(row)
-                                                .trim_end_matches('\n')
-                                                .chars()
-                                                .count();
-                                            let ins_col = col.min(line_len);
-                                            self.buffers[idx]
-                                                .insert_text_at(line_start + ins_col, text);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        self.buffers[idx].end_undo_group();
-                    } else {
-                        let idx = self.active_buffer_idx();
-                        self.buffers[idx].end_undo_group();
-                    }
-
-                    let win = self.window_mgr.focused_window_mut();
-                    if win.cursor_col > 0 {
-                        win.cursor_col -= 1;
-                    }
-                    let idx = self.active_buffer_idx();
-                    let w = self.window_mgr.focused_window();
-                    self.vi.last_insert_pos = Some((idx, w.cursor_row, w.cursor_col));
+                    self.finish_insert_session();
                 }
                 self.set_mode(Mode::Normal);
             }
@@ -397,6 +363,7 @@ impl Editor {
             }
             "change-next-match" => {
                 self.record_jump();
+                self.begin_change();
                 if self.visual_select_match(true) {
                     self.visual_delete();
                     self.enter_insert_for_change("change-next-match");
@@ -406,6 +373,7 @@ impl Editor {
             }
             "change-prev-match" => {
                 self.record_jump();
+                self.begin_change();
                 if self.visual_select_match(false) {
                     self.visual_delete();
                     self.enter_insert_for_change("change-prev-match");
@@ -428,6 +396,7 @@ impl Editor {
 
             // Change operators
             "change-line" => {
+                self.begin_change();
                 let idx = self.active_buffer_idx();
                 let win = self.window_mgr.focused_window();
                 let row = win.cursor_row;
@@ -443,6 +412,7 @@ impl Editor {
                 self.enter_insert_for_change("change-line");
             }
             "change-word-forward" => {
+                self.begin_change();
                 let idx = self.active_buffer_idx();
                 let win = self.window_mgr.focused_window();
                 let start = self.buffers[idx].char_offset_at(win.cursor_row, win.cursor_col);
@@ -457,6 +427,7 @@ impl Editor {
                 self.enter_insert_for_change("change-word-forward");
             }
             "change-to-line-end" => {
+                self.begin_change();
                 let idx = self.active_buffer_idx();
                 let win = self.window_mgr.focused_window();
                 let start = self.buffers[idx].char_offset_at(win.cursor_row, win.cursor_col);
@@ -473,6 +444,7 @@ impl Editor {
                 self.enter_insert_for_change("change-to-line-end");
             }
             "change-to-line-start" => {
+                self.begin_change();
                 let idx = self.active_buffer_idx();
                 let win = self.window_mgr.focused_window();
                 let end = self.buffers[idx].char_offset_at(win.cursor_row, win.cursor_col);
@@ -494,6 +466,7 @@ impl Editor {
 
             // Substitute
             "substitute-char" => {
+                self.begin_change();
                 let idx = self.active_buffer_idx();
                 let win = self.window_mgr.focused_window();
                 let line_start = self.buffers[idx].rope().line_to_char(win.cursor_row);
@@ -524,6 +497,7 @@ impl Editor {
                         win.clamp_cursor(&self.buffers[idx]);
                     }
                 }
+                self.begin_change();
                 self.enter_insert_for_change("reinsert-at-last-position");
             }
 

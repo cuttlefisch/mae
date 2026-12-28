@@ -493,9 +493,10 @@ pub fn execute_org_cycle(editor: &mut Editor) -> Result<String, String> {
 
 pub fn execute_org_todo_cycle(
     editor: &mut Editor,
-    _args: &serde_json::Value,
+    args: &serde_json::Value,
 ) -> Result<String, String> {
-    Ok(editor.org_todo_cycle())
+    let forward = args.get("forward").and_then(|v| v.as_bool());
+    Ok(editor.org_todo_step(forward.unwrap_or(true)))
 }
 
 pub fn execute_org_open_link(editor: &mut Editor) -> Result<String, String> {

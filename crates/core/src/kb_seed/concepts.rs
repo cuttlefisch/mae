@@ -79,7 +79,7 @@ Disable with `:set heading_scale false`.\n\n\
 - Not on a heading: Insert a level-1 heading below the current line.\n\
 - Automatically enters insert mode with cursor after the heading prefix.\n\n\
 *** 7. Task Management\n\
-- `S-Left` / `S-Right`: Cycle TODO states (`TODO` -> `DONE` -> `None`).\n\
+- `S-Left` / `S-Right`: Cycle TODO states through the file's `#+TODO:` sequence, else the `org_todo_keywords` option (default `TODO | DONE`), then none.\n\
 - `S-Up` / `S-Down`: Cycle priorities (`[#A]` -> `[#B]` -> `[#C]`).\n\n\
 *** 8. Links\n\
 Press `Enter` on a link to follow it. Internal links jump to headings; \

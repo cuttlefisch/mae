@@ -25,6 +25,7 @@ mae-format = { path = "../format" }
 mae-kb = { path = "../../shared/kb", features = ["storage-sqlite", "storage-sled", "crdt"] }
 mae-lookup = { path = "../lookup" }
 mae-make = { path = "../make" }
+mae-org = { path = "../../shared/org" }
 mae-snippets = { path = "../snippets" }
 mae-spell = { path = "../spell" }
 mae-sync = { path = "../../shared/sync" }

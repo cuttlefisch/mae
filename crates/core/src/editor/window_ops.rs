@@ -579,6 +579,8 @@ impl Editor {
         let result = self.with_ai_dispatch_scope_windows(session_id, f);
         self.ai.dispatch_session_id = saved_session;
         self.ai.ai_dispatch_depth = self.ai.ai_dispatch_depth.saturating_sub(1);
+        // Now that focus is back: the agent may have moved it for good.
+        self.reconcile_insert_groups();
         result
     }
 
@@ -1088,6 +1090,11 @@ impl Editor {
     /// Restores per-buffer `saved_mode` when available; otherwise falls back to
     /// a sensible default based on buffer kind.
     pub fn sync_mode_to_buffer(&mut self) {
+        self.restore_buffer_mode();
+        self.reconcile_insert_groups();
+    }
+
+    fn restore_buffer_mode(&mut self) {
         let idx = self.active_buffer_idx();
         self.ensure_buffer_git_branch(idx);
         self.buffer_focus_seq += 1;

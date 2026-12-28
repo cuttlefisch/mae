@@ -1360,6 +1360,8 @@ pub struct Editor {
     pub fill_column: usize,
     /// Toggle: hide *bold* and /italic/ markers in Org-mode.
     pub org_hide_emphasis_markers: bool,
+    /// The `org_todo_keywords` option, validated by `parse_todo_keywords`.
+    pub org_todo_keywords: String,
     /// Window ID of the file tree sidebar, if open. Used to track and close it.
     pub file_tree_window_id: Option<crate::window::WindowId>,
     /// Whether to auto-focus the file tree window when it opens.
@@ -1804,6 +1806,7 @@ impl Editor {
             show_break: "↪ ".to_string(),
             fill_column: 80,
             org_hide_emphasis_markers: false,
+            org_todo_keywords: "TODO | DONE".to_string(),
             file_tree_window_id: None,
             file_tree_focus_on_open: true,
             file_tree_action: None,

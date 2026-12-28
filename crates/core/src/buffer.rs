@@ -246,6 +246,12 @@ pub struct Buffer {
     /// When non-None, edits accumulate here instead of the undo stack directly.
     /// `end_undo_group()` flushes them as a single `EditAction::Group`.
     undo_group_acc: Option<Vec<EditAction>>,
+    /// How many `begin_undo_group()` calls are not yet ended.
+    undo_group_depth: usize,
+    /// One of those levels belongs to an insert session.
+    insert_group: bool,
+    /// An insert session here lost focus, and resumes if Insert mode returns.
+    pub(crate) insert_suspended: bool,
     /// Undo stack depth at last save. When undo/redo brings the stack back to
     /// this depth, the buffer is considered unmodified (Vim/Emacs behavior).
     /// `None` means never saved (new buffer) — only explicit save clears modified.
@@ -419,6 +425,9 @@ impl Buffer {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             undo_group_acc: None,
+            undo_group_depth: 0,
+            insert_group: false,
+            insert_suspended: false,
             saved_undo_depth: None,
             saved_content_hash: None,
             file_mtime: None,
@@ -1290,10 +1299,45 @@ impl Buffer {
 
     /// Begin accumulating edits into a single undo group.
     /// Call `end_undo_group()` to flush as one `EditAction::Group`.
+    ///
+    /// Groups nest: only the end matching the outermost begin flushes.
     pub fn begin_undo_group(&mut self) {
-        self.undo_group_acc = Some(Vec::new());
-        // No-op on CRDT side: yrs groups by capture_timeout (0ms = every txn),
-        // reset() is called in end_undo_group to mark the boundary.
+        if self.undo_group_depth == 0 {
+            // An edit made before this group, by anyone, is not part of it.
+            self.sync_undo_boundary();
+        }
+        self.undo_group_depth += 1;
+        self.undo_group_acc.get_or_insert_with(Vec::new);
+    }
+
+    /// Open the insert session's group level, once however often it is asked.
+    pub(crate) fn begin_insert_group(&mut self) {
+        self.insert_suspended = false;
+        if !self.insert_group {
+            self.begin_undo_group();
+            self.insert_group = true;
+        }
+    }
+
+    /// Close the insert session's level, if this buffer holds one.
+    pub(crate) fn end_insert_group(&mut self) {
+        if std::mem::take(&mut self.insert_group) {
+            self.end_undo_group();
+        }
+    }
+
+    pub fn has_insert_group(&self) -> bool {
+        self.insert_group
+    }
+
+    /// Set the open session's level aside, so that a nested session (a
+    /// dot-repeat inside Insert mode) ends its own level and not this one.
+    pub(crate) fn take_insert_group(&mut self) -> bool {
+        std::mem::take(&mut self.insert_group)
+    }
+
+    pub(crate) fn restore_insert_group(&mut self, held: bool) {
+        self.insert_group = held;
     }
 
     /// Whether we're inside a begin_undo_group/end_undo_group block.
@@ -1311,6 +1355,12 @@ impl Buffer {
 
     /// Flush the accumulated edits as a single undo entry.
     pub fn end_undo_group(&mut self) {
+        if self.undo_group_depth > 0 {
+            self.undo_group_depth -= 1;
+            if self.undo_group_depth > 0 {
+                return;
+            }
+        }
         if let Some(actions) = self.undo_group_acc.take() {
             if actions.len() == 1 {
                 // Unwrap single-action groups for simplicity.
@@ -1362,6 +1412,11 @@ impl Buffer {
         self.pending_sync_updates.clear();
         self.undo_stack.clear();
         self.redo_stack.clear();
+        // An open group refers to the replaced text. Dropping it here also
+        // frees a level a panic left open; a live insert session regroups.
+        self.undo_group_acc = None;
+        self.undo_group_depth = 0;
+        self.insert_suspended |= std::mem::take(&mut self.insert_group);
         self.modified = false;
         self.saved_content_hash = None; // join path, not yet saved locally
         self.bump_generation();

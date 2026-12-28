@@ -88,8 +88,7 @@ pub(super) fn handle_keymap_mode(
             }
             // C-o oneshot: return to insert mode after one normal command
             if editor.vi.insert_mode_oneshot_normal && editor.mode == Mode::Normal {
-                editor.vi.insert_mode_oneshot_normal = false;
-                editor.set_mode(Mode::Insert);
+                editor.resume_insert_after_oneshot();
             }
             // Transient leader: one command resolved from the leader keymap →
             // pop the layer (base mode is untouched, so we return to Insert for

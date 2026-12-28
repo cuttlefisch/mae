@@ -199,8 +199,7 @@ impl Editor {
                     .collect();
                 let killed = to_remove.len();
                 for &i in to_remove.iter().rev() {
-                    self.buffers.remove(i);
-                    self.notify_buffer_removed(i);
+                    self.remove_buffer(i);
                 }
                 self.ensure_scratch_exists();
                 let buf_count = self.buffers.len();
@@ -226,7 +225,7 @@ impl Editor {
                     match Buffer::from_file(&path) {
                         Ok(buf) => {
                             let name = buf.name.clone();
-                            self.buffers[idx] = buf;
+                            self.replace_buffer(idx, buf);
                             self.window_mgr.focused_window_mut().cursor_row = 0;
                             self.window_mgr.focused_window_mut().cursor_col = 0;
                             self.fire_hook("after-revert");
