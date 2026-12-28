@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.345] - 2026-12-28
+
+
+
+
+### CI
+
+- *(release)* Publish from the Linux builds; attach macOS when it builds ([28bdea3](https://github.com/cuttlefisch/mae/commit/28bdea35bb063b22ddb075003d00e5605e07c1cf))
+
+### Mutants
+
+- Re-anchor four daemon mutants to the current code ([2b3f6c2](https://github.com/cuttlefisch/mae/commit/2b3f6c2981ae7d6815f7e7fcc517faf821f34149))
+
 ## [0.14.344] - 2026-12-25
 
 
@@ -20,6 +33,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - *(kb)* The registry cooldown test stamps after the write, as production does ([1743cd1](https://github.com/cuttlefisch/mae/commit/1743cd1e62cdd79bdab1602548b00588d42dfb9e))
+
+### Miscellaneous
+
+- Bump version to 0.14.344 ([bf022d7](https://github.com/cuttlefisch/mae/commit/bf022d764a4f9cd3e51a6ccdae48adf5d7748e7d))
 
 ### Mutants
 
