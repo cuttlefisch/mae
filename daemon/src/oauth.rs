@@ -1294,7 +1294,12 @@ async fn answer_rpc(
     limits: mae_daemon::kb_query::KbQueryLimits,
 ) -> Result<serde_json::Value, mae_mcp::protocol::McpError> {
     if mae_daemon::review::is_review_method(method) {
-        return mae_daemon::review::dispatch(method, params, store, principal, limits).await;
+        let review = mae_daemon::review::dispatch(method, params, store, principal, limits);
+        let (answer, as_auditor) = mae_daemon::audit::observed(review).await;
+        if as_auditor {
+            crate::oauth_activity::acting_as(mae_daemon::audit::ROLE);
+        }
+        return answer;
     }
     let caller = mae_daemon::collab_handler::Caller::signed_in(principal);
     // ADR-125 D5: purge here only, where the sign-in's claims were verified

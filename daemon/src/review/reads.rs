@@ -16,7 +16,10 @@ use sha2::{Digest, Sha256};
 
 use super::chain::{self, ZERO_HASH};
 use super::store::{self, Policy, Request, Revision};
-use super::{cursor_position, gate, optional_str, page_limit, required_str, storage_fault, time};
+use super::{
+    cursor_position, gate, optional_str, owner_or_auditor_gate, page_limit, required_str,
+    storage_fault, time,
+};
 use crate::doc_store::DocStore;
 use crate::kb_query::KbQueryLimits;
 use crate::oauth_self_issue::ValidatedPrincipal;
@@ -485,8 +488,8 @@ pub async fn export_text(store: &DocStore, kb_id: &str) -> Result<String, McpErr
 }
 
 /// `kb/review.events {kb_id, cursor?, limit?}` (E9, E10): the chain, paged,
-/// with the current signed head on every page. Owner only: it names
-/// principals. (ADR-117 D9's auditor is added with it.)
+/// with the current signed head on every page. The owner and ADR-117 D9's
+/// auditor only: it names principals.
 pub(super) async fn events(
     store: &DocStore,
     kb_id: &str,
@@ -494,13 +497,8 @@ pub(super) async fn events(
     params: &Value,
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
-    let g = gate(store, kb_id, Some(&who.principal), true).await?;
-    if g.role != SyncRole::Owner {
-        return Err(McpError::role_forbidden(
-            "the event chain is readable by the owner and the auditor only".into(),
-            None,
-        ));
-    }
+    let refusal = "the event chain is readable by the owner and the auditor only";
+    owner_or_auditor_gate(store, kb_id, who, refusal).await?;
     let limit = page_limit(params, limits)?;
     let after = match cursor_position(params)? {
         None => 0,
