@@ -203,3 +203,44 @@ find = '''        if let Some(t) = self.kb.last_local_registry_write {
             if t.elapsed() < LOCAL_WRITE_ECHO_COOLDOWN {'''
 replace = '''        if let Some(t) = self.kb.last_local_registry_write {
             if false && t.elapsed() < LOCAL_WRITE_ECHO_COOLDOWN {'''
+
+[[mutant]]
+id = "kb-watch-queue/leftover-is-dropped"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(changes_past_the_time_box_are_applied_by_later_ticks)"
+ref = "what a tick does not reach waits for the next one"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/watchers.rs"
+find = '''                self.kb.watch_backlog.insert(uuid, backlog);'''
+replace = ''''''
+
+[[mutant]]
+id = "kb-watch-queue/leftover-removals-are-dropped"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_removal_carried_over_still_deletes)"
+ref = "a removal left for a later tick still deletes"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/watchers.rs"
+find = '''                self.kb.watch_backlog.insert(uuid, backlog);'''
+replace = '''                let mut kept = super::watch_backlog::WatchBacklog::default();
+                while let Some(change) = backlog.pop() {
+                    if matches!(change, mae_kb::watch::OrgChange::Upserted(_)) {
+                        kept.extend([change]);
+                    }
+                }
+                self.kb.watch_backlog.insert(uuid, kept);'''
+
+[[mutant]]
+id = "kb-watch-queue/repeated-upserts-pile-up"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_flood_on_one_path_is_one_reprocess)"
+ref = "a path waits once however often it changed"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/watch_backlog.rs"
+find = '''                if !self.upserts.insert(path.clone()) {
+                    continue;
+                }'''
+replace = '''                self.upserts.insert(path.clone());'''

@@ -40,6 +40,7 @@ mod kb_ops_search_federation_tests;
 mod kb_ops_sole_mutator_tests;
 mod kb_ops_system_kb_tests;
 mod kb_ops_vector_blend_tests;
+mod kb_ops_watch_backlog_tests;
 mod kb_ops_watcher_misc_tests;
 
 // Shared test helpers used across multiple test modules

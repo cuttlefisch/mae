@@ -247,7 +247,9 @@ impl Editor {
     /// Called from `idle_work()` to pick up org file edits without `:kb-reimport`.
     ///
     /// Hardened with: debounce (skip if too recent), drain cap (max N events),
-    /// time-boxing (50ms deadline), error tracking, and enable/disable toggle.
+    /// time-boxing (`drain_time_budget`), error tracking, and enable/disable
+    /// toggle. What a tick does not reach waits in `watch_backlog` for the next
+    /// one (#1283); each instance applies at least one change per tick.
     /// Has this instance been drained too recently to drain again?
     ///
     /// Extracted alongside `kb_drop_detached_events` so the drain loop stays off
@@ -329,14 +331,20 @@ impl Editor {
         let drain_start = std::time::Instant::now();
         let debounce_dur = std::time::Duration::from_millis(self.kb.watcher_debounce_ms);
         let max_events = self.kb.max_drain_events;
-        let deadline = drain_start + std::time::Duration::from_millis(50);
+        let deadline = drain_start + self.kb.drain_time_budget;
 
         let uuids: Vec<String> = self.kb.watchers.keys().cloned().collect();
         let mut changed = false;
         let mut total_processed: usize = 0;
+        let watchers = &self.kb.watchers;
+        self.kb
+            .watch_backlog
+            .retain(|uuid, _| watchers.contains_key(uuid));
 
         for uuid in uuids {
-            if self.kb_debounced(&uuid, debounce_dur) {
+            // Changes already waiting are owed to this tick, debounced or not.
+            let waiting = self.kb.watch_backlog.contains_key(&uuid);
+            if !waiting && self.kb_debounced(&uuid, debounce_dur) {
                 continue;
             }
 
@@ -354,11 +362,13 @@ impl Editor {
             if missed {
                 self.kb_note_missed_changes(&uuid);
             }
-            if changes.is_empty() {
+            let mut backlog = self.kb.watch_backlog.remove(&uuid).unwrap_or_default();
+            backlog.extend(changes);
+            if backlog.is_empty() {
                 continue;
             }
 
-            if self.kb_drop_detached_events(&uuid, changes.len()) {
+            if self.kb_drop_detached_events(&uuid, backlog.len()) {
                 continue;
             }
 
@@ -367,22 +377,17 @@ impl Editor {
                 .last_drain
                 .insert(uuid.clone(), std::time::Instant::now());
 
-            let skipped = changes.len().saturating_sub(max_events);
-            if skipped > 0 {
-                self.kb.watcher_stats.suppressed_timebox += skipped as u64;
-            }
-
             // Ids this tick's events would delete, decided once after them:
             // the check reads the KB's files, so once per instance per tick,
             // never per event, and outside the event time box. A file removed
             // and recreated within the tick then keeps its ids.
             let mut to_retract: Vec<String> = Vec::new();
-            for change in changes.into_iter().take(max_events) {
-                // Time-boxing: break if we've exceeded the 50ms budget
-                if std::time::Instant::now() > deadline {
-                    self.kb.watcher_stats.suppressed_timebox += 1;
+            let mut taken = 0;
+            while taken < max_events && (taken == 0 || std::time::Instant::now() < deadline) {
+                let Some(change) = backlog.pop() else {
                     break;
-                }
+                };
+                taken += 1;
 
                 match change {
                     mae_kb::watch::OrgChange::Upserted(path) => {
@@ -409,6 +414,10 @@ impl Editor {
                 }
             }
             self.kb_retract_unless_declared(&uuid, to_retract);
+            if !backlog.is_empty() {
+                self.kb.watcher_stats.suppressed_timebox += backlog.len() as u64;
+                self.kb.watch_backlog.insert(uuid, backlog);
+            }
         }
 
         // Record timing in both watcher stats and perf stats

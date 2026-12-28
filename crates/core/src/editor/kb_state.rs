@@ -385,6 +385,11 @@ pub struct KbContext {
     pub watcher_debounce_ms: u64,
     /// KB option: max events processed per idle tick.
     pub max_drain_events: usize,
+    /// Changes taken from a watcher and not yet applied, per instance (#1283).
+    pub watch_backlog: HashMap<String, super::kb_ops::watch_backlog::WatchBacklog>,
+    /// How long one tick may spend applying watcher changes, to protect the
+    /// frame. A field so a test can set it to zero.
+    pub drain_time_budget: std::time::Duration,
     /// KB option: largest body (UTF-8 bytes) an edit may give a node; 0 =
     /// unlimited (`kb_max_node_bytes`, ADR-109 D6).
     pub max_node_bytes: usize,
@@ -843,6 +848,8 @@ impl KbContext {
             watcher_enabled: true,
             watcher_debounce_ms: 500,
             max_drain_events: 100,
+            watch_backlog: HashMap::new(),
+            drain_time_budget: std::time::Duration::from_millis(50),
             max_node_bytes: 1_048_576,
             search_excerpt_length: 500,
             search_max_results: 20,
