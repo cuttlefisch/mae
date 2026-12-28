@@ -172,3 +172,27 @@ fn a_project_opened_through_a_file_is_remembered() {
 
     assert_eq!(recent(&sb.start()), [project]);
 }
+
+/// The `--test` runner opens fixture files under the user's own config
+/// (`make test-scheme-editor` is not hermetic): that must not add them to
+/// `projects.toml`. An ordinary editor still records the same project.
+#[test]
+fn the_test_runner_records_no_project_it_passes_through() {
+    let sb = Sandbox::new();
+    let fixture = sb.project("fixture");
+
+    let mut runner = crate::cli::test_mode_editor(false);
+    runner.data_dir_override = Some(sb.data_dir());
+    runner.record_project(fixture.clone(), "fixture".into());
+    assert_eq!(
+        recent(&runner),
+        std::slice::from_ref(&fixture),
+        "still offered in this run"
+    );
+    assert!(listed(&sb).is_empty(), "nothing written: {:?}", listed(&sb));
+
+    let mut editor = Editor::new();
+    editor.data_dir_override = Some(sb.data_dir());
+    editor.record_project(fixture.clone(), "fixture".into());
+    assert_eq!(listed(&sb), [fixture]);
+}

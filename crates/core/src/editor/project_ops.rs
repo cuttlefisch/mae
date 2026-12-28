@@ -97,7 +97,8 @@ impl Editor {
     }
 
     /// Record a project met in passing (cwd at startup, a file opened, Scheme):
-    /// the MRU list and, outside clean mode, `projects.toml`.
+    /// the MRU list and, unless clean mode or `record_projects` is off,
+    /// `projects.toml`.
     ///
     /// @ai-caution: [persistence] `projects.toml` is the only persisted project
     /// list, and every change is written when it happens. Do not write the
@@ -105,7 +106,7 @@ impl Editor {
     /// since it was read.
     pub fn record_project(&mut self, root: std::path::PathBuf, name: String) {
         self.recent_projects.push(root.clone());
-        if self.clean_mode {
+        if self.clean_mode || !self.record_projects {
             self.project_list.touch(root, name);
         } else {
             self.update_project_list(|pl| {
