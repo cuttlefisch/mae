@@ -120,8 +120,18 @@ fn removes_superseded_units_and_never_the_current_one() {
     assert_eq!(left.len(), 1, "{out}\n{left:?}");
     assert_ne!(left, old, "the newer unit survives");
 
-    // Cargo compares source mtimes with its own files: make those current again.
-    touch(dir, &[], None);
+    // Cargo compares source mtimes with its own files: make every file under
+    // target/ current again, all with ONE mtime copied from a single reference
+    // file. Stamping them "now" one by one left a build-script output a few
+    // microseconds newer than the library's fingerprint on CI's filesystem.
+    // The sources are left alone: their newest mtime is part of the build
+    // script's fingerprint.
+    run(dir, "touch", &["target/.stamp"]);
+    run(
+        dir,
+        "find",
+        &["target", "-exec", "touch", "-r", "target/.stamp", "{}", "+"],
+    );
     let rebuilt = build(dir);
     assert!(
         rebuilt.contains("Fresh pruned") && !rebuilt.contains("Compiling"),
