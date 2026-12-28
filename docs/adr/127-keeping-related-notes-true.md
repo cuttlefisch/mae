@@ -141,8 +141,13 @@ states what of it an implementation needs to reproduce the hashed fields from or
   description (else the store form's, else its path); the marks of all six kinds of emphasis,
   `*bold*`, `/italic/`, `_underline_`, `+strike+`, `=verbatim=` and `~code~`, are dropped and their
   contents kept; everything else (an entity, a macro, a timestamp, `x^2`) stays as written; then
-  each run of blanks and line ends is one space and the ends are trimmed. This is what a reader of
+  the title's blanks are collapsed and trimmed. This is what a reader of
   the rendered note reads, so adding emphasis to a title moves no hash.
+  **A title's blanks are exactly SPACE, TAB, LF, FF and CR**: every run of them, however mixed, is
+  one space, and none is left at either end. Every other character stays as written, U+00A0 and the
+  other Unicode spaces included: this set is narrower than the one that bounds `=verbatim=` in D1a
+  (vectors `title-blanks-tab-and-form-feed`, `title-blanks-no-break-space-kept`,
+  `title-blanks-mixed-run`).
 - **A link in a title with no description** reads as its PATH as Org reads it (D1a: a line break
   with the blanks around it is one space, backslashes halved), whole: `id:`, a `::search` and a
   `?query` stay (`[[id:x]]` reads `id:x`), a `#+LINK:` abbreviation is not expanded (`[[ex:foo]]`
@@ -152,9 +157,12 @@ states what of it an implementation needs to reproduce the hashed fields from or
   `title-link-without-description`.)
 - **A file node's title** is the value of **every `#+title:` keyword in the file** (any letter
   case), each trimmed, joined by one space, the whole trimmed, then read as plain text (which makes each run of blanks one space): one under
-  a heading, in a quote or center block, in a drawer or in a `COMMENT` subtree counts too. A line
+  a heading, in a quote or center block, in a drawer or in a `COMMENT` subtree counts too (vectors
+  `title-keyword-in-quote-and-center-blocks`, `title-keyword-in-a-drawer`,
+  `title-keyword-in-a-comment-subtree`). A line
   inside a `src`, `example`, `comment`, `export` or `verse` block is that block's content and no
-  keyword (vectors `title-every-keyword`, `title-sample-in-a-src-block`). As Org reads a keyword
+  keyword (vectors `title-every-keyword`, `title-sample-in-a-src-block`,
+  `title-sample-in-an-export-block`, `title-sample-in-a-comment-block`). As Org reads a keyword
   line, the key runs to the last colon of the word after `#+`, so `#+title:x: y` is another
   keyword. This is `org-collect-keywords`'s reading (Org 9.7.11; Org's export and org-roam use
   it), which ADR-112 D5's org-element rule gives. `org-get-title` is a regexp scan that also
@@ -311,14 +319,46 @@ ADR-112 follows). The mark opens after a line start, a blank or one of `-('"{`, 
 after it. It closes at the **first** such mark that has a non-blank before it and, after it, the
 line end, a blank, or one of `- . , ; : ! ? ' " ) } \ [`, however many lines on, **but never past
 the end of its element**, as ADR-112's parser bounds it. A heading's title and a table cell are
-one line's text. A paragraph ends at a blank line, a heading (stars at column 0), the start of a
-list item, a table row, a keyword line, a comment line, a fixed-width line, a horizontal rule, a
-`#+begin_…` block, and a drawer that has its `:END:` (a `:NAME:` line with none is text), among
-Org's other element starts; a plain line break ends nothing. A list item also ends before a
-non-blank line indented no deeper than its bullet, and at two blank lines, and its paragraph with
-it (vector `link-verbatim-stops-at-the-end-of-a-list-item`). A mark still open there is text, and
+one line's text. A plain line break ends no paragraph. A paragraph ends where the element holding it
+ends (a heading's section, a block, a drawer, a list item, a footnote definition), and before a
+later line of one of these shapes; **the list is closed**. "Indented or not" means after any SPACEs
+and TABs; the other shapes start at column 0:
+
+- at column 0: a heading (stars and a SPACE), a footnote definition (`[fn:LABEL]`), a diary sexp
+  (`%%(`);
+- indented or not:
+  - a blank line (nothing but SPACEs and TABs);
+  - a list item's bullet: `-`, `+`, `*`, or digits and `.` or `)`, followed by a SPACE, a TAB or
+    the line's end (no letter bullets);
+  - a table row (`|`), or a table.el rule (`+---+`);
+  - a comment line (`#` alone, or `#` and a SPACE);
+  - a fixed-width line (`:` alone, or `:` and a SPACE);
+  - a horizontal rule (five or more `-` and nothing else);
+  - a keyword line: `#+` and a run of non-blanks with a `:` after its first character (a
+    `#+BEGIN:` or `#+call:` line is one). Where a `[` follows the name with no blank before it and
+    `]:` comes later on the line, it ends the paragraph only for `caption` and `results`;
+  - a `#+begin_NAME` line whose `#+end_NAME` follows;
+  - a drawer opener `:NAME:` whose `:END:` follows;
+  - a `\begin{NAME}` line whose `\end{NAME}` is on it or follows;
+  - a `CLOCK:` line with a timestamp or a duration, as Org's clock element reads it.
+
+"Follows" means before the holding element ends. This is `org-element-paragraph-separate` with the
+checks `org-element-paragraph-parser` makes (Org 9.7.11).
+
+**A list item ends** before a non-blank line indented no deeper than its bullet (a TAB counting 8
+columns), and at two blank lines, and its paragraph with it (vector
+`link-verbatim-stops-at-the-end-of-a-list-item`). **Except inside a block or drawer:** when a line
+indented deeper than the bullet, and not itself an item's line, is a `#+begin_NAME` line, a
+`#+BEGIN:` line or a drawer opener `:NAME:`, and its closing line (`#+end_NAME`, `#+END:` or
+`:END:`) follows in the same section, every line up to that closing line stays in the item,
+whatever its indentation, two blank lines and bullets included (vectors
+`link-blocks-in-a-list-item`, `link-verbatim-over-a-flush-line-of-a-block-in-a-list-item`). Nothing
+else does this: a block opened on the bullet's own line, one with no closing line and a
+`\begin{…}` environment leave the indentation rule in force.
+
+A mark still open where its element ends is text, and
 the links after it are read (vectors `link-verbatim-stops-at-a-…`,
-`link-verbatim-ends-at-a-blank-line`). That set is the closing regexp of
+`link-verbatim-ends-at-a-blank-line`). The characters that may follow a closing mark are the closing regexp of
 `org-element--parse-generic-emphasis`, the same as the post-match entry of
 `org-emphasis-regexp-components` (Org 9.7.11). **No other character lets a mark close**, however
 much it looks like punctuation: not U+2026 (…), not a typographic quote or dash, not `>` or `]`.

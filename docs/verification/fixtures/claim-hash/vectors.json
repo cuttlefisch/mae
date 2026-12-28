@@ -3920,6 +3920,205 @@
    "claim_hash": "c1:137d89805ecb528dafb3a8a90c64cbf3",
    "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
    "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-blanks-tab-and-form-feed",
+   "why": "TAB and FF are title blanks: a run is one space, none at an end",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: a\t\tb\fc\f\nx\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "a b c",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a61206220632c303a2c303a2c313a782c",
+   "claim_hash": "c1:24cda77d4a165369dc208457ce73d942",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-blanks-no-break-space-kept",
+   "why": "U+00A0 is no title blank: kept inside and at the ends",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: \u00a0a\u00a0\u00a0b\u00a0\nx\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "\u00a0a\u00a0\u00a0b\u00a0",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31303ac2a061c2a0c2a062c2a02c303a2c303a2c313a782c",
+   "claim_hash": "c1:bedaa5082e03aee1856493a36897dacc",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-blanks-mixed-run",
+   "why": "a mixed run: the SPACE, TAB and FF on each side of a U+00A0 are one space, the U+00A0 stays",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: a \t\f \u00a0\f\t b\nx\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "a \u00a0 b",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c363a6120c2a020622c303a2c303a2c313a782c",
+   "claim_hash": "c1:d307188da8d5a90a476a2d122ee4d86b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-keyword-in-quote-and-center-blocks",
+   "why": "a #+title in a quote or a center block counts",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: A\n#+begin_quote\n#+title: Q\n#+end_quote\n#+begin_center\n#+title: C\n#+end_center\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "A Q C",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+begin_quote\n#+title: Q\n#+end_quote\n#+begin_center\n#+title: C\n#+end_center\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a41205120432c303a2c303a2c37353a232b626567696e5f71756f74650a232b7469746c653a20510a232b656e645f71756f74650a232b626567696e5f63656e7465720a232b7469746c653a20430a232b656e645f63656e7465722c",
+   "claim_hash": "c1:255a3ece1b3d5caae5d3842f5dc9a39b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-keyword-in-a-drawer",
+   "why": "a #+title in a drawer counts",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: A\n:LOGBOOK:\n#+title: D\n:END:\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "A D",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": ":LOGBOOK:\n#+title: D\n:END:\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c333a4120442c303a2c303a2c32363a3a4c4f47424f4f4b3a0a232b7469746c653a20440a3a454e443a2c",
+   "claim_hash": "c1:1a40bee26951c2fd0851bd99899cb2b6",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-keyword-in-a-comment-subtree",
+   "why": "a #+title in a COMMENT subtree counts",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: A\n* COMMENT h\n#+title: K\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "A K",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "* COMMENT h\n#+title: K\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c333a41204b2c303a2c303a2c32323a2a20434f4d4d454e5420680a232b7469746c653a204b2c",
+   "claim_hash": "c1:74659619baae41dc1465b388d3044eb8",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-sample-in-an-export-block",
+   "why": "a #+title line in an export block is the block's text",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: A\n#+begin_export html\n#+title: E\n#+end_export\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "A",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+begin_export html\n#+title: E\n#+end_export\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a412c303a2c303a2c34333a232b626567696e5f6578706f72742068746d6c0a232b7469746c653a20450a232b656e645f6578706f72742c",
+   "claim_hash": "c1:2f4b596a732fb5fbdd96cf3ba4130839",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-sample-in-a-comment-block",
+   "why": "a #+title line in a comment block is the block's text",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: A\n#+begin_comment\n#+title: M\n#+end_comment\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "A",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+begin_comment\n#+title: M\n#+end_comment\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a412c303a2c303a2c34303a232b626567696e5f636f6d6d656e740a232b7469746c653a204d0a232b656e645f636f6d6d656e742c",
+   "claim_hash": "c1:8dcaa72e84b7dc3d613f412494d920cd",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "link-verbatim-over-a-flush-line-of-a-block-in-a-list-item",
+   "why": "a line at column zero of an indented block does not end the list item: the mark runs on over it and keeps the link",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n- item\n  #+begin_quote\n  x =open\n[[id:t][one]] close= y\n  #+end_quote\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "- item\n  #+begin_quote\n  x =open\n[[id:t][one]] close= y\n  #+end_quote\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c36393a2d206974656d0a2020232b626567696e5f71756f74650a202078203d6f70656e0a5b5b69643a745d5b6f6e655d5d20636c6f73653d20790a2020232b656e645f71756f74652c",
+   "claim_hash": "c1:a52185b3dea962954c90ed67d8ff4cd3",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
   }
  ]
 }

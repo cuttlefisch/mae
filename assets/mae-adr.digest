@@ -124,7 +124,7 @@ ee254556bf16386ec4e15bbb19be36ea790922212c43e98f18a1496037ce9a22  concept:adr-11
 8de8046f202d659c4cc02616c7c5254aa05358003f5a40ce90a8e1524a14abe9  concept:adr-124-who-made-a-change-an-agent-an-attested-person-or-unattested
 2a50986bd45bf76646dde69d0ab7fa2b7412df93301abff70c25e0b168fa7b6f  concept:adr-125-the-node-bin-delete-keeps-the-node-restore-brings-it-back-purge-is-the-owner-s
 4e6b7a388fe10eb9e72c95df1b9b63db257407cbb17e3cb2a991d0bc319afc26  concept:adr-126-rendering-a-document-to-pdf-a-separate-sandboxed-mae-render-styled-only-by-configuration
-6dc8a72a53dee5507fbe519d8cf8323a1322057a0f1011f007aedd12f682d32f  concept:adr-127-keeping-related-notes-true-when-one-changes
+285c4310e2cbb4fc24acf1954fbb559eb4c1735c1ec833a5aec97a15b1ce0949  concept:adr-127-keeping-related-notes-true-when-one-changes
 366f3e7b6beef4cbb1e691a00846a0a27a4d5d0d277b1d2084f5ca99dee13923  view:agenda
 92ca53624cebebd9044b12da81965cc535e3304bdcaa1111a8be00a565f58265  view:backlog
 dbe03f2dbb346423df980fd715c8e0aaef5b85259d126d68d9301980eac0f3fb  view:kanban
