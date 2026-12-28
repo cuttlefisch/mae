@@ -266,6 +266,18 @@ pub fn execute_create_file(
     // The test sandbox, judged where this write lands (#969).
     editor.refuse_untrusted_write(file_path, WriteOrigin::Agent)?;
 
+    // Writing under an open buffer with unsaved changes would make the reload
+    // below discard them: refuse before anything is written.
+    if let Some(idx) = editor.buffer_visiting(file_path) {
+        if editor.buffers[idx].modified {
+            return Err(format!(
+                "'{}' is open in buffer '{}' with unsaved changes; save or revert it \
+                 before replacing the file",
+                path, editor.buffers[idx].name
+            ));
+        }
+    }
+
     // Create parent directories if needed
     if let Some(parent) = file_path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -300,17 +312,14 @@ fn surface_created_file(
     // below short-circuits to this SAME buffer without re-reading if it's
     // already open, so a discarded reload failure here would leave stale
     // buffer content behind a reported success.
-    let file_name = file_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or(path)
-        .to_string();
-    if let Some(existing) = editor.find_buffer_by_name(&file_name) {
+    // Matched by path, not by buffer name: a same-named buffer of another
+    // directory is a different file and is left alone.
+    if let Some(existing) = editor.buffer_visiting(file_path) {
         if let Err(e) = editor.reload_buffer(existing) {
             return Err(format!(
                 "Created '{}' ({} bytes) on disk, but the already-open buffer '{}' failed to \
                  reload the new content: {}",
-                path, written, file_name, e
+                path, written, editor.buffers[existing].name, e
             ));
         }
     }
@@ -416,8 +425,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// #576: an agent overwrites a file while the user is typing into it. The
-    /// session goes on, and `u` undoes only what was typed after the reload.
+    /// #576: an agent overwrites a file while the user is typing into it,
+    /// after a save inside the insert session (so the buffer holds no unsaved
+    /// change). The session goes on, and `u` undoes only what was typed after
+    /// the reload.
     #[test]
     fn create_file_over_a_buffer_being_typed_into_keeps_undo_on_the_new_text() {
         let dir = tempfile::tempdir().unwrap();
@@ -435,6 +446,7 @@ mod tests {
 
         editor.dispatch_builtin("enter-insert-mode");
         type_text(&mut editor, "a long line typed before the reload ");
+        editor.buffers[idx].save().unwrap();
         editor.with_ai_dispatch_scope(|e| {
             execute_create_file(
                 e,
@@ -449,6 +461,70 @@ mod tests {
         assert_eq!(editor.buffers[idx].text(), "new\n");
         editor.dispatch_builtin("dot-repeat");
         assert_eq!(editor.buffers[idx].text(), "new\n", "dot-repeat");
+    }
+
+    /// An agent's create_file over a file the user has unsaved changes in is
+    /// refused before anything is written: the reload would discard them.
+    #[test]
+    fn create_file_over_a_buffer_with_unsaved_changes_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("unsaved.txt");
+        std::fs::write(&path, "on disk\n").unwrap();
+        let mut editor = Editor::new();
+        editor.open_file(&path);
+        let idx = editor.active_buffer_idx();
+        let win = editor.window_mgr.focused_window_mut();
+        editor.buffers[idx].insert_char(win, 'x');
+        assert!(editor.buffers[idx].modified);
+        let before = editor.buffers[idx].text();
+
+        let result = editor.with_ai_dispatch_scope(|e| {
+            execute_create_file(
+                e,
+                &serde_json::json!({"path": path.to_str().unwrap(), "content": "agent\n"}),
+            )
+        });
+
+        let err = result.expect_err("refused");
+        assert!(err.contains("unsaved changes"), "{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "on disk\n");
+        assert_eq!(editor.buffers[idx].text(), before);
+    }
+
+    /// A buffer of the same NAME in another directory is another file: an
+    /// agent's create_file leaves it, and its unsaved changes, alone.
+    #[test]
+    fn create_file_leaves_a_same_named_buffer_of_another_directory_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let open = a.join("notes.txt");
+        std::fs::write(&open, "mine\n").unwrap();
+        let mut editor = Editor::new();
+        editor.open_file(&open);
+        let idx = editor.active_buffer_idx();
+        let win = editor.window_mgr.focused_window_mut();
+        editor.buffers[idx].insert_char(win, 'x');
+        let before = editor.buffers[idx].text();
+
+        let target = b.join("notes.txt");
+        editor
+            .with_ai_dispatch_scope(|e| {
+                execute_create_file(
+                    e,
+                    &serde_json::json!({"path": target.to_str().unwrap(), "content": "other\n"}),
+                )
+            })
+            .unwrap();
+
+        assert_eq!(
+            editor.buffers[idx].text(),
+            before,
+            "unrelated buffer reloaded"
+        );
+        assert!(editor.buffers[idx].modified);
+        assert_eq!(std::fs::read_to_string(&open).unwrap(), "mine\n");
     }
 
     /// #577 review B1: a repository ships `.mae/init.scm -> ../setup.scm` with

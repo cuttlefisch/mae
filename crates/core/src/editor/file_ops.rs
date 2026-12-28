@@ -1448,16 +1448,21 @@ impl Editor {
     /// file cannot be opened, rather than swallowing the failure into `status_msg` for a
     /// caller to sniff later (ADR-086) — `status_msg` is still set for the UI, but it is
     /// no longer the only signal a caller has to decide success.
+    /// The buffer visiting `path`, compared as canonical paths: two files with
+    /// one name in different directories are different buffers.
+    pub fn buffer_visiting(&self, path: &Path) -> Option<usize> {
+        let canonical = path.canonicalize().ok()?;
+        self.buffers.iter().position(|b| {
+            b.file_path().and_then(|p| p.canonicalize().ok()).as_ref() == Some(&canonical)
+        })
+    }
+
     pub fn open_file_hidden(&mut self, path: impl AsRef<Path>) -> Result<usize, String> {
         let path = path.as_ref();
 
         // Check if file is already open
-        if let Ok(canonical) = path.canonicalize() {
-            if let Some((idx, _)) = self.buffers.iter().enumerate().find(|(_, b)| {
-                b.file_path().and_then(|p| p.canonicalize().ok()).as_ref() == Some(&canonical)
-            }) {
-                return Ok(idx);
-            }
+        if let Some(idx) = self.buffer_visiting(path) {
+            return Ok(idx);
         }
 
         match Buffer::from_file(path) {
