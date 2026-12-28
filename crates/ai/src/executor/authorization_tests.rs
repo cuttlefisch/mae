@@ -38,8 +38,16 @@ fn call(name: &str, args: serde_json::Value) -> ToolCall {
     }
 }
 
+/// A fresh editor, its built-in KB copied from one seeded once: seeding is most
+/// of what `Editor::new()` costs, and the sweeps here build one per call.
+fn fresh_editor() -> Editor {
+    static KB: std::sync::LazyLock<mae_kb::KnowledgeBase> =
+        std::sync::LazyLock::new(|| Editor::new().kb.primary.clone());
+    Editor::with_kb(KB.clone())
+}
+
 fn run(name: &str, args: serde_json::Value, tier: PermissionTier) -> (bool, String) {
-    let mut editor = Editor::new();
+    let mut editor = fresh_editor();
     match execute_tool(&mut editor, &call(name, args), &all_tools(), &policy(tier)) {
         ExecuteResult::Immediate(r) => (r.success, r.output),
         ExecuteResult::Deferred { .. } => (true, "deferred".into()),
