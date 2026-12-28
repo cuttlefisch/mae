@@ -489,6 +489,17 @@ find = '''            if let Err(e) = self.refuse_untrusted_write(&file_path, su
 replace = '''            if let Err(e) = Ok::<(), String>(()) {'''
 
 [[mutant]]
+id = "buffer-save/help-edit-takes-a-path"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(help_edit_takes_a_topic_name_never_a_path)"
+ref = "a help-edit topic is one file name, never a path out of the help directory"
+[[mutant.edit]]
+file = "crates/core/src/editor/command.rs"
+find = '''        if topic.contains(['/', '\\']) || topic.contains("..") || topic.starts_with('.') {'''
+replace = '''        if false {'''
+
+[[mutant]]
 id = "buffer-save/partial-copy-temporary-removed"
 runner = "editor"
 targets = ["-p", "mae-mcp", "--lib"]
