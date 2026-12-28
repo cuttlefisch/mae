@@ -89,7 +89,7 @@ ICON_FILE    := assets/mae.svg
 	all build build-tui build-daemon dev run \
 	install install-tui install-all install-upgrade install-vscode uninstall \
 	install-daemon install-daemon-service \
-	test test-tui test-daemon test-effects test-nextest test-nextest-release test-daemon-nextest \
+	test test-tui test-daemon test-effects test-leftovers test-nextest test-nextest-release test-daemon-nextest \
 	test-scheme test-scheme-all test-scheme-ci test-scheme-crdt test-scheme-editor \
 	test-scheme-collab-local test-scheme-r7rs \
 	test-collab-e2e-all test-collab-mtls-e2e test-collab-membership-e2e \
@@ -389,6 +389,13 @@ test:
 ## looking at `git status` afterwards, which nothing did. This is that look.
 test-effects:
 	@./scripts/check-test-effects.sh $(MAKE) --no-print-directory test
+
+## test-leftovers: run the suite with a fresh TMPDIR and FAIL if it left files
+## there, new /tmp/mae* entries, or a dirty working tree. Start from a clean
+## tree. LEFTOVERS_CMD= checks another command.
+LEFTOVERS_CMD ?= $(MAKE) --no-print-directory test
+test-leftovers:
+	@./scripts/check-test-leftovers.sh $(LEFTOVERS_CMD)
 
 ## test-daemon: run daemon workspace tests
 test-daemon:
