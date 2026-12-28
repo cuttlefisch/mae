@@ -68,9 +68,9 @@ impl Sandbox {
             }
         });
         saved.unwrap();
-        let mut script = format!("(recent-files-add! \"{}\")\n", file.display());
+        let mut script = format!("(recent-files-add! \"{}\")\n", scheme_str(file));
         for p in projects {
-            script.push_str(&format!("(recent-projects-add! \"{}\")\n", p.display()));
+            script.push_str(&format!("(recent-projects-add! \"{}\")\n", scheme_str(p)));
         }
         std::fs::write(history_file_path().unwrap(), script).unwrap();
     }
@@ -85,6 +85,14 @@ impl Drop for Sandbox {
             }
         }
     }
+}
+
+/// A path as the history writer quotes it: backslashes and quotes escaped, so
+/// a Windows path reads back unchanged.
+fn scheme_str(p: &Path) -> String {
+    p.to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
 }
 
 fn recent(editor: &Editor) -> Vec<PathBuf> {
