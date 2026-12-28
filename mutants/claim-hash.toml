@@ -288,9 +288,9 @@ targets = ["-p", "mae", "--bin", "mae"]
 filter = "test(eval_scheme_denies_each_propagation_primitive_while_a_kb_is_restricted)"
 ref = "eval_scheme naming a propagation primitive is refused while a KB is restricted (ADR-127 D8)"
 [[mutant.edit]]
-file = "crates/mae/src/ai_residency.rs"
-find = '''    "kb-claim-hash",'''
-replace = ''''''
+file = "crates/mae/src/ai_residency_surface.rs"
+find = '''"eval_scheme" | "babel_execute"'''
+replace = '''"babel_execute"'''
 
 [[mutant]]
 id = "claim-hash/store-form-drops-the-query"
