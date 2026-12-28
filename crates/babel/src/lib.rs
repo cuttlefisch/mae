@@ -7,6 +7,9 @@
 //! Foundation for babel execution (M2), export (M5), and tangle (M4).
 
 pub mod backend;
+mod bounded;
+#[cfg(all(test, unix))]
+mod bounded_tests;
 pub mod execute;
 pub mod noweb;
 pub(crate) mod posix_shell;
