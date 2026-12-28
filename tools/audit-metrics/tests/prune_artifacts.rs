@@ -10,6 +10,8 @@ fn run(dir: &Path, program: &str, args: &[&str]) -> String {
         .current_dir(dir)
         .env_remove("CARGO_TARGET_DIR")
         .env_remove("RUSTC_WRAPPER")
+        // CI sets CARGO_TERM_COLOR=always; the assertions read plain text.
+        .env("CARGO_TERM_COLOR", "never")
         // incremental/ is pruned by age alone, and is not what is under test.
         .env("CARGO_INCREMENTAL", "0")
         .output()
