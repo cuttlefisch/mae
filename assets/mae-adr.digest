@@ -46,7 +46,7 @@ fc87a81aa2149ede48e8b0ec14fd0fb2e7717f92850d19e1c28225fe43b74bca  concept:adr-04
 728911939c1acd9b017769aa4dc56b8ecf837eac3f4dbc14918019304bb2170a  concept:adr-045-ai-provider-parity-local-model-harness
 e56a5b37a82590c7533f57b149706f3f76927255f960f46480cc41c7884ac83f  concept:adr-046-agent-interaction-surface-cli-mcp-shim-vs-embedded-gui-window
 1e080b4a195560d45fc251b15ef6d3d0e1c4f61ec9f0ad8ce4e9813c5f641be8  concept:adr-047-multi-agent-orchestration-for-bulk-kb-work
-865aacd29dc81889a859f4f41c83aee29da6206923766535de693b7ccc001cf1  concept:adr-048-ai-residency-policy-for-sensitive-kbs
+f847959e685e6a44035ef40e8c13674da0028e29dedbc195cc7ed95dc9a4f439  concept:adr-048-ai-residency-policy-for-sensitive-kbs
 ff0cd513c896b605ac9bfd976120e5a2b2b534e47374dfed5b40ae4c69f4db4c  concept:adr-049-mae-agent-as-the-default-ai-interaction-surface-embedded-chat-gated-behind-a-flag
 2db2d65e55fa7f67e73e015c17b55bfbf9cc2188d2ddf030802ac0ad770f3652  concept:adr-050-external-editor-mcp-pairing-vs-code-copilot-cross-editor-compatibility
 c1c2336b1ab511453bb8658f7be5043225cb3cc6f5936adb659c455edffc1abb  concept:adr-051-per-session-permission-policy-per-session-drivenwindow-isolation

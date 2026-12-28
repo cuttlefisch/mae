@@ -2,7 +2,8 @@
 //! having its content read/written by a hosted/cloud AI provider — only a
 //! locally-classified provider (Ollama) may touch it.
 //!
-//! Two call sites enforce this, both funneling through [`check_kb_residency`]:
+//! Every dispatch loop enforces this through [`residency_refusal`], which calls
+//! [`check_kb_residency`]:
 //! - `ai_event_handler::handle_ai_event` (embedded/`delegate()` sessions), keyed
 //!   on the authoritative `editor.ai.provider` — MAE constructed that provider
 //!   itself, it can't be lying.
@@ -10,6 +11,8 @@
 //!   PSK-authenticated `RequesterContext` threaded from `shared/mcp` — an
 //!   unauthenticated client's self-declared provider is never trusted (see
 //!   `shared/mcp/src/lib.rs`'s `initialize` handler).
+//! - `terminal_loop::run_headless_self_test` (`--self-test`), keyed on
+//!   `editor.ai.provider` like the embedded path.
 //!
 //! ## Classification, not a hand-maintained allowlist (#350/#351 follow-up)
 //!
@@ -77,7 +80,8 @@
 //!   policy.
 //! - `kb_graph_view_open`/`kb_graph_view_refresh` (`UnscopedFederatedContent`):
 //!   their own responses are counts only (no per-node content at these two
-//!   entry points).
+//!   entry points). `kb_graph_view_select_current` shares the shape because it
+//!   renders a node into a buffer.
 //!
 //! `kb_related`/`kb_graph` are now handled (#361, `SingleTargetFilterable`/
 //! `UnscopedFederatedContentFilterable` above) — the shared-trait extension
@@ -131,6 +135,9 @@
 
 use mae_core::ai_residency::{is_local_provider, is_residency_exempt};
 use mae_core::Editor;
+
+#[path = "ai_residency_surface.rs"]
+mod surface;
 
 /// Argument keys, across [`ToolResidencyShape::SingleTarget`] tools, that hold
 /// a node id or an explicit KB instance name/uuid worth resolving.
@@ -197,6 +204,14 @@ enum ToolResidencyShape {
     /// (#361), the same pattern `ScopedFederatedScanFilterable` uses for
     /// `kb_search`.
     UnscopedFederatedContentFilterable,
+    /// Adds, removes or re-labels a KB registry row. The row is what carries
+    /// the residency policy, and a new one is `Open`: registering a restricted
+    /// KB's files again (or a parent or a copy of them), or dropping its row,
+    /// lifts the restriction. Refused while ANY KB is restricted (ADR-048).
+    ///
+    /// @ai-caution: [security] A tool that creates, removes or re-points a
+    /// registry row belongs here, not in [`Self::NonContent`].
+    Registry,
     /// Meta/administrative only — no node titles/bodies/links/content ever
     /// leaves this tool (membership/policy/lifecycle actions, or pure
     /// view-state manipulation of an already-rendered scene). Never gated.
@@ -310,9 +325,14 @@ fn classify_kb_tool(tool_name: &str) -> Option<ToolResidencyShape> {
         // path isn't filterable yet -- #366's explicitly-scoped-out down
         // payment, see module doc); kb_links_to moved to
         // SingleTargetFilterable above (#366) ---
-        "kb_graph_view_open" | "kb_graph_view_refresh" | "kb_list" | "kb_id_audit" => {
-            UnscopedFederatedContent
-        }
+        // kb_graph_view_select_current renders the selected node's body into
+        // the companion window, where buffer_read returns it, so it is
+        // withheld rather than checked per node (#1266).
+        "kb_graph_view_open"
+        | "kb_graph_view_refresh"
+        | "kb_graph_view_select_current"
+        | "kb_list"
+        | "kb_id_audit" => UnscopedFederatedContent,
 
         // --- UnscopedFederatedContentFilterable: same unscoped multi-instance
         // scan, AND the tool impl post-filters its real per-node results
@@ -321,12 +341,11 @@ fn classify_kb_tool(tool_name: &str) -> Option<ToolResidencyShape> {
         // seed exemption (#361) ---
         "kb_graph" | "kb_health" | "kb_graph_view_state" => UnscopedFederatedContentFilterable,
 
-        // --- NonContent: pure view/camera-state manipulation of an
-        // already-rendered graph scene (no new cross-KB content fetched by
-        // these calls themselves) ---
+        // --- NonContent: view state of an already-open graph scene. None of
+        // these writes node text into a buffer or returns node content; a
+        // tool that does either does not belong here. ---
         "kb_graph_view_close"
         | "kb_graph_view_navigate"
-        | "kb_graph_view_select_current"
         | "kb_graph_view_zoom_to"
         | "kb_graph_view_set_pinned"
         | "kb_graph_view_toggle_overlay"
@@ -336,28 +355,33 @@ fn classify_kb_tool(tool_name: &str) -> Option<ToolResidencyShape> {
         | "kb_sync_status"
         | "kb_instances"
         | "kb_preview_dismiss"
-        | "kb_register"
-        | "kb_unregister"
-        // --- NonContent: per-project provisioning lifecycle (ADR-058) — registers/
-        // declines a project-scoped instance, never reads/returns node content ---
-        | "kb_init_project"
+        // --- NonContent: records that a project wants no KB; adds no row ---
         | "kb_decline_project_provisioning"
-        // --- NonContent: sharing/membership/policy lifecycle actions —
-        // mutate collaboration state, never read/return node content ---
+        // --- NonContent: sharing/membership actions that only narrow who can
+        // read a KB, or report on it; they never read or return node content ---
         | "kb_sharing_status"
-        | "kb_share"
-        | "kb_share_p2p"
-        | "kb_join"
-        | "kb_join_p2p"
         | "kb_leave"
-        | "kb_add_member"
         | "kb_remove_member"
         | "kb_block_member"
+        | "kb_set_encryption" => NonContent,
+
+        // --- Registry: `kb_init_project` registers `<root>/.mae-kb` for any
+        // `root`; a join adds a row for content that may already be here under
+        // a restricted one. Sharing and membership acts that WIDEN who can read
+        // a KB are here too: a hosted model must not be able to send a
+        // restricted KB to a peer it chooses. ---
+        "kb_register"
+        | "kb_unregister"
+        | "kb_init_project"
+        | "kb_join"
+        | "kb_join_p2p"
+        | "kb_set_ai_residency"
+        | "kb_share"
+        | "kb_share_p2p"
+        | "kb_add_member"
         | "kb_unblock_member"
         | "kb_approve"
-        | "kb_set_policy"
-        | "kb_set_encryption"
-        | "kb_set_ai_residency" => NonContent,
+        | "kb_set_policy" => Registry,
 
         // --- GuidanceKbTarget: reads ai_guidance_kb's content, target
         // resolved from editor state rather than a tool argument ---
@@ -374,57 +398,22 @@ pub enum ResidencyDecision {
     Deny(String),
 }
 
-/// KB-reading Scheme primitives with no MCP-tool sibling for `classify_kb_tool`
-/// to gate — the exact bypass #478 reported: `eval_scheme` is not `kb_*`-prefixed,
-/// so `classify_kb_tool` never sees it, and an AI agent could call
-/// `(eval_scheme "(kb-graph-view-state)")` (or any of these siblings) to read
-/// fully unfiltered content from a `LocalModelsOnly`-restricted KB, bypassing
-/// the MCP-layer gate entirely. `mae-scheme`'s `SharedState` has no requester
-/// identity field at all (used identically for AI and human evals), so the
-/// primitives themselves are structurally unable to self-gate — this is why
-/// the fix lives here, at the `eval_scheme` call itself, not inside each
-/// primitive (would mean duplicating this module's logic N times with no
-/// requester context to gate on — CLAUDE.md principle #8).
-///
-/// Every one of these genuinely reads/exposes KB-derived data (node ids,
-/// titles, link targets, raw body text, or block/member counts that confirm
-/// node existence) — conservatively includes `kb-block-count`/`kb-pending`/
-/// `kb-compose-meta` even though their exposure is narrower, since "fail
-/// closed" is cheaper than auditing each one's exact leak surface.
-const SENSITIVE_SCHEME_KB_PRIMITIVES: &[&str] = &[
-    "kb-graph-view-state",
-    "kb-preview-show",
-    "kb-agenda",
-    "kb-history",
-    "kb-restore",
-    "kb-raw-query",
-    "kb-links-from",
-    "kb-links-to",
-    "kb-graph",
-    "kb-neighborhood",
-    "kb-related",
-    "kb-shortest-path",
-    "kb-links-typed",
-    "kb-meta-members",
-    "kb-get-block",
-    "kb-block-count",
-    "kb-pending",
-    "kb-compose-meta",
-];
-
-/// If `code` references any [`SENSITIVE_SCHEME_KB_PRIMITIVES`] name, return it
-/// (the first match, for the deny message). A plain substring scan, not a
-/// real Scheme parse — deliberately: a false positive (the name appearing in
-/// a string literal or comment that would never actually execute) is the
-/// SAFE failure direction for a security gate, not a bug worth chasing down,
-/// and arbitrary Scheme code can call a primitive conditionally, in a loop,
-/// or build it dynamically, so there's no reliable static "will this actually
-/// run" analysis to do instead.
-fn scheme_code_references_sensitive_primitive(code: &str) -> Option<&'static str> {
-    SENSITIVE_SCHEME_KB_PRIMITIVES
-        .iter()
-        .find(|name| code.contains(*name))
-        .copied()
+/// The result to answer with, instead of running `call`, when the policy
+/// refuses it.
+pub fn residency_refusal(
+    editor: &Editor,
+    call: &mae_ai::ToolCall,
+    requester_provider: Option<&str>,
+) -> Option<mae_ai::ToolResult> {
+    match check_kb_residency(editor, &call.name, &call.arguments, requester_provider) {
+        ResidencyDecision::Allow => None,
+        ResidencyDecision::Deny(output) => Some(mae_ai::ToolResult {
+            tool_call_id: call.id.clone(),
+            tool_name: call.name.clone(),
+            success: false,
+            output,
+        }),
+    }
 }
 
 /// Check whether `requester_provider` may run `tool_name` with `arguments`,
@@ -441,35 +430,17 @@ pub fn check_kb_residency(
         return ResidencyDecision::Allow;
     }
 
-    // #478: eval_scheme is not kb_*-prefixed, so classify_kb_tool below never
-    // sees it and this gate would otherwise always Allow regardless of what
-    // KB-reading Scheme primitives the queued code calls. Denies the WHOLE
-    // call (not a post-hoc result filter, unlike the *Filterable MCP-tool
-    // shapes above) whenever the code references a sensitive primitive AND
-    // any registered KB is currently residency-restricted — coarser than the
-    // equivalent direct MCP tool call (which can post-filter a typed result),
-    // but arbitrary Scheme code has no equivalent post-hoc filtering point:
-    // it could call a primitive conditionally, in a loop, or construct its
-    // result programmatically, so there's no clean way to filter an opaque
-    // return value the way a typed MCP response can be. Fails closed per
-    // ADR-048, matching this module's existing UnscopedFederatedContent
-    // precedent (deny outright when a shape has no way to scope/filter).
-    if tool_name == "eval_scheme" {
-        if let Some(code) = arguments.get("code").and_then(|v| v.as_str()) {
-            if let Some(primitive) = scheme_code_references_sensitive_primitive(code) {
-                if let Some(label) = any_restricted_kb_label(editor) {
-                    return ResidencyDecision::Deny(format!(
-                        "AI-residency policy: KB '{label}' is set to local_models_only, and \
-                         this session's AI provider ({}) isn't a local model. This eval_scheme \
-                         call references '{primitive}', a KB-reading Scheme primitive with no \
-                         per-call residency filter — denied outright (not partially run) since \
-                         arbitrary Scheme code has no reliable post-hoc result filter the way a \
-                         direct MCP tool call does. Use the equivalent kb_* MCP tool instead (it \
-                         can filter/scope its result), or switch to a local (Ollama) provider.",
-                        requester_provider.unwrap_or("none/unauthenticated")
-                    ));
-                }
-            }
+    // #478, #1266: a command or code can render KB content into a buffer that
+    // `buffer_read` returns. See `surface`.
+    if let Some(route) = surface::withheld_route(editor, tool_name, arguments) {
+        if let Some(label) = any_restricted_kb_label(editor) {
+            return ResidencyDecision::Deny(format!(
+                "AI-residency policy: KB '{label}' is set to local_models_only, and this \
+                 session's AI provider ({}) isn't a local model. {route} can put KB content \
+                 where it is read back unfiltered, so it is not run. Use a kb_* or buffer \
+                 tool instead, or switch to a local (Ollama) provider.",
+                requester_provider.unwrap_or("none/unauthenticated")
+            ));
         }
     }
 
@@ -493,6 +464,19 @@ pub fn check_kb_residency(
 
     match shape {
         ToolResidencyShape::NonContent => ResidencyDecision::Allow,
+
+        ToolResidencyShape::Registry => {
+            if let Some(label) = any_restricted_kb_label(editor) {
+                return ResidencyDecision::Deny(format!(
+                    "AI-residency policy: KB '{label}' is set to local_models_only, and this \
+                     session's AI provider ({}) isn't a local model. '{tool_name}' changes the \
+                     KB registry, which decides what is restricted, or widens who can read a \
+                     KB, so only a local model or the user may run it.",
+                    requester_provider.unwrap_or("none/unauthenticated")
+                ));
+            }
+            ResidencyDecision::Allow
+        }
 
         ToolResidencyShape::GuidanceKbTarget => {
             if editor.ai_guidance_kb.is_empty() {
@@ -659,7 +643,7 @@ mod tests {
     }
 
     /// A registered, open (non-restricted) instance named `name`.
-    fn open_instance(name: &str, uuid: &str) -> mae_kb::federation::KbInstance {
+    pub(super) fn open_instance(name: &str, uuid: &str) -> mae_kb::federation::KbInstance {
         mae_kb::federation::KbInstance {
             uuid: uuid.into(),
             name: name.into(),
@@ -1342,7 +1326,6 @@ mod tests {
         for tool in [
             "kb_graph_view_close",
             "kb_graph_view_navigate",
-            "kb_graph_view_select_current",
             "kb_graph_view_zoom_to",
             "kb_graph_view_set_pinned",
             "kb_graph_view_toggle_overlay",
@@ -1357,25 +1340,15 @@ mod tests {
     }
 
     #[test]
-    fn membership_and_policy_lifecycle_tools_never_gated() {
+    fn membership_acts_that_only_narrow_access_are_never_gated() {
         let editor = editor_with_restricted_primary();
         for tool in [
             "kb_sharing_status",
-            "kb_share",
-            "kb_share_p2p",
-            "kb_join",
-            "kb_join_p2p",
             "kb_leave",
-            "kb_add_member",
             "kb_remove_member",
             "kb_block_member",
-            "kb_unblock_member",
-            "kb_approve",
-            "kb_set_policy",
             "kb_set_encryption",
-            "kb_set_ai_residency",
-            "kb_register",
-            "kb_unregister",
+            "kb_decline_project_provisioning",
             "kb_preview_dismiss",
             "kb_sync_status",
         ] {
@@ -1384,6 +1357,40 @@ mod tests {
                 ResidencyDecision::Allow,
                 "{tool} must never be gated (administrative/lifecycle, not content)"
             );
+        }
+    }
+
+    #[test]
+    fn registry_tools_are_withheld_only_while_a_kb_is_restricted() {
+        let restricted = editor_with_restricted_primary();
+        let open = Editor::new();
+        for tool in [
+            "kb_register",
+            "kb_unregister",
+            "kb_init_project",
+            "kb_join",
+            "kb_join_p2p",
+            "kb_set_ai_residency",
+            // Widen who can read a KB: a restricted KB must not reach a peer a
+            // hosted model chooses.
+            "kb_share",
+            "kb_share_p2p",
+            "kb_add_member",
+            "kb_unblock_member",
+            "kb_approve",
+            "kb_set_policy",
+        ] {
+            let check = |editor, provider| {
+                check_kb_residency(editor, tool, &serde_json::json!({}), provider)
+            };
+            for provider in [Some("claude"), None] {
+                assert!(
+                    matches!(check(&restricted, provider), ResidencyDecision::Deny(_)),
+                    "{tool} {provider:?}"
+                );
+            }
+            assert_eq!(check(&restricted, Some("ollama")), ResidencyDecision::Allow);
+            assert_eq!(check(&open, Some("claude")), ResidencyDecision::Allow);
         }
     }
 
@@ -1563,18 +1570,16 @@ mod tests {
     }
 
     #[test]
-    fn eval_scheme_allows_unrelated_code_even_with_a_restricted_kb() {
-        // No false-positive: an eval_scheme call that never references any
-        // sensitive primitive must still work normally, even while a KB is
-        // restricted -- the gate must not become a blanket eval_scheme ban.
+    fn eval_scheme_denies_code_that_builds_a_primitive_name_at_run_time() {
+        // No scan of the source can tell what code will call (#1266).
         let editor = editor_with_restricted_primary();
         let decision = check_kb_residency(
             &editor,
             "eval_scheme",
-            &serde_json::json!({"code": "(+ 1 2)"}),
+            &serde_json::json!({"code": "(run-command (string-append \"kb-\" \"health\"))"}),
             Some("claude"),
         );
-        assert_eq!(decision, ResidencyDecision::Allow);
+        assert!(matches!(decision, ResidencyDecision::Deny(_)));
     }
 
     #[test]
@@ -1659,3 +1664,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "ai_residency_surface_tests.rs"]
+mod surface_tests;

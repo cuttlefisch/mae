@@ -27,7 +27,7 @@ pub use tool_dispatch::{execute_tool, execute_tool_with_requester};
 // `command_*` mirror names, so the mirror's ARGUMENT can be classified the
 // same way `execute_command`'s is. It was `#[cfg(test)]` while nothing
 // outside tests consumed it.
-pub(crate) use tool_dispatch::unsanitize_command_name;
+pub use tool_dispatch::unsanitize_command_name;
 
 /// What kind of deferred tool call is pending (LSP or DAP).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

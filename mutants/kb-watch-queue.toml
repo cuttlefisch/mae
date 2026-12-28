@@ -190,3 +190,16 @@ ref = "the latest of several losses is the one judged"
 file = "shared/kb/src/watch.rs"
 find = '''        *self.lost.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());'''
 replace = '''        self.lost.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Instant::now);'''
+
+[[mutant]]
+id = "kb-watch-queue/registry-reload-ignores-own-write"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(registry_watch_reload_suppressed_within_local_write_cooldown)"
+ref = "a change to kb-registry.toml just after this process wrote it is that write's own echo, not reloaded"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/watchers.rs"
+find = '''        if let Some(t) = self.kb.last_local_registry_write {
+            if t.elapsed() < LOCAL_WRITE_ECHO_COOLDOWN {'''
+replace = '''        if let Some(t) = self.kb.last_local_registry_write {
+            if false && t.elapsed() < LOCAL_WRITE_ECHO_COOLDOWN {'''

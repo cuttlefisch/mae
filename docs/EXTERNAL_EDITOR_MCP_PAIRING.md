@@ -339,6 +339,14 @@ these up expecting them to affect Copilot in any way.
 - **AI-residency policy** (`kb_set_ai_residency`, ADR-048) — if the guidance KB is marked
   `local_models_only`, `kb_export_guidance` is denied for a non-local requester (a paired
   external agent counts), exactly like a direct `kb_get` against that KB would be.
+  While any KB is `local_models_only`, such an agent also cannot run `eval_scheme`, babel
+  blocks, hooks, link follows or mouse events, or open a node from the graph view, and
+  `execute_command`/`command_*` accept only
+  commands that move, edit or arrange what is already open. It cannot change the KB
+  registry either (`kb_register`, `kb_unregister`, `kb_init_project`, `kb_join`,
+  `kb_join_p2p`, `kb_set_ai_residency`), nor widen who can read a KB (`kb_share`,
+  `kb_share_p2p`, `kb_add_member`, `kb_unblock_member`, `kb_approve`, `kb_set_policy`):
+  do those yourself.
 
 **What's irrelevant:** MAE's own `ai_provider`/`ai_model`/API-key settings, the embedded
 AI chat (`ai_chat_enabled`), and anything else that only affects the *built-in* `mae`

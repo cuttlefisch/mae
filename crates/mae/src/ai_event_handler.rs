@@ -183,21 +183,13 @@ pub fn handle_ai_event(editor: &mut Editor, ai_event: AiEvent, ctx: AiEventConte
             // ADR-048: the embedded/delegate path's provider is authoritative —
             // MAE constructed it itself — so the check keys on it directly.
             let provider = editor.ai.provider.clone();
-            let exec_result = match crate::ai_residency::check_kb_residency(
+            let exec_result = match crate::ai_residency::residency_refusal(
                 editor,
-                &call.name,
-                &call.arguments,
+                &call,
                 Some(provider.as_str()),
             ) {
-                crate::ai_residency::ResidencyDecision::Deny(reason) => {
-                    ExecuteResult::Immediate(ToolResult {
-                        tool_call_id: call.id.clone(),
-                        tool_name: call.name.clone(),
-                        success: false,
-                        output: reason,
-                    })
-                }
-                crate::ai_residency::ResidencyDecision::Allow => {
+                Some(refused) => ExecuteResult::Immediate(refused),
+                None => {
                     // ADR-090: `approved_tier` is set only when the session
                     // already showed this exact call to a human at this exact
                     // tier and got a yes. `with_one_time_approval` raises the
@@ -1066,21 +1058,10 @@ pub fn handle_mcp_request(
     } else {
         None
     };
-    let exec_result = match crate::ai_residency::check_kb_residency(
-        editor,
-        &fake_call.name,
-        &fake_call.arguments,
-        requester_provider,
-    ) {
-        crate::ai_residency::ResidencyDecision::Deny(reason) => {
-            ExecuteResult::Immediate(ToolResult {
-                tool_call_id: fake_call.id.clone(),
-                tool_name: fake_call.name.clone(),
-                success: false,
-                output: reason,
-            })
-        }
-        crate::ai_residency::ResidencyDecision::Allow => {
+    let refusal = crate::ai_residency::residency_refusal(editor, &fake_call, requester_provider);
+    let exec_result = match refusal {
+        Some(refused) => ExecuteResult::Immediate(refused),
+        None => {
             // #363: `execute_command` normally routes into `crates/ai`'s
             // `execute_tool_with_requester` (builtins-only — `crates/ai` has
             // no `SchemeRuntime` in scope, so it structurally can never

@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.344] - 2026-12-25
+
+
+
+
+### Bug Fixes
+
+- *(ai)* Withhold command and code routes under AI residency ([b81149d](https://github.com/cuttlefisch/mae/commit/b81149dc9b4cd42b6b084382ecac408e204f99a3))
+- *(ai)* Close graph-view and self-test residency gaps ([d53f592](https://github.com/cuttlefisch/mae/commit/d53f5921a395c4d9a06b0901c0cf9a14513ccf13))
+- *(ai)* Withhold KB registry and access-widening tools under AI residency ([725f2d3](https://github.com/cuttlefisch/mae/commit/725f2d38f09ec633f415675000d72c18b8af744d))
+
+### Documentation
+
+- The pairing guide names the access-widening tools withheld under residency ([7830a48](https://github.com/cuttlefisch/mae/commit/7830a489d622d8cbb315f57a9f40291d3c358f6e))
+
+### Testing
+
+- *(kb)* The registry cooldown test stamps after the write, as production does ([1743cd1](https://github.com/cuttlefisch/mae/commit/1743cd1e62cdd79bdab1602548b00588d42dfb9e))
+
+### Mutants
+
+- Re-anchor the residency registry mutants and cover the widening acts ([235bc6e](https://github.com/cuttlefisch/mae/commit/235bc6e3d34c127e8fdd98c3092307811b9f8fab))
+- The registry watcher ignores its own write's echo ([67586d8](https://github.com/cuttlefisch/mae/commit/67586d8a9da98da8ce2f1b2b119747e1a87f89cc))
+
 ## [0.14.343] - 2026-12-25
 
 
@@ -21,6 +45,10 @@ All notable changes to this project will be documented in this file.
 - *(daemon)* Make quarantined timing tests deterministic ([067a3b5](https://github.com/cuttlefisch/mae/commit/067a3b54906226dd79ab492991771b598303a631))
 - *(daemon)* Bound the wait for a full activity queue ([e20d162](https://github.com/cuttlefisch/mae/commit/e20d16250c535d4bbb439431f0093e5d36932a06))
 - *(daemon)* A compare-and-swap loop instead of the deprecated fetch_update ([2c0d0c6](https://github.com/cuttlefisch/mae/commit/2c0d0c62baf8c648995974e5a63a39b4e28bbe18))
+
+### Miscellaneous
+
+- Bump version to 0.14.343 ([3249a00](https://github.com/cuttlefisch/mae/commit/3249a006b9d32e1ab548933c0c8b3378ec05dd72))
 
 ### Daemon
 

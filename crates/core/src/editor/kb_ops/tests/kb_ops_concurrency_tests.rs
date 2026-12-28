@@ -313,9 +313,6 @@ fn registry_watch_reload_suppressed_within_local_write_cooldown() {
         .unwrap();
     editor.kb.registry_watcher =
         Some(mae_kb::watch::StoreWatcher::new(data_dir.path().join("kb-registry.toml")).unwrap());
-    // Pretend WE just wrote.
-    editor.kb.last_local_registry_write = Some(std::time::Instant::now());
-
     let org_dir = tempfile::tempdir().unwrap();
     let (_, uuid) = mae_kb::federation::KbRegistry::update(data_dir.path(), |reg| {
         reg.register(
@@ -327,15 +324,28 @@ fn registry_watch_reload_suppressed_within_local_write_cooldown() {
         .expect("'External' is not a reserved system-KB name")
     })
     .unwrap();
+    // Pretend WE just wrote it. Production stamps after the write lands
+    // (`kb_adopt_registry`), so the stamp goes after the update: stamped
+    // before it, a slow write used up the cooldown on a slow runner.
+    let stamp = std::time::Instant::now();
+    editor.kb.last_local_registry_write = Some(stamp);
 
-    // Kept: a negative window. The cooldown must hold for its whole span, so
-    // the test drains across ~300 ms of real time; nothing signals "never".
+    // A negative window: nothing signals "never". Only a drain that provably
+    // ran inside the cooldown (it ended within it) is judged, so a stalled
+    // runner judges fewer drains, never fails.
+    let cooldown = crate::editor::kb_ops::watchers::LOCAL_WRITE_ECHO_COOLDOWN;
+    let mut judged = 0;
     for _ in 0..20 {
         editor.drain_kb_registry_watch();
+        if stamp.elapsed() >= cooldown {
+            break;
+        }
         assert!(
             !editor.kb.instances.contains_key(&uuid),
             "reload must be suppressed within the local-write cooldown"
         );
+        judged += 1;
         std::thread::sleep(std::time::Duration::from_millis(15));
     }
+    assert!(judged > 0, "no drain ran inside the cooldown");
 }
