@@ -260,7 +260,7 @@ pub fn build_snapshot(collab: &CollabState) -> KbSharingSnapshot {
                 // ADR-067 Phase E: computed once per KB (not per member) since it
                 // only depends on the collection's own op-log, not on which member
                 // is being viewed.
-                let oplog_ops = coll.oplog_ops();
+                let oplog_ops = coll.oplog_ops(&id);
                 let members: Vec<MemberView> = coll
                     .member_roles()
                     .into_iter()
@@ -271,10 +271,12 @@ pub fn build_snapshot(collab: &CollabState) -> KbSharingSnapshot {
                         residual_replica_risk:
                             mae_sync::membership::had_full_replication_window_self_anchored(
                                 &oplog_ops,
+                                &coll.owner(),
                                 &m.fingerprint,
                             ),
                         replication: mae_sync::membership::current_replication_self_anchored(
                             &oplog_ops,
+                            &coll.owner(),
                             &m.fingerprint,
                         )
                         .map(|r| r.as_str().to_string()),

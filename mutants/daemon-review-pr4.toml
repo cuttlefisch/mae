@@ -350,8 +350,8 @@ filter = "test(an_anchor_that_would_switch_a_kb_holding_plaintext_to_e2e_is_refu
 ref = "O17: recording a KB's anchor can switch it to E2E, so both registrations meet the guard"
 [[mutant.edit]]
 file = "daemon/src/doc_store_e2e_switch.rs"
-find = '''        if !is_e2e_under(&coll, Some(anchor)) || self.collection_is_e2e(kb_id, &coll).await {'''
-replace = '''        if true || !is_e2e_under(&coll, Some(anchor)) || self.collection_is_e2e(kb_id, &coll).await {'''
+find = '''        if !is_e2e_under(kb_id, &coll, Some(anchor)) || self.collection_is_e2e(kb_id, &coll).await {'''
+replace = '''        if true || !is_e2e_under(kb_id, &coll, Some(anchor)) || self.collection_is_e2e(kb_id, &coll).await {'''
 
 [[mutant]]
 id = "daemon-review-pr4/e2e-switch-mesh-refusal-retried"

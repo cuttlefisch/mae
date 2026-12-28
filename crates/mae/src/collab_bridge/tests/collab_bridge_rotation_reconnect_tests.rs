@@ -70,14 +70,14 @@ impl RotatingHub {
         // hold before.
         let before: std::collections::HashSet<String> = self
             .replica
-            .oplog_ops()
+            .oplog_ops_any_kb()
             .iter()
             .map(|o| o.chain_hash())
             .collect();
         let mut probe = KbCollectionDoc::from_bytes(&self.replica.encode_state()).unwrap();
         probe.apply_update(&delta).unwrap();
         let new_ops: Vec<_> = probe
-            .oplog_ops()
+            .oplog_ops_any_kb()
             .into_iter()
             .filter(|o| !before.contains(&o.chain_hash()))
             .collect();
