@@ -11,7 +11,6 @@ use ropey::Rope;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -722,34 +721,25 @@ impl Buffer {
     #[must_use = "a failed save silently loses the user's changes if ignored"]
     pub fn save(&mut self) -> std::io::Result<()> {
         if let Some(ref path) = self.file_path {
-            // Atomic save: write to a temp file in the same directory, then
-            // rename. This prevents data loss if the write is interrupted
-            // (disk full, crash, etc.). rename(2) is atomic on POSIX.
-            let parent = path.parent().unwrap_or(Path::new("."));
-            let tmp_path = parent.join(format!(".mae-save-{}.tmp", std::process::id()));
-            let file = fs::File::create(&tmp_path).map_err(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    std::io::Error::other(format!(
-                        "Cannot save: directory '{}' does not exist",
-                        parent.display()
-                    ))
-                } else if e.kind() == std::io::ErrorKind::PermissionDenied {
-                    std::io::Error::other(format!(
-                        "Cannot save: permission denied for '{}'",
-                        path.display()
-                    ))
-                } else {
-                    e
+            // Atomic, and the file keeps what it is: a link stays a link (the
+            // target is rewritten) and the mode and ownership carry over.
+            crate::atomic_file::write_atomic(path, |out| {
+                for chunk in self.rope.chunks() {
+                    out.write_all(chunk.as_bytes())?;
                 }
+                Ok(())
+            })
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => std::io::Error::other(format!(
+                    "Cannot save: the directory for '{}' does not exist",
+                    path.display()
+                )),
+                std::io::ErrorKind::PermissionDenied => std::io::Error::other(format!(
+                    "Cannot save: permission denied for '{}'",
+                    path.display()
+                )),
+                _ => e,
             })?;
-            let mut writer = std::io::BufWriter::new(file);
-            self.rope.write_to(&mut writer)?;
-            writer.flush()?;
-            if let Err(e) = fs::rename(&tmp_path, path) {
-                // Clean up temp file on rename failure.
-                let _ = fs::remove_file(&tmp_path);
-                return Err(e);
-            }
             self.modified = false;
             self.saved_undo_depth = Some(self.undo_stack.len());
             // changed_lines persist across saves — cleared on revert/reload.
@@ -2108,6 +2098,10 @@ impl Buffer {
         self.view.file_tree_mut()
     }
 }
+
+#[cfg(test)]
+#[path = "buffer_save_tests.rs"]
+mod save_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3974,13 +3968,23 @@ mod tests {
 
     // --- Reload from disk while sync active ---
 
+    /// A temp file whose name no other live process can generate.
+    ///
+    /// `tempfile` draws names from `fastrand`, seeded from the clock and the
+    /// thread id only, so two test processes started together can draw the
+    /// same one. On Windows a name whose file is deleted but still open
+    /// ("delete pending") fails with ACCESS_DENIED, which `tempfile` does not
+    /// retry as a collision (#962). The process id keeps names apart.
+    fn unique_temp_file() -> tempfile::NamedTempFile {
+        tempfile::Builder::new()
+            .prefix(&format!("mae-test-{}-", std::process::id()))
+            .tempfile()
+            .unwrap()
+    }
+
     #[test]
-    #[cfg_attr(
-        windows,
-        ignore = "quarantined on Windows: tempfile creation flakes with Access denied (#962)"
-    )]
     fn reload_from_disk_preserves_sync() {
-        let tmp = tempfile::NamedTempFile::new().unwrap();
+        let tmp = unique_temp_file();
         std::fs::write(tmp.path(), "initial content").unwrap();
         let mut buf = Buffer::from_file(tmp.path()).unwrap();
         buf.enable_sync(1);

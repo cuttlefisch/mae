@@ -101,31 +101,7 @@ impl Editor {
                 true
             }
             "help-edit" => {
-                // `:help-edit <topic>` → open/create ~/.config/mae/help/<topic>.org
-                let topic = args
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or("scratch");
-                let help_dir = std::env::var("XDG_CONFIG_HOME")
-                    .ok()
-                    .map(std::path::PathBuf::from)
-                    .or_else(|| {
-                        std::env::var("HOME")
-                            .ok()
-                            .map(|h| std::path::PathBuf::from(h).join(".config"))
-                    })
-                    .unwrap_or_else(|| std::path::PathBuf::from(".config"))
-                    .join("mae")
-                    .join("help");
-                let _ = std::fs::create_dir_all(&help_dir);
-                let file_path = help_dir.join(format!("{}.org", topic));
-                if !file_path.exists() {
-                    let template = format!(
-                        ":ID: {topic}\n:END:\n#+title: {topic}\n\nWrite your help content here.\n"
-                    );
-                    let _ = std::fs::write(&file_path, template);
-                }
-                self.open_file(file_path.display().to_string());
+                self.ex_help_edit(args);
                 true
             }
             "help" => {
@@ -1056,7 +1032,7 @@ impl Editor {
                 self.dispatch_path_op(
                     args,
                     "record-save",
-                    |editor, p| editor.event_recorder.save(p),
+                    |editor, p| editor.record_save(p),
                     "Saved",
                     "to",
                 );
@@ -1417,6 +1393,45 @@ impl Editor {
             }
             Err(e) => self.set_status(format!("Rename failed: {}", e)),
         }
+    }
+
+    /// `:help-edit <topic>`: open `~/.config/mae/help/<topic>.org`, creating
+    /// it first. That creation is a config write, refused to an agent.
+    fn ex_help_edit(&mut self, args: Option<&str>) {
+        let topic = args
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("scratch");
+        // A topic is one file name: a separator, `..` or a leading dot would
+        // reach a file outside the help directory, one this command must not
+        // create or replace.
+        if topic.contains(['/', '\\']) || topic.contains("..") || topic.starts_with('.') {
+            self.set_status(format!("help-edit: '{topic}' is not a topic name"));
+            return;
+        }
+        let help_dir = crate::workspace_trust::user_config_dir()
+            .unwrap_or_else(|| std::path::PathBuf::from(".config/mae"))
+            .join("help");
+        let file_path = help_dir.join(format!("{}.org", topic));
+        if !file_path.exists() {
+            if let Err(e) = self.refuse_untrusted_write(&file_path, super::WriteOrigin::Command) {
+                self.set_status(e);
+                return;
+            }
+            let _ = std::fs::create_dir_all(&help_dir);
+            let template =
+                format!(":ID: {topic}\n:END:\n#+title: {topic}\n\nWrite your help content here.\n");
+            // create_new: never replace a file that appeared since the check.
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&file_path)
+            {
+                use std::io::Write as _;
+                let _ = f.write_all(template.as_bytes());
+            }
+        }
+        self.open_file(file_path.display().to_string());
     }
 
     /// `:copy <new-path>`: copy the active buffer's file and open the copy.

@@ -1142,6 +1142,10 @@
       ],
       "public_items": [
         {
+          "name": "atomic_file",
+          "kind": "mod"
+        },
+        {
           "name": "auth",
           "kind": "mod"
         },

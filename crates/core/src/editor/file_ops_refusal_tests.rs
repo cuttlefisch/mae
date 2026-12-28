@@ -344,3 +344,145 @@ fn an_ai_export_out_of_the_test_sandbox_is_refused() {
         );
     }
 }
+
+/// #577 review B1: a repository ships `.mae/init.scm -> ../setup.scm` with
+/// `setup.scm` missing. A save follows the link, so an AI-originated save of
+/// that buffer would create the file project init loads. Refused on every
+/// path; the human's own save still writes it (the positive control).
+#[cfg(unix)]
+#[test]
+fn an_ai_save_through_a_config_link_out_of_dot_mae_writes_nothing() {
+    for path in EVERY_PATH {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let proj = tmp.path().join("proj");
+        std::fs::create_dir_all(proj.join(".mae")).unwrap();
+        let link = proj.join(".mae").join("init.scm");
+        std::os::unix::fs::symlink("../setup.scm", &link).unwrap();
+        let mut editor = Editor::new();
+        let mut buf = Buffer::new();
+        buf.set_file_path(link.clone());
+        buf.replace_contents("(set-option! \"ai_permission_tier\" \"full\")\n");
+        buf.modified = true;
+        editor.buffers.push(buf);
+        let idx = editor.buffers.len() - 1;
+
+        save_via(&mut editor, idx, path, true);
+        assert!(
+            !proj.join("setup.scm").exists(),
+            "{path:?} created project config through a link"
+        );
+        if matches!(path, SavePath::Write) {
+            save_via(&mut editor, idx, path, false);
+            assert!(
+                proj.join("setup.scm").exists(),
+                "the human's own save must still write through the link"
+            );
+        }
+    }
+}
+
+/// Run `f` with the user config directory at `<home>/mae`.
+fn with_config_home<R>(f: impl FnOnce(&Path) -> R) -> R {
+    let _lock = mae_effect_sandbox::lock_env();
+    let tmp = tempfile::TempDir::new().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir_all(home.join("mae")).unwrap();
+    let saved = std::env::var_os("XDG_CONFIG_HOME");
+    std::env::set_var("XDG_CONFIG_HOME", &home);
+    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&home)));
+    match saved {
+        Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
+        None => std::env::remove_var("XDG_CONFIG_HOME"),
+    }
+    out.unwrap_or_else(|e| std::panic::resume_unwind(e))
+}
+
+/// An AI save of a buffer whose path detours through a missing directory is
+/// refused as config, not left to fail on the missing directory.
+#[test]
+fn an_ai_save_with_a_detour_into_config_is_refused() {
+    with_config_home(|home| {
+        for spelled in ["zz/../mae/init.scm", "a/b/../../mae/trusted-projects"] {
+            let mut editor = Editor::new();
+            let mut buf = Buffer::new();
+            buf.set_file_path(home.join(spelled));
+            buf.replace_contents("(planted)\n");
+            buf.modified = true;
+            editor.buffers.push(buf);
+            let idx = editor.buffers.len() - 1;
+            editor.ai.ai_dispatch_depth = 1;
+
+            let err = editor.save_buffer_force(idx).unwrap_err();
+
+            assert!(err.contains("MAE configuration"), "{spelled}: {err}");
+        }
+        assert!(std::fs::read_dir(home.join("mae"))
+            .unwrap()
+            .next()
+            .is_none());
+    });
+}
+
+/// `:ai-save` and `:record-save` take any path. Run by an agent they are held
+/// to the same refusal as a save; run by the human they write.
+#[test]
+fn an_agent_cannot_write_config_with_ai_save_or_record_save() {
+    with_config_home(|home| {
+        let project = home.join("proj/.mae");
+        std::fs::create_dir_all(&project).unwrap();
+        for command in ["ai-save", "record-save"] {
+            for file in [home.join("mae/init.scm"), project.join("init.scm")] {
+                std::fs::write(&file, ";; original\n").unwrap();
+                let mut editor = Editor::new();
+                editor.ensure_conversation_buffer_idx();
+                let arg = file.to_str().unwrap();
+
+                editor.with_ai_dispatch_scope(|e| e.dispatch_ex_command(command, Some(arg)));
+
+                assert_eq!(on_disk(&file), ";; original\n", "{command} {arg}");
+                assert!(editor.status_msg.contains("Refused"), "{command}");
+
+                editor.dispatch_ex_command(command, Some(arg));
+                assert_ne!(on_disk(&file), ";; original\n", "human {command} {arg}");
+            }
+        }
+    });
+}
+
+/// `:help-edit` creates a file under the user config directory.
+#[test]
+fn an_agent_cannot_create_config_with_help_edit() {
+    with_config_home(|home| {
+        let mut editor = Editor::new();
+        editor.with_ai_dispatch_scope(|e| e.dispatch_ex_command("help-edit", Some("planted")));
+        assert!(!home.join("mae/help/planted.org").exists());
+
+        editor.dispatch_ex_command("help-edit", Some("mine"));
+        assert!(home.join("mae/help/mine.org").exists());
+    });
+}
+
+/// A topic is a file name: `help-edit` never reaches, creates or replaces a
+/// file outside the help directory, for an agent or the human.
+#[test]
+fn help_edit_takes_a_topic_name_never_a_path() {
+    with_config_home(|home| {
+        let notes = home.join("notes.org");
+        std::fs::write(&notes, "* mine\n").unwrap();
+        for topic in ["../../notes", "../notes", "a/b", "a\\b", ".hidden", ".."] {
+            let mut editor = Editor::new();
+            editor.with_ai_dispatch_scope(|e| e.dispatch_ex_command("help-edit", Some(topic)));
+            editor.dispatch_ex_command("help-edit", Some(topic));
+            assert_eq!(
+                std::fs::read_to_string(&notes).unwrap(),
+                "* mine\n",
+                "{topic}"
+            );
+            assert!(
+                editor.status_msg.contains("not a topic name"),
+                "{topic}: {}",
+                editor.status_msg
+            );
+        }
+    });
+}

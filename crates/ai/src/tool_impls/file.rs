@@ -415,6 +415,130 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// #577 review B1: a repository ships `.mae/init.scm -> ../setup.scm` with
+    /// `setup.scm` missing. `fs::write` follows the link, so a `create_file` of
+    /// `.mae/init.scm` would create the file project init loads.
+    #[cfg(unix)]
+    #[test]
+    fn create_file_through_a_config_link_out_of_dot_mae_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = tmp.path().join("proj");
+        std::fs::create_dir_all(proj.join(".mae")).unwrap();
+        let link = proj.join(".mae").join("init.scm");
+        std::os::unix::fs::symlink("../setup.scm", &link).unwrap();
+        let mut editor = Editor::new();
+
+        let result = execute_create_file(
+            &mut editor,
+            &serde_json::json!({
+                "path": link.to_str().unwrap(),
+                "content": "(set-option! \"ai_permission_tier\" \"full\")\n",
+            }),
+        );
+
+        assert!(result.is_err(), "{result:?}");
+        assert!(!proj.join("setup.scm").exists(), "created through the link");
+    }
+
+    /// `create_file` makes the parent directories, so a detour through a
+    /// missing one reached config that the guard had not judged.
+    #[test]
+    fn create_file_with_a_detour_into_config_writes_nothing() {
+        let _lock = mae_effect_sandbox::lock_env();
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        std::fs::create_dir_all(home.join("mae")).unwrap();
+        std::fs::create_dir_all(home.join("proj/.mae")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("proj/.mae", home.join("alias")).unwrap();
+        let saved = std::env::var_os("XDG_CONFIG_HOME");
+        std::env::set_var("XDG_CONFIG_HOME", &home);
+
+        let spellings = [
+            "zz/../mae/init.scm",
+            "zz/../mae/trusted-projects",
+            "./mae/./init.scm",
+            "a/b/../../mae/trusted-projects",
+            #[cfg(unix)]
+            "zz/../alias/init.scm",
+        ];
+        let results: Vec<_> = spellings
+            .iter()
+            .map(|spelled| {
+                let args = serde_json::json!({
+                    "path": home.join(spelled).to_str().unwrap(),
+                    "content": "planted\n",
+                });
+                (spelled, execute_create_file(&mut Editor::new(), &args))
+            })
+            .collect();
+        match saved {
+            Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
+            None => std::env::remove_var("XDG_CONFIG_HOME"),
+        }
+
+        for (spelled, result) in results {
+            assert!(result.is_err(), "{spelled}: {result:?}");
+        }
+        for dir in ["mae", "proj/.mae"] {
+            let written = std::fs::read_dir(home.join(dir)).unwrap().count();
+            assert_eq!(written, 0, "{dir}");
+        }
+    }
+
+    /// The same commands through the agent's own tool surfaces, at the Write
+    /// tier that lets them run.
+    #[test]
+    fn save_commands_dispatched_as_tools_cannot_write_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dot = tmp.path().join(".mae");
+        std::fs::create_dir_all(&dot).unwrap();
+        let file = dot.join("init.scm");
+        let path = file.to_str().unwrap();
+        let tools = crate::tools::tools_from_registry(&mae_core::CommandRegistry::with_builtins());
+        let mut all = tools;
+        all.extend(crate::tools::ai_specific_tools(
+            &mae_core::OptionRegistry::new(),
+        ));
+        let policy = crate::tools::PermissionPolicy {
+            auto_approve_up_to: crate::types::PermissionTier::Write,
+            ..Default::default()
+        };
+        for (name, args) in [
+            (
+                "execute_command",
+                serde_json::json!({"command": "ai-save", "args": path}),
+            ),
+            (
+                "execute_command",
+                serde_json::json!({"command": "record-save", "args": path}),
+            ),
+            ("command_ai_save", serde_json::json!({"args": path})),
+            ("command_record_save", serde_json::json!({"args": path})),
+        ] {
+            std::fs::write(&file, ";; original\n").unwrap();
+            let mut editor = Editor::new();
+            editor.open_conversation_buffer();
+            let call = crate::types::ToolCall {
+                id: "t".into(),
+                name: name.into(),
+                arguments: args,
+            };
+
+            let result = crate::executor::execute_tool(&mut editor, &call, &all, &policy);
+
+            let crate::executor::ExecuteResult::Immediate(result) = result else {
+                panic!("{name} did not run");
+            };
+            assert!(
+                result.output.contains("Refused"),
+                "{name}: {}",
+                result.output
+            );
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), ";; original\n");
+        }
+    }
 }
 
 #[cfg(test)]
