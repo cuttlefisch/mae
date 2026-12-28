@@ -44,7 +44,7 @@ async fn member_self_rebind_is_accepted_and_stored() {
     let stored = load_coll(&store, "kbr1").await;
     assert!(
         stored
-            .oplog_ops()
+            .oplog_ops("kbr1")
             .iter()
             .any(|o| o.op.action == MembershipAction::Rebind
                 && o.op.author == m.2
@@ -205,7 +205,7 @@ async fn owner_self_rebind_is_mirrored_into_the_roster_no_lockout() {
     );
     assert!(
         stored
-            .oplog_ops()
+            .oplog_ops("kbo1")
             .iter()
             .any(|op| op.op.action == MembershipAction::Rebind
                 && op.op.author == o.2
@@ -387,4 +387,30 @@ async fn owner_collection_op_still_works_after_pr2c() {
         "owner still manages the KB after the PR2c exception: {:?}",
         r.error
     );
+}
+
+/// #1111 review: a member's own self-`Rebind`, validly signed, but signed for
+/// ANOTHER KB, is not this KB's rotation. The gate refuses it (it would count
+/// for nothing here, `KbCollectionDoc::oplog_ops`, and has no business being
+/// stored), and nothing of it is written.
+#[tokio::test]
+async fn member_self_rebind_signed_for_another_kb_is_rejected() {
+    let (store, bc, m, mut docs) = kb_with_member("kbr-x", 41).await;
+    let m2 = rotor_keys(42);
+    let before = load_coll(&store, "kbr-x").await.oplog_ops_any_kb().len();
+    let mut coll = load_coll(&store, "kbr-x").await;
+    let update = coll.author_rebind("kbr-other", &m.2, &m2.2, &m2.1, &m2.3, &m.0, &m.1, 1000);
+    let r = dispatch_as(
+        &store,
+        &bc,
+        Some("m"),
+        Some(&m.2),
+        kb_collection_op_msg("kbr-x", &update),
+        &mut docs,
+    )
+    .await;
+    assert!(r.error.is_some(), "another KB's rebind must be refused");
+    let stored = load_coll(&store, "kbr-x").await;
+    assert_eq!(stored.oplog_ops_any_kb().len(), before, "nothing written");
+    assert_eq!(stored.role_of(&m2.2), None, "no successor mirrored");
 }

@@ -175,12 +175,9 @@ pub fn history_file_path() -> Option<PathBuf> {
     Some(dir.join("history.scm"))
 }
 
-/// Serialize `(files, projects)` MRU lists into the executable-Scheme history
-/// format. Used by the exit-time merge path (`save_history_on_exit`).
-fn save_history_lists(
-    files: &mae_core::RecentFiles,
-    projects: &mae_core::RecentProjects,
-) -> std::io::Result<()> {
+/// Serialize the recent-files MRU list into the history file. Projects are not
+/// kept here: `projects.toml` is their only store.
+fn save_history_list(files: &mae_core::RecentFiles) -> std::io::Result<()> {
     let Some(path) = history_file_path() else {
         return Ok(());
     };
@@ -188,8 +185,7 @@ fn save_history_lists(
     let mut script = String::new();
     script.push_str(";; MAE generated history file. Do not edit by hand.\n\n");
 
-    // We write them in reverse order, so that when executed, the
-    // push operation preserves the same MRU ordering.
+    // Oldest first, so that pushing in file order restores the MRU ordering.
     for file in files.list().iter().rev() {
         script.push_str(&format!(
             "(recent-files-add! \"{}\")\n",
@@ -199,52 +195,26 @@ fn save_history_lists(
         ));
     }
 
-    for project in projects.list().iter().rev() {
-        script.push_str(&format!(
-            "(recent-projects-add! \"{}\")\n",
-            project
-                .to_string_lossy()
-                .replace('\\', "\\\\")
-                .replace('"', "\\\"")
-        ));
-    }
-
     std::fs::write(path, script)
 }
 
-/// Parse a history.scm file's `(recent-files-add! "...")` /
-/// `(recent-projects-add! "...")` lines back into plain path lists, in file
-/// order (oldest -> newest, the inverse of `save_history_lists`'s `.rev()`).
-/// A small, symmetric twin of the hand-rolled writer above — used to load a
-/// scratch snapshot of on-disk history without evaluating Scheme against a
-/// live `Editor` (needed by the exit-time merge, which must not run
-/// arbitrary Scheme mid-shutdown).
-fn parse_history_lists(path: &std::path::Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let mut files = Vec::new();
-    let mut projects = Vec::new();
+/// Parse a history.scm file's `(recent-files-add! "...")` lines into paths, in
+/// file order (oldest -> newest). Any other line is ignored, including the
+/// `(recent-projects-add! "...")` lines earlier releases wrote: evaluating those
+/// would bring back pruned projects.
+fn parse_history_list(path: &std::path::Path) -> Vec<PathBuf> {
     let Ok(content) = std::fs::read_to_string(path) else {
-        return (files, projects);
+        return Vec::new();
     };
-    for line in content.lines() {
-        let line = line.trim();
-        let (prefix, target) = if let Some(rest) = line.strip_prefix("(recent-files-add! \"") {
-            (true, rest)
-        } else if let Some(rest) = line.strip_prefix("(recent-projects-add! \"") {
-            (false, rest)
-        } else {
-            continue;
-        };
-        let Some(quoted) = target.strip_suffix("\")") else {
-            continue;
-        };
-        let path = PathBuf::from(unescape_scheme_string(quoted));
-        if prefix {
-            files.push(path);
-        } else {
-            projects.push(path);
-        }
-    }
-    (files, projects)
+    content
+        .lines()
+        .filter_map(|line| {
+            line.trim()
+                .strip_prefix("(recent-files-add! \"")?
+                .strip_suffix("\")")
+        })
+        .map(|quoted| PathBuf::from(unescape_scheme_string(quoted)))
+        .collect()
 }
 
 /// Inverse of `.replace('\\', "\\\\").replace('"', "\\\"")`.
@@ -264,109 +234,76 @@ fn unescape_scheme_string(s: &str) -> String {
     out
 }
 
-/// Merge on-disk MRU lists (oldest -> newest, as returned by
-/// `parse_history_lists`) with this session's own lists, ranking the
-/// session's entries as most recent. Pure (no I/O) so it's testable without
-/// touching `history_file_path()`'s real `XDG_STATE_HOME`/`HOME`-derived path.
+/// Merge the on-disk MRU list (oldest -> newest, as returned by
+/// `parse_history_list`) with this session's own, ranking the session's entries
+/// as most recent. Pure (no I/O) so it's testable without touching
+/// `history_file_path()`.
 ///
-/// `RecentFiles`/`RecentProjects::push` already dedups + moves-to-front +
-/// caps, so replaying disk entries first (so they rank as "older") and then
-/// this session's own entries on top (so this session's recency wins for
-/// anything it touched) produces a proper merged MRU list, not a naive
-/// concatenation.
-///
-/// Cross-process ordering is best-effort (there's no shared per-entry
-/// timestamp): this session's entries are always ranked at least as recent
-/// as anything disk-only. The *set* of entries is what's guaranteed
-/// preserved, not exact global recency across processes.
-fn merge_history_lists(
+/// `RecentFiles::push` already dedups + moves-to-front + caps, so replaying
+/// disk entries first and then this session's on top gives a merged MRU list.
+/// Cross-process ordering is best-effort (no shared per-entry timestamp): the
+/// *set* of entries is what's preserved, not exact global recency.
+fn merge_history_list(
     disk_files: Vec<PathBuf>,
-    disk_projects: Vec<PathBuf>,
     session_files: &mae_core::RecentFiles,
-    session_projects: &mae_core::RecentProjects,
-) -> (mae_core::RecentFiles, mae_core::RecentProjects) {
-    let mut merged_files = mae_core::RecentFiles::new(session_files.cap());
+) -> mae_core::RecentFiles {
+    let mut merged = mae_core::RecentFiles::new(session_files.cap());
     for file in disk_files {
-        merged_files.push(file);
+        merged.push(file);
     }
     for file in session_files.list().iter().rev() {
-        merged_files.push(file.clone());
+        merged.push(file.clone());
     }
-
-    let mut merged_projects = mae_core::RecentProjects::new(session_projects.cap());
-    for project in disk_projects {
-        merged_projects.push(project);
-    }
-    for project in session_projects.list().iter().rev() {
-        merged_projects.push(project.clone());
-    }
-
-    (merged_files, merged_projects)
+    merged
 }
 
-/// Persist history (recent files/projects) at exit, merging with whatever's
-/// currently on disk rather than blindly overwriting it.
-///
-/// By exit, `editor.recent_files`/`recent_projects` already hold this whole
-/// session's MRU state — but another concurrently-running `mae` process (a
-/// normal way to use MAE) may have opened files/projects of its own since
-/// this session started. A bare `save_history_lists` overwrite here would
-/// silently drop those; `merge_history_lists` (above) folds them together
-/// instead.
+/// Persist recent files at exit, merging with what's on disk: another running
+/// `mae` process may have opened files of its own since this one started.
 pub fn save_history_on_exit(editor: &Editor) -> std::io::Result<()> {
     let Some(path) = history_file_path() else {
         return Ok(());
     };
-    let (disk_files, disk_projects) = parse_history_lists(&path);
-    let (merged_files, merged_projects) = merge_history_lists(
-        disk_files,
-        disk_projects,
+    save_history_list(&merge_history_list(
+        parse_history_list(&path),
         &editor.recent_files,
-        &editor.recent_projects,
-    );
-    save_history_lists(&merged_files, &merged_projects)
+    ))
 }
 
-/// Load and evaluate the history Scheme file.
-pub fn load_history(scheme: &mut SchemeRuntime, editor: &mut Editor) {
+/// Load the recent files from the history file.
+pub fn load_history(editor: &mut Editor) {
     if let Some(path) = history_file_path() {
-        if path.exists() {
-            match scheme.load_file(&path) {
-                Ok(()) => {
-                    scheme.apply_to_editor(editor);
-                    debug!(path = %path.display(), "history loaded successfully");
-                }
-                Err(e) => {
-                    error!(path = %path.display(), error = %e, "history load failed");
-                }
-            }
+        for file in parse_history_list(&path) {
+            editor.recent_files.push(file);
         }
     }
 }
 
-/// Persist `editor.project_list` at exit, merging with whatever's currently
-/// on disk rather than blindly overwriting it.
-///
-/// By exit, `editor.project_list` already holds this whole session's
-/// accumulated state — but another concurrently-running `mae` process (a
-/// normal way to use MAE: one process per project directory) may have added
-/// projects of its own since this session started. A bare `save()` here
-/// would silently drop those. Reload fresh and upsert (by `root`) each of
-/// this session's entries on top, so a concurrent process's additions
-/// survive alongside this session's.
-pub fn save_project_list_on_exit(editor: &Editor, data_dir: &std::path::Path) {
-    let mine = editor.project_list.projects.clone();
-    let (_, (), saved) = mae_core::ProjectList::update(data_dir, |pl| {
-        for entry in mine {
-            match pl.projects.iter_mut().find(|e| e.root == entry.root) {
-                Some(existing) => *existing = entry,
-                None => pl.projects.push(entry),
-            }
+/// Prune stale entries from `projects.toml` and offer the rest as recent
+/// projects.
+pub fn load_projects(editor: &mut Editor) {
+    let Some(data_dir) = editor.mae_data_dir() else {
+        return;
+    };
+    // Locked reload-fresh-then-mutate: another `mae` process could be writing
+    // this file at the same moment.
+    let (project_list, pruned, saved) =
+        mae_core::ProjectList::update(&data_dir, |pl| pl.prune_stale());
+    editor.project_list = project_list;
+    if !pruned.is_empty() {
+        if let Err(e) = saved {
+            tracing::warn!(error = %e, "failed to persist pruned project list");
         }
-    });
-    if let Err(e) = saved {
-        error!(error = %e, "failed to save project list");
+        let msg = format!(
+            "Pruned {} stale project(s): {}",
+            pruned.len(),
+            pruned.join(", ")
+        );
+        tracing::info!("{}", msg);
+        editor.set_status(&msg);
     }
+    editor
+        .project_list
+        .sync_to_recent(&mut editor.recent_projects);
 }
 
 /// Create a comprehensive debug dump of the editor state.

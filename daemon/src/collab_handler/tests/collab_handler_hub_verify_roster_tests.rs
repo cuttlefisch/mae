@@ -524,14 +524,14 @@ async fn rewrap_lands_only_on_the_new_session(h: &mut Hv, k: &Keys, new: &Key, m
         r.error.is_some(),
         "the re-wrap on the retired session, {m:?}"
     );
-    let before = load_coll(&h.store, KB).await.oplog_ops().len();
+    let before = load_coll(&h.store, KB).await.oplog_ops(KB).len();
     let r = h.call(new.mtls(), kb_collection_op_msg(KB, &rewrap)).await;
     assert!(
         r.error.is_none(),
         "the re-wrap on the new session, {m:?}: {:?}",
         r.error
     );
-    let after = load_coll(&h.store, KB).await.oplog_ops().len();
+    let after = load_coll(&h.store, KB).await.oplog_ops(KB).len();
     assert_eq!(after, before + 1, "the re-wrap reached the log, {m:?}");
 }
 
