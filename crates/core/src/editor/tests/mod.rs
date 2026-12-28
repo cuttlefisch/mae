@@ -20,6 +20,7 @@ mod org_rendering_tests;
 mod performance_tests;
 mod project_tests;
 mod search_tests;
+mod setlocal_tests;
 mod shell_tests;
 mod table_tests;
 mod text_index_domain_tests;
