@@ -3,80 +3,48 @@
 use super::super::*;
 
 #[test]
-fn parse_history_lists_round_trips_escaped_paths() {
-    let mut files = mae_core::RecentFiles::new(100);
-    files.push(PathBuf::from("/home/user/say \"hi\".txt"));
-    files.push(PathBuf::from(r"C:\weird\backslash\path.txt"));
-    let mut projects = mae_core::RecentProjects::new(20);
-    projects.push(PathBuf::from("/home/user/proj a"));
-
+fn parse_history_list_round_trips_escaped_paths() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("history.scm");
     std::fs::write(
         &path,
-        format!(
-            ";; MAE generated history file. Do not edit by hand.\n\n{}",
-            {
-                let mut s = String::new();
-                for f in files.list().iter().rev() {
-                    s.push_str(&format!(
-                        "(recent-files-add! \"{}\")\n",
-                        f.to_string_lossy()
-                            .replace('\\', "\\\\")
-                            .replace('"', "\\\"")
-                    ));
-                }
-                for p in projects.list().iter().rev() {
-                    s.push_str(&format!(
-                        "(recent-projects-add! \"{}\")\n",
-                        p.to_string_lossy()
-                            .replace('\\', "\\\\")
-                            .replace('"', "\\\"")
-                    ));
-                }
-                s
-            }
+        concat!(
+            ";; MAE generated history file. Do not edit by hand.\n\n",
+            r#"(recent-files-add! "/home/user/say \"hi\".txt")"#,
+            "\n",
+            r#"(recent-files-add! "C:\\weird\\path.txt")"#,
+            "\n",
+            r#"(recent-projects-add! "/home/user/proj a")"#,
+            "\n",
         ),
     )
     .unwrap();
 
-    let (parsed_files, parsed_projects) = parse_history_lists(&path);
-    // File-order (oldest -> newest) is the reverse of MRU `.list()` order.
-    let expected_files: Vec<PathBuf> = files.list().iter().rev().cloned().collect();
-    let expected_projects: Vec<PathBuf> = projects.list().iter().rev().cloned().collect();
-    assert_eq!(parsed_files, expected_files);
-    assert_eq!(parsed_projects, expected_projects);
+    assert_eq!(
+        parse_history_list(&path),
+        [
+            PathBuf::from("/home/user/say \"hi\".txt"),
+            PathBuf::from(r"C:\weird\path.txt"),
+        ]
+    );
 }
 
-/// Adversarial case for the exit-time merge: a naive "just serialize the
-/// session's own list" implementation would silently drop `old2` (added
-/// by a different, concurrently-running `mae` process) because this
-/// session's in-memory list never saw it. `merge_history_lists` must
-/// preserve it — the session's recency wins for anything it touched,
-/// but disk-only entries survive as "older", not vanish.
+/// Adversarial case for the exit-time merge: serializing only the session's
+/// own list would drop `old2`, added by another running `mae` process.
 #[test]
-fn merge_history_lists_preserves_disk_only_entries() {
+fn merge_history_list_preserves_disk_only_entries() {
     let disk_files = vec![PathBuf::from("/old1"), PathBuf::from("/old2")];
     let mut session_files = mae_core::RecentFiles::new(100);
     session_files.push(PathBuf::from("/old1")); // re-touched this session
     session_files.push(PathBuf::from("/new1"));
 
-    let (merged, _) = merge_history_lists(
-        disk_files,
-        vec![],
-        &session_files,
-        &mae_core::RecentProjects::new(20),
-    );
+    let merged = merge_history_list(disk_files, &session_files);
 
     let result: Vec<PathBuf> = merged.list().iter().cloned().collect();
     assert_eq!(
         result,
-        vec![
-            PathBuf::from("/new1"),
-            PathBuf::from("/old1"),
-            PathBuf::from("/old2"),
-        ],
-        "session recency wins for touched entries; disk-only entries survive as older, not dropped"
+        ["/new1", "/old1", "/old2"].map(PathBuf::from),
+        "session recency wins for touched entries; disk-only entries survive as older"
     );
 }
 
