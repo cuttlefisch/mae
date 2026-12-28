@@ -37,16 +37,7 @@ impl ClaudeProvider {
                 let mut tool = json!({
                     "name": t.name,
                     "description": t.description,
-                    "input_schema": {
-                        "type": t.parameters.schema_type,
-                        "properties": t.parameters.properties.iter().map(|(k, v)| {
-                            (k.clone(), json!({
-                                "type": v.prop_type,
-                                "description": v.description,
-                            }))
-                        }).collect::<serde_json::Map<String, serde_json::Value>>(),
-                        "required": t.parameters.required,
-                    }
+                    "input_schema": t.parameters,
                 });
                 // Cache breakpoint on the last tool definition
                 if i == len - 1 {
@@ -326,6 +317,13 @@ impl AgentProvider for ClaudeProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_tool_schema_reaches_the_wire_whole() {
+        let wire =
+            ClaudeProvider::serialize_tools(&[nested_schema_tool()])[0]["input_schema"].clone();
+        assert_nested_schema_intact(&wire);
+    }
     use std::collections::HashMap;
 
     fn sample_tools() -> Vec<ToolDefinition> {
