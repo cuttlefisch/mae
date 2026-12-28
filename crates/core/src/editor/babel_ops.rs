@@ -376,6 +376,7 @@ impl Editor {
             source_buffer: buf_idx,
             block_line_range: block.line_range,
             body_char_range: block.body_char_range,
+            source_reloaded: false,
             block_name: block.name.clone(),
             language: block.language.clone(),
         };
@@ -415,6 +416,16 @@ impl Editor {
                 return;
             }
         };
+
+        if ctx.source_reloaded {
+            // Kept, so the edits can be copied out of it.
+            self.buffers[buf_idx].babel_edit_source = Some(ctx);
+            self.set_status(
+                "Not committed: the source was reloaded since this block was opened. \
+                 Copy your changes, kill this buffer and open the block again",
+            );
+            return;
+        }
 
         // Read the edited content
         let new_body = self.buffers[buf_idx].rope().to_string();

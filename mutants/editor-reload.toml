@@ -1,0 +1,107 @@
+# What a reload from disk must not keep, which buffer visits a path, and which
+# names are help topics.
+
+[[mutant]]
+id = "editor-reload/visiting-needs-the-file"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(create_file_over_an_edited_buffer_whose_file_is_gone_is_refused)"
+ref = "a buffer still visits its path when the file has left the disk"
+[[mutant.edit]]
+file = "crates/core/src/editor/file_ops.rs"
+find = '''let resolved = crate::workspace_trust::resolve(path);'''
+replace = '''let Ok(resolved) = path.canonicalize() else { return None };'''
+
+[[mutant]]
+id = "editor-reload/selection-stack-survives"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_reload_drops_the_expanded_selections)"
+ref = "a reload drops the expanded selections"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''        self.vi.syntax_selection_stack.clear();
+'''
+replace = ''''''
+
+[[mutant]]
+id = "editor-reload/babel-not-marked"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_babel_commit_after_the_source_was_reloaded_is_refused)"
+ref = "a reload marks the edit buffers opened from it"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''ctx.source_reloaded |= ctx.source_buffer == idx;'''
+replace = '''ctx.source_reloaded |= false;'''
+
+[[mutant]]
+id = "editor-reload/babel-commits-stale"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_babel_commit_after_the_source_was_reloaded_is_refused)"
+ref = "a marked edit buffer does not commit"
+[[mutant.edit]]
+file = "crates/core/src/editor/babel_ops.rs"
+find = '''if ctx.source_reloaded {'''
+replace = '''if false {'''
+
+[[mutant]]
+id = "editor-reload/search-matches-stale"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_reload_recomputes_the_search_matches)"
+ref = "a reload recomputes the search matches"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''        self.recompute_search_matches();
+        Ok(())'''
+replace = '''        Ok(())'''
+
+[[mutant]]
+id = "editor-reload/topic-drive-spec"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_colon_is_refused_only_where_a_file_name_cannot_hold_it)"
+ref = "a drive spec is never a topic"
+[[mutant.edit]]
+file = "crates/core/src/editor/command.rs"
+find = '''        && !drive
+'''
+replace = ''''''
+
+[[mutant]]
+id = "editor-reload/topic-colon-on-windows"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_colon_is_refused_only_where_a_file_name_cannot_hold_it)"
+ref = "a colon is refused where a file name cannot hold one"
+[[mutant.edit]]
+file = "crates/core/src/editor/command.rs"
+find = '''        && !(windows && topic.contains(':'))
+'''
+replace = ''''''
+
+[[mutant]]
+id = "editor-reload/topic-colon-everywhere"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(help_edit_opens_a_namespaced_topic)"
+ref = "a namespaced topic can be opened"
+[[mutant.edit]]
+file = "crates/core/src/editor/command.rs"
+find = '''        && !(windows && topic.contains(':'))
+'''
+replace = '''        && !topic.contains(':')
+'''
+
+[[mutant]]
+id = "editor-reload/topic-nul"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_topic_name_is_one_plain_file_name)"
+ref = "a NUL is never part of a topic"
+[[mutant.edit]]
+file = "crates/core/src/editor/command.rs"
+find = '''['/', '\\', '\0']'''
+replace = '''['/', '\\']'''

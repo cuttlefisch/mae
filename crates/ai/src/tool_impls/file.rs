@@ -491,6 +491,58 @@ mod tests {
         assert_eq!(editor.buffers[idx].text(), before);
     }
 
+    /// The file left the disk under a buffer with unsaved changes (deleted, or
+    /// its directory removed, as a checkout does): the buffer is still the one
+    /// visiting that path, under any spelling of it, so create_file is refused.
+    #[test]
+    fn create_file_over_an_edited_buffer_whose_file_is_gone_is_refused() {
+        for remove_parent in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let sub = dir.path().join("sub");
+            std::fs::create_dir(&sub).unwrap();
+            let path = sub.join("gone.txt");
+            std::fs::write(&path, "on disk\n").unwrap();
+            let mut editor = Editor::new();
+            editor.open_file(&path);
+            let idx = editor.active_buffer_idx();
+            let win = editor.window_mgr.focused_window_mut();
+            editor.buffers[idx].insert_char(win, 'x');
+            let before = editor.buffers[idx].text();
+            if remove_parent {
+                std::fs::remove_dir_all(&sub).unwrap();
+            } else {
+                std::fs::remove_file(&path).unwrap();
+            }
+
+            #[allow(unused_mut)]
+            let mut spellings = vec![
+                path.clone(),
+                sub.join(".").join("gone.txt"),
+                sub.join("never").join("..").join("gone.txt"),
+            ];
+            #[cfg(unix)]
+            {
+                let link = dir.path().join("link");
+                std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+                spellings.push(link.join("sub").join("gone.txt"));
+            }
+            for spelling in spellings {
+                let case = format!("remove_parent={remove_parent} {}", spelling.display());
+                let result = editor.with_ai_dispatch_scope(|e| {
+                    execute_create_file(
+                        e,
+                        &serde_json::json!({"path": spelling.to_str().unwrap(), "content": "agent\n"}),
+                    )
+                });
+                let err = result.expect_err(&case);
+                assert!(err.contains("unsaved changes"), "{case}: {err}");
+                assert!(!path.exists(), "{case}");
+                assert_eq!(editor.buffers[idx].text(), before, "{case}");
+                assert!(editor.buffers[idx].modified, "{case}");
+            }
+        }
+    }
+
     /// A buffer of the same NAME in another directory is another file: an
     /// agent's create_file leaves it, and its unsaved changes, alone.
     #[test]

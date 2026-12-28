@@ -525,12 +525,58 @@ fn help_edit_takes_a_topic_name_never_a_path() {
 #[test]
 fn a_topic_name_is_one_plain_file_name() {
     use crate::editor::command::is_topic_name;
-    for good in ["notes", "my topic", "v1.2", "é-ü"] {
+    for good in ["notes", "my topic", "v1.2", "é-ü", "concept:x", "é:x"] {
         assert!(is_topic_name(good), "{good}");
     }
     for bad in [
-        "", ".", "..", "a..b", ".hidden", "a/b", "a/", "/a", "a\\b", "C:x", "c:", "a:b",
+        "",
+        ".",
+        "..",
+        "a..b",
+        ".hidden",
+        "a/b",
+        "a/",
+        "/a",
+        "a\\b",
+        "C:x",
+        "c:",
+        "a:b",
+        "c:\\x",
+        "a\0b",
+        "concept:..",
     ] {
         assert!(!is_topic_name(bad), "{bad:?}");
+    }
+}
+
+/// KB ids are namespaced, so a help topic may be: the human can open one. On
+/// Windows a `:` cannot be part of a file name, and the command says so.
+#[test]
+fn help_edit_opens_a_namespaced_topic() {
+    with_config_home(|_| {
+        let mut editor = Editor::new();
+        editor.dispatch_ex_command("help-edit", Some("concept:x"));
+        let opened = editor.active_buffer().file_path().map(Path::to_path_buf);
+        if cfg!(windows) {
+            assert_eq!(opened, None, "{}", editor.status_msg);
+            assert!(editor.status_msg.contains("not a topic name"));
+        } else {
+            let opened = opened.unwrap_or_else(|| panic!("{}", editor.status_msg));
+            assert!(opened.ends_with("mae/help/concept:x.org"), "{opened:?}");
+            assert!(on_disk(&opened).contains("#+title: concept:x"));
+        }
+    });
+}
+
+#[test]
+fn a_colon_is_refused_only_where_a_file_name_cannot_hold_it() {
+    use crate::editor::command::is_topic_name_on;
+    assert!(is_topic_name_on("concept:x", false));
+    assert!(!is_topic_name_on("concept:x", true));
+    for windows in [true, false] {
+        assert!(is_topic_name_on("notes", windows));
+        for drive in ["C:x", "c:", "c:\\x", "z:concept"] {
+            assert!(!is_topic_name_on(drive, windows), "{drive} {windows}");
+        }
     }
 }

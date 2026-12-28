@@ -376,12 +376,23 @@ impl Editor {
 
     /// Reload a buffer from its file, in place. An insert session on it goes
     /// on, but what it recorded of the old text is dropped: its undo actions,
-    /// its offsets and block rows, and the change `.` would repeat.
+    /// its offsets and block rows, and the change `.` would repeat. So are the
+    /// expanded selections and the search matches, and a babel edit buffer
+    /// opened from it can no longer commit.
     pub fn reload_buffer(&mut self, idx: usize) -> std::io::Result<()> {
         self.buffers[idx].reload_from_disk()?;
         if self.buffers[idx].has_insert_group() {
             self.forget_change_in_progress();
         }
+        self.vi.syntax_selection_stack.clear();
+        for ctx in self
+            .buffers
+            .iter_mut()
+            .filter_map(|b| b.babel_edit_source.as_mut())
+        {
+            ctx.source_reloaded |= ctx.source_buffer == idx;
+        }
+        self.recompute_search_matches();
         Ok(())
     }
 

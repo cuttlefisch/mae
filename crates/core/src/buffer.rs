@@ -385,6 +385,8 @@ pub struct BabelEditContext {
     /// Character range (ropey char-index, not byte offset) of the body
     /// within the source buffer.
     pub body_char_range: (usize, usize),
+    /// The source was reloaded from disk since: the ranges above are stale.
+    pub source_reloaded: bool,
     /// Block name (for status display).
     pub block_name: Option<String>,
     /// Language (for restoring context).

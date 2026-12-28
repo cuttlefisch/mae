@@ -1441,6 +1441,17 @@ impl Editor {
         }
     }
 
+    /// The buffer visiting `path`, compared as resolved paths: two files with
+    /// one name in different directories are different buffers, and a buffer
+    /// still visits its path when the file or its directory has left the disk.
+    pub fn buffer_visiting(&self, path: &Path) -> Option<usize> {
+        let resolved = crate::workspace_trust::resolve(path);
+        self.buffers.iter().position(|b| {
+            b.file_path()
+                .is_some_and(|p| crate::workspace_trust::resolve(p) == resolved)
+        })
+    }
+
     /// Opens a file and returns its buffer index without modifying the window manager focus.
     /// If the file is already open, it just returns that buffer's index.
     ///
@@ -1448,15 +1459,6 @@ impl Editor {
     /// file cannot be opened, rather than swallowing the failure into `status_msg` for a
     /// caller to sniff later (ADR-086) — `status_msg` is still set for the UI, but it is
     /// no longer the only signal a caller has to decide success.
-    /// The buffer visiting `path`, compared as canonical paths: two files with
-    /// one name in different directories are different buffers.
-    pub fn buffer_visiting(&self, path: &Path) -> Option<usize> {
-        let canonical = path.canonicalize().ok()?;
-        self.buffers.iter().position(|b| {
-            b.file_path().and_then(|p| p.canonicalize().ok()).as_ref() == Some(&canonical)
-        })
-    }
-
     pub fn open_file_hidden(&mut self, path: impl AsRef<Path>) -> Result<usize, String> {
         let path = path.as_ref();
 

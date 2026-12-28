@@ -1355,26 +1355,34 @@ impl Editor {
     }
 }
 
-/// The ex `:rename` and `:copy` effects, split out of `execute_command`
-/// (#969 added their write refusals, which the per-function ratchet counts).
 /// Whether `topic` is one plain file name, safe to join to the help directory.
-///
-/// The component check is the general rule. On Windows `C:x` is a
-/// drive-relative path whose `join` discards the base; other platforms read it
-/// as an ordinary name, so `:` is refused everywhere to give one rule (it also
-/// names an NTFS stream).
 pub(super) fn is_topic_name(topic: &str) -> bool {
+    is_topic_name_on(topic, cfg!(windows))
+}
+
+/// [`is_topic_name`] under Windows' file name rules or the others'.
+///
+/// A `:` is an ordinary character, as in the KB id `concept:x`, except where a
+/// file name cannot hold one (Windows, where it names an NTFS stream). A
+/// leading drive spec is refused everywhere: on Windows `join` with `C:x`
+/// discards the base.
+pub(super) fn is_topic_name_on(topic: &str, windows: bool) -> bool {
+    let drive = matches!(topic.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic());
     let mut parts = std::path::Path::new(topic).components();
     let one_name = matches!(
         (parts.next(), parts.next()),
         (Some(std::path::Component::Normal(name)), None) if name == topic
     );
     one_name
-        && !topic.contains(['/', '\\', ':'])
+        && !drive
+        && !(windows && topic.contains(':'))
+        && !topic.contains(['/', '\\', '\0'])
         && !topic.contains("..")
         && !topic.starts_with('.')
 }
 
+/// The ex `:rename` and `:copy` effects, split out of `execute_command`
+/// (#969 added their write refusals, which the per-function ratchet counts).
 impl Editor {
     /// `:rename <new-path>`: move the active buffer's file. An AI-originated
     /// rename is a write at both ends, so both are refused like a save (#969).

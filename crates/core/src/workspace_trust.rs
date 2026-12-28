@@ -53,7 +53,7 @@ pub fn trust_file_path() -> Option<PathBuf> {
 
 /// Resolve a path to its canonical form for comparison, tolerating non-existence;
 /// the path as written when it cannot be resolved.
-fn resolve(path: &Path) -> PathBuf {
+pub(crate) fn resolve(path: &Path) -> PathBuf {
     try_resolve(path).unwrap_or_else(|| path.to_path_buf())
 }
 
