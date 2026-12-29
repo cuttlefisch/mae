@@ -50,6 +50,22 @@ pub enum PermissionTier {
 }
 
 impl PermissionTier {
+    /// The permission floor for a tool that declares no tier (an untiered tool,
+    /// or one absent from the dispatch list). An untiered tool is **not** a
+    /// trusted tool, so it fails *closed* to the most restrictive tier. Both
+    /// enforcement paths share this one value so the same untiered tool can
+    /// never be gated more weakly at one than at the other: `tool_dispatch`'s
+    /// enforcement point and `decide_and_present`'s interactive path both
+    /// `unwrap_or(UNTIERED_FLOOR)`, and the session gate's own default matches.
+    ///
+    /// @ai-caution: [permission] Keep this at `Privileged` (fail-closed). Until
+    /// 2026-12 `tool_dispatch` defaulted an untiered tool to `Write` while the
+    /// interactive path and the session gate used `Privileged` — so on a
+    /// non-interactive surface with a generous ceiling (external MCP,
+    /// `auto_approve_tier = shell`) an untiered tool AUTO-RAN at Write instead
+    /// of being gated (#590).
+    pub const UNTIERED_FLOOR: PermissionTier = PermissionTier::Privileged;
+
     /// The canonical config spelling of this tier — the one
     /// `mae::config::parse_permission_tier` round-trips and the one a denial
     /// message should name, so a user can paste it straight back into

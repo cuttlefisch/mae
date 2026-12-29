@@ -83,12 +83,19 @@ fn execute_tool_dispatch_body(
     // that carries the permission tier, and `execute_command` is a Write-tier
     // passthrough to `dispatch_builtin` whose real blast radius is the tier of
     // the command it was handed. `effective_tier` only ever raises.
+    //
+    // An untiered tool (no declared tier, or absent from the list) is not a
+    // trusted tool: it fails closed to `UNTIERED_FLOOR` (Privileged), the same
+    // floor `decide_and_present` and the session gate use, so this enforcement
+    // point never gates an untiered tool more weakly than the human was shown
+    // it — which on a non-interactive surface with a generous ceiling let an
+    // untiered tool auto-run at Write (#590).
     let permission = crate::tools::effective_tier(
         &call.name,
         &call.arguments,
         tool_def
             .and_then(|t| t.permission)
-            .unwrap_or(PermissionTier::Write),
+            .unwrap_or(PermissionTier::UNTIERED_FLOOR),
     );
 
     // 1b. Validate arguments against schema
