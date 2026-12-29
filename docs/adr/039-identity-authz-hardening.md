@@ -40,6 +40,15 @@ the victim emits plaintext). It is recorded as a **signed, owner-authored `SetEn
 path is **fail-closed** — once the signed log asserts E2e, a writer **never** authors plaintext for that KB.
 Grounded in: MLS binds the ciphersuite into the signed GroupContext (RFC 9420).
 
+*Amendment (2026-12-25, #1111).* The switch is the owner's signed op **of this KB**: a
+`SetEncryption` signed for another KB of the same owner does not count (ADR-026 Amendment 1). The
+collection's flag is display only: a daemon refuses a write that sets it where the KB's anchor is
+known and the signed log does not hold the owner's switch, and every decision that grants or skips a
+check because a KB is E2E (the published view's reader test, the node field-type check, the title
+blank) reads the signed log alone. The owner's switch writes the genesis it needs whenever the KB
+has no owner-signed genesis, not only on an empty log, so a member's op (a self-`Rebind` on a log
+with no genesis) can never leave a KB its owner cannot switch.
+
 ### D3 — E2e ⇒ SingleOwner governance (F4 / N2)
 
 Content-key authority is rooted at the genesis owner. Under `Governance::Quorum` a quorum can remove the

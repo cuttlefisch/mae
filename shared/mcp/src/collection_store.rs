@@ -121,13 +121,15 @@ mod tests {
 
     // A fresh, per-test directory (tests run in parallel — each needs its OWN dir, never a
     // shared/address-derived path).
-    fn tmp(test: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("mae-cs-{test}"))
+    fn tmp(test: &str) -> (tempfile::TempDir, PathBuf) {
+        let guard = tempfile::tempdir().unwrap();
+        let dir = guard.path().join(format!("mae-cs-{test}"));
+        (guard, dir)
     }
 
     #[test]
     fn save_load_round_trips_arbitrary_kb_ids() {
-        let dir = tmp("roundtrip");
+        let (_dir_guard, dir) = tmp("roundtrip");
         let _ = std::fs::remove_dir_all(&dir);
         // ids with bytes a sanitizer would mangle — hex naming must survive them.
         let cases: &[(&str, &[u8])] = &[
@@ -144,7 +146,7 @@ mod tests {
 
     #[test]
     fn load_all_returns_every_persisted_collection() {
-        let dir = tmp("loadall");
+        let (_dir_guard, dir) = tmp("loadall");
         let _ = std::fs::remove_dir_all(&dir);
         save(&dir, "alpha", b"a").unwrap();
         save(&dir, "beta/two", b"bb").unwrap();
@@ -163,7 +165,7 @@ mod tests {
 
     #[test]
     fn load_absent_is_none_and_remove_is_idempotent() {
-        let dir = tmp("absent");
+        let (_dir_guard, dir) = tmp("absent");
         let _ = std::fs::remove_dir_all(&dir);
         assert!(load(&dir, "nope").is_none());
         assert!(load_all(&dir).is_empty(), "no dir ⇒ empty, not a panic");
@@ -176,7 +178,7 @@ mod tests {
 
     #[test]
     fn load_all_ignores_foreign_files() {
-        let dir = tmp("foreign");
+        let (_dir_guard, dir) = tmp("foreign");
         let _ = std::fs::remove_dir_all(&dir);
         save(&dir, "real", b"ok").unwrap();
         std::fs::write(dir.join("not-hex.kbc"), b"junk").unwrap(); // bad stem
@@ -192,7 +194,7 @@ mod tests {
 
     #[test]
     fn save_is_atomic_a_stale_tmp_never_shadows_the_committed_op_log() {
-        let dir = tmp("atomic");
+        let (_dir_guard, dir) = tmp("atomic");
         let _ = std::fs::remove_dir_all(&dir);
         // Commit a real snapshot.
         save(&dir, "kbA", b"committed-v1").unwrap();

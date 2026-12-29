@@ -7,7 +7,7 @@ use crate::membership::MembershipAction;
 fn oplog_append_read_roundtrips_and_verifies() {
     let (secret, pubkey, owner_fp) = oplog_keypair(1);
     let mut coll = KbCollectionDoc::new_owned("KB", &owner_fp, "alice");
-    assert!(coll.oplog_head().is_none(), "empty log has no head");
+    assert!(coll.oplog_head("KB").is_none(), "empty log has no head");
 
     // Genesis: the owner admits themselves (self-signed).
     let op = coll.build_membership_op(
@@ -25,7 +25,7 @@ fn oplog_append_read_roundtrips_and_verifies() {
     let sig = op.sign(&secret);
     coll.append_signed_op(&op, &sig, &pubkey);
 
-    let ops = coll.oplog_ops();
+    let ops = coll.oplog_ops("KB");
     assert_eq!(ops.len(), 1);
     let rec = &ops[0];
     assert!(rec.verify_signed(), "round-tripped record verifies");
@@ -34,7 +34,7 @@ fn oplog_append_read_roundtrips_and_verifies() {
     assert!(rec.op.can_invite);
     assert_eq!(rec.op.kb_id, "KB");
     assert_eq!(
-        coll.oplog_head(),
+        coll.oplog_head("KB"),
         Some(rec.chain_hash()),
         "head is the lone op"
     );
@@ -67,7 +67,7 @@ fn oplog_head_advances_along_the_chain() {
     let gsig = g.sign(&osec);
     coll.append_signed_op(&g, &gsig, &opub);
     let ghash = g.chain_hash(&gsig);
-    assert_eq!(coll.oplog_head(), Some(ghash.clone()));
+    assert_eq!(coll.oplog_head("KB"), Some(ghash.clone()));
 
     // Owner admits bob; the new op chains off the genesis head.
     let a = coll.build_membership_op(
@@ -86,7 +86,7 @@ fn oplog_head_advances_along_the_chain() {
     coll.append_signed_op(&a, &asig, &opub);
     assert_eq!(coll.oplog_len(), 2);
     assert_eq!(
-        coll.oplog_head(),
+        coll.oplog_head("KB"),
         Some(a.chain_hash(&asig)),
         "head advanced to the admit"
     );
@@ -152,7 +152,7 @@ fn oplog_concurrent_appends_converge_as_a_set() {
     assert_eq!(a.oplog_len(), 3);
     assert_eq!(b.oplog_len(), 3);
     // The deterministic head pick (highest-hash tip) agrees on both peers.
-    assert_eq!(a.oplog_head(), b.oplog_head());
+    assert_eq!(a.oplog_head("KB"), b.oplog_head("KB"));
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn oplog_record_with_mismatched_pubkey_fails_verify() {
     let sig = op.sign(&osec);
     coll.append_signed_op(&op, &sig, &mpub); // wrong pubkey stored
 
-    let ops = coll.oplog_ops();
+    let ops = coll.oplog_ops("KB");
     assert_eq!(ops.len(), 1);
     assert!(
         !ops[0].verify_signed(),

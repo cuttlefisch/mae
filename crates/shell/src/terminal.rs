@@ -1084,6 +1084,7 @@ mod tests {
         // other test that happens to read $SHELL (only `path.rs`'s
         // `test_pull_path_from_shell`, which makes a loose assertion
         // tolerant of this value).
+        let env_lock = mae_effect_sandbox::lock_env();
         let prev_shell = std::env::var("SHELL").ok();
         std::env::set_var("SHELL", "/bin/bash");
         let mut extra_env = std::collections::HashMap::new();
@@ -1100,6 +1101,7 @@ mod tests {
             Some(s) => std::env::set_var("SHELL", s),
             None => std::env::remove_var("SHELL"),
         }
+        drop(env_lock);
         let mut term = spawn_result.expect("failed to spawn agent terminal");
 
         // The shell-rc-set env var must reach the agent-shell target process.

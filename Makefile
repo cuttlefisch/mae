@@ -89,7 +89,7 @@ ICON_FILE    := assets/mae.svg
 	all build build-tui build-daemon dev run \
 	install install-tui install-all install-upgrade install-vscode uninstall \
 	install-daemon install-daemon-service \
-	test test-tui test-daemon test-effects test-nextest test-nextest-release test-daemon-nextest \
+	test test-tui test-daemon test-effects test-leftovers test-nextest test-nextest-release test-daemon-nextest \
 	test-scheme test-scheme-all test-scheme-ci test-scheme-crdt test-scheme-editor \
 	test-scheme-collab-local test-scheme-r7rs \
 	test-collab-e2e-all test-collab-mtls-e2e test-collab-membership-e2e \
@@ -389,6 +389,13 @@ test:
 ## looking at `git status` afterwards, which nothing did. This is that look.
 test-effects:
 	@./scripts/check-test-effects.sh $(MAKE) --no-print-directory test
+
+## test-leftovers: run the suite with a fresh TMPDIR and FAIL if it left files
+## there, new /tmp/mae* entries, or a dirty working tree. Start from a clean
+## tree. LEFTOVERS_CMD= checks another command.
+LEFTOVERS_CMD ?= $(MAKE) --no-print-directory test
+test-leftovers:
+	@./scripts/check-test-leftovers.sh $(LEFTOVERS_CMD)
 
 ## test-daemon: run daemon workspace tests
 test-daemon:
@@ -775,12 +782,17 @@ lint-shell:
 lint-yaml:
 	yamllint -c .yamllint.yml .github/workflows/ deploy/
 
+## lint-workflows: every action in the workflows is pinned to a commit SHA
+lint-workflows:
+	./scripts/check-workflow-pins-test.sh
+	./scripts/check-workflow-pins.sh
+
 ## lint-deploy: ansible-lint the deployment role at the production profile
 lint-deploy:
 	cd deploy/ansible && ansible-lint .
 
-## lint-all: every non-Rust linter (shell + yaml + ansible)
-lint-all: lint-shell lint-yaml lint-deploy
+## lint-all: every non-Rust linter (shell + yaml + workflow pins + ansible)
+lint-all: lint-shell lint-yaml lint-workflows lint-deploy
 
 ## test-deploy: prove the deployment role's safety checks refuse bad configs
 test-deploy:
@@ -796,16 +808,11 @@ clean-cache:
 	rm -rf target/*/incremental daemon/target/*/incremental
 	@echo "Reclaimed incremental caches (both workspaces)."
 
-## prune-artifacts: delete cargo build artifacts older than DAYS (default 7) across
-## every target dir in the repo. The complement to clean-cache: that target reclaims
-## INCREMENTAL sessions (now off by default), this one reclaims the stale TEST
-## BINARIES cargo never garbage-collects — a new hash-suffixed binary per changed
-## rebuild, with the previous one left behind forever. That is what kept growing
-## after incremental was disabled. Measured 2026-08-05: 101 GB total, 52 GB of it
-## older than a week, 38 GB in daemon/target/debug/deps alone (the daemon is a
-## separate workspace per ADR-014, so it builds its own full-debuginfo copy of every
-## dependency). Safe by construction: cargo rebuilds whatever is missing, so
-## over-pruning costs time, never correctness. Use DRY=1 to preview.
+## prune-artifacts: remove superseded cargo artifacts older than DAYS (default 7); DRY=1 previews
+## Safe to run at any time: it holds cargo's build locks, always keeps the newest
+## unit of each crate and artifact type, and removes only older ones past DAYS.
+## scripts/prune-build-artifacts.sh says how it decides and what it cannot know.
+## The complement to clean-cache, which drops incremental sessions.
 prune-artifacts:
 	@./scripts/prune-build-artifacts.sh $(if $(DRY),-n,) -d $(or $(DAYS),7)
 

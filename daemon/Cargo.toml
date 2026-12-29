@@ -1,6 +1,6 @@
 [package]
 name = "mae-daemon"
-version = "0.14.344"
+version = "0.14.346"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "MAE daemon — background KB persistence, maintenance, collaboration, and services"
@@ -215,6 +215,50 @@ harness = false
 # REMOVE THIS BLOCK (both workspaces) when #644 lands upstream and yrs releases it.
 [patch.crates-io]
 yrs = { git = "https://github.com/cuttlefisch/y-crdt", rev = "40a08982b4e95fe8d06c84e4df5a5713eca11c25" }
+
+# Full debuginfo was 66-69% of each daemon test binary (line tables about 6%) and
+# a worktree's target/ about 38 GB. Line tables keep file:line in backtraces.
+# Debugger session: CONTRIBUTING.md, "Debug information". Pinned by
+# tools/audit-metrics/tests/build_profile.rs.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# The shared/ crates are not members of this workspace, so "*" matches them too.
+[profile.dev.package.mae-crypto]
+debug = "line-tables-only"
+
+[profile.dev.package.mae-effect-sandbox]
+debug = "line-tables-only"
+
+[profile.dev.package.mae-kb]
+debug = "line-tables-only"
+
+[profile.dev.package.mae-kbtypes]
+debug = "line-tables-only"
+
+[profile.dev.package.mae-mcp]
+debug = "line-tables-only"
+
+[profile.dev.package.mae-names]
+debug = "line-tables-only"
+
+[profile.dev.package.mae-org]
+debug = "line-tables-only"
+
+[profile.dev.package.mae-site]
+debug = "line-tables-only"
+
+[profile.dev.package.mae-sync]
+debug = "line-tables-only"
+
+[profile.dev.package.mae-syntax]
+debug = "line-tables-only"
+
+[profile.dev.package.mae-verify]
+debug = "line-tables-only"
 
 # The listener tests mint a fresh 2048-bit RSA identity-provider key per test
 # (never a shared one: principle #14), and unoptimised prime generation takes

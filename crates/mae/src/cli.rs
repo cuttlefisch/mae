@@ -781,9 +781,11 @@ fn open_primary_store_for_test_mode(editor: &mut Editor) {
 
 /// The `--test` editor: headless, with the user's config.toml theme, or (a
 /// hermetic `--clean` run, hermetic.rs) with defaults only.
-fn test_mode_editor(hermetic: bool) -> Editor {
+pub(crate) fn test_mode_editor(hermetic: bool) -> Editor {
     let mut editor = Editor::new();
     editor.clean_mode = hermetic;
+    // A test opens fixture files; they are not the user's projects.
+    editor.record_projects = false;
     let (app_config, _) = if hermetic {
         (config::Config::default(), None)
     } else {
@@ -849,7 +851,7 @@ pub(crate) fn handle_test_mode(args: &[String]) -> io::Result<()> {
         .cloned()
         .unwrap_or_else(|| {
             eprintln!("mae: --test requires a PATH argument (file or directory)");
-            std::process::exit(2);
+            crate::hermetic::exit(2);
         });
 
     let test_filter = args
@@ -870,7 +872,7 @@ pub(crate) fn handle_test_mode(args: &[String]) -> io::Result<()> {
         Ok(None) => {}
         Err(e) => {
             eprintln!("mae: {e}");
-            std::process::exit(2);
+            crate::hermetic::exit(2);
         }
     }
 
@@ -880,7 +882,7 @@ pub(crate) fn handle_test_mode(args: &[String]) -> io::Result<()> {
         Ok(rt) => rt,
         Err(e) => {
             eprintln!("mae: scheme runtime init failed: {}", e.message);
-            std::process::exit(2);
+            crate::hermetic::exit(2);
         }
     };
 

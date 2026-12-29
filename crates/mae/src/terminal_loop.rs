@@ -308,10 +308,6 @@ pub(crate) async fn run_terminal_loop(
                 if let Err(e) = save_history_on_exit(editor) {
                     error!(error = %e, "failed to save history");
                 }
-                // Save persistent project list
-                if let Some(data_dir) = editor.mae_data_dir() {
-                    crate::bootstrap::save_project_list_on_exit(editor, &data_dir);
-                }
             }
 
             // If debug mode is enabled, save a tombstone dump.

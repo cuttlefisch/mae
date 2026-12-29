@@ -2863,7 +2863,8 @@ mod tests {
     fn help_edit_source_opens_file() {
         let mut e = Editor::new();
         // Insert a node with a source file
-        let tmp = std::env::temp_dir().join("mae-test-edit-source.org");
+        let tmp_guard = tempfile::tempdir().unwrap();
+        let tmp = tmp_guard.path().join("mae-test-edit-source.org");
         std::fs::write(&tmp, "test content").unwrap();
         let node = mae_kb::Node::new(
             "user:src-test",

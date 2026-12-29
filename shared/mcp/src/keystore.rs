@@ -433,7 +433,8 @@ mod tests {
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::Arc;
 
-        let dir = std::env::temp_dir().join("mae-keystore-toctou");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae-keystore-toctou");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("secret.key");
         let _ = std::fs::remove_file(&path);
@@ -486,7 +487,8 @@ mod tests {
     fn rewriting_a_preexisting_world_readable_secret_tightens_it() {
         use std::os::unix::fs::PermissionsExt;
 
-        let dir = std::env::temp_dir().join("mae-keystore-preexisting");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae-keystore-preexisting");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("legacy.key");
         std::fs::write(&path, "old").unwrap();
@@ -724,7 +726,10 @@ mod tests {
 
     #[test]
     fn load_optional_missing_is_none() {
-        let path = std::env::temp_dir().join("mae-ks-does-not-exist-xyz/trusted_keys");
+        let path_guard = tempfile::tempdir().unwrap();
+        let path = path_guard
+            .path()
+            .join("mae-ks-does-not-exist-xyz/trusted_keys");
         assert!(load_optional(&path).unwrap().is_none());
     }
 }

@@ -13,6 +13,7 @@
 
 use super::*;
 use mae_kb::federation::{IngestPolicy, KbInstance, KbInstanceKind};
+use mae_kb::watch::{OrgChange, OrgDirWatcher};
 
 use super::super::daily::DailyBacking;
 
@@ -640,6 +641,30 @@ fn drain_until(editor: &mut Editor, done: impl Fn(&Editor) -> bool) -> bool {
     false
 }
 
+/// Wait until the OS watcher has delivered what happened in `dir` so far, then
+/// drain the editor once: a barrier for asserting that an event did nothing.
+///
+/// One OS watcher and one channel serve every registration in the process,
+/// routed in arrival order, and events within a directory arrive in the order
+/// they happened. So once `probe`, a second registration on `dir`, reports the
+/// marker file written here, every earlier event is queued for the KB's too.
+fn drain_past(editor: &mut Editor, dir: &std::path::Path, probe: &OrgDirWatcher, marker: &str) {
+    std::fs::write(dir.join(marker), "#+title: marker\n").unwrap();
+    let deadline = std::time::Instant::now() + super::WATCHER_EVENT_DEADLINE;
+    while !probe
+        .drain()
+        .iter()
+        .any(|c| matches!(c, OrgChange::Upserted(p) if p.file_name() == Some(marker.as_ref())))
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the watcher never delivered {marker}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    editor.drain_kb_watchers();
+}
+
 /// **Deleting a detached KB's stale `.org` archive must not delete its nodes.**
 ///
 /// `drain_kb_watchers` had no `allows_ingest` check anywhere in it, and its
@@ -685,8 +710,16 @@ fn deleting_an_archive_deletes_nodes_only_while_attached() {
         .registry
         .set_ingest_policy("WatchTest", IngestPolicy::StoreIsTruth);
 
+    let probe = OrgDirWatcher::new(dir.path()).unwrap();
+    drain_past(&mut editor, dir.path(), &probe, "before.org");
+    let dropped = editor.kb.watcher_stats.events_suppressed;
+
     std::fs::remove_file(dir.path().join("note.org")).unwrap();
-    drain_until(&mut editor, |_| false); // drain for the full window
+    drain_past(&mut editor, dir.path(), &probe, "after.org");
+    assert!(
+        editor.kb.watcher_stats.events_suppressed >= dropped + 2,
+        "the deletion and the marker must both have reached the drain"
+    );
     assert!(
         editor.kb.instances[&uuid].get("note-a").is_some(),
         "the node must survive its stale archive being deleted — the store is          the source of truth for a detached KB"
@@ -705,12 +738,20 @@ fn editing_a_detached_archive_does_not_overwrite_the_store() {
         .registry
         .set_ingest_policy("WatchTest", IngestPolicy::StoreIsTruth);
 
+    let probe = OrgDirWatcher::new(dir.path()).unwrap();
+    drain_past(&mut editor, dir.path(), &probe, "before.org");
+    let dropped = editor.kb.watcher_stats.events_suppressed;
+
     std::fs::write(
         dir.path().join("note.org"),
         ":PROPERTIES:\n:ID: note-a\n:END:\n#+title: note-a\n\nEDITED STALE ARCHIVE.\n",
     )
     .unwrap();
-    drain_until(&mut editor, |_| false);
+    drain_past(&mut editor, dir.path(), &probe, "after.org");
+    assert!(
+        editor.kb.watcher_stats.events_suppressed >= dropped + 2,
+        "the edit and the marker must both have reached the drain"
+    );
 
     // Assert on what the edit DID, not on the body's exact shape — registration
     // stores the file's text including its drawer, which is a separate concern.

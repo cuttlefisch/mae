@@ -489,6 +489,31 @@ mod tests {
         (tmp, db_path)
     }
 
+    /// Read the guidance from the store built in `built` and nowhere else: a
+    /// system KB resolves to an override variable or the cache-built store
+    /// before the data dir, so both are pointed away from the user's own.
+    fn read_built_guidance(built: &Path, guidance_kb: &str) -> Option<String> {
+        let _lock = mae_effect_sandbox::lock_env();
+        let vars = [
+            "XDG_CACHE_HOME",
+            "MAE_PRACTICES_KB_PATH",
+            "MAE_DEVPRACTICES_KB_PATH",
+        ];
+        let saved = vars.map(|k| (k, std::env::var_os(k)));
+        for k in vars {
+            std::env::remove_var(k);
+        }
+        std::env::set_var("XDG_CACHE_HOME", built.join("cache"));
+        let ctx = read_guidance_kb_context(built, guidance_kb);
+        for (k, v) in saved {
+            match v {
+                Some(v) => std::env::set_var(k, v),
+                None => std::env::remove_var(k),
+            }
+        }
+        ctx
+    }
+
     /// Issue #370, end-to-end against the REAL shipped asset (not a
     /// synthetic store): once `assets/mae-practices.cozo` is registered as
     /// a federated instance named "MaePractices" — exactly what
@@ -505,7 +530,7 @@ mod tests {
 
         // No registry row: MaePractices is a system KB, resolved from the
         // catalog. Seeding a row would test the path that no longer exists.
-        let ctx = read_guidance_kb_context(built.path(), "MaePractices")
+        let ctx = read_built_guidance(built.path(), "MaePractices")
             .expect("the real practices KB's index node must resolve");
         assert!(ctx.contains("MaePractices"));
         assert!(
@@ -531,7 +556,7 @@ mod tests {
     fn read_guidance_kb_context_resolves_the_real_shipped_devpractices_kb() {
         let (built, _db_path) = build_real_guidance_kb("devpractices");
 
-        let ctx = read_guidance_kb_context(built.path(), "DevPractices")
+        let ctx = read_built_guidance(built.path(), "DevPractices")
             .expect("the real DevPractices KB's index node must resolve");
         assert!(ctx.contains("DevPractices"));
         assert!(

@@ -1,7 +1,7 @@
 //! Real subprocess e2e for L3c of the epic's issue-closure pass (#380,
 //! ADR-055's soak-test DoD item) -- **honestly scoped down** from the
 //! literal "multi-hour CI job, RSS/fd sampled over time" requirement to
-//! something that actually fits per-PR CI: ~70s of real connect/disconnect
+//! something that fits one run of the (non-gating) perf workflow: ~70s of real connect/disconnect
 //! churn (simulating many short-lived VS Code sessions) with RSS/fd sampled
 //! every few seconds, asserting the growth trend stays bounded.
 //!
@@ -95,6 +95,7 @@ async fn one_connect_disconnect_cycle(socket_path: &Path, call_id: u64) {
 }
 
 #[tokio::test]
+#[ignore = "soak: a 70 s resource-growth measurement, non-gating, run by the perf workflow (.github/workflows/perf.yml)"]
 async fn sustained_connect_disconnect_churn_shows_bounded_rss_and_fd_growth() {
     let tmp = tempfile::tempdir().unwrap();
     let project_root = tmp.path().join("project");

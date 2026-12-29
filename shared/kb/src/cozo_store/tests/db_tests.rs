@@ -232,6 +232,10 @@ mod retry_on_transient_sqlite_busy_tests {
     /// added coverage.
     const TEST_DEADLINE: std::time::Duration = std::time::Duration::from_millis(200);
 
+    /// Half the production deadline: exceeding it means the short test deadline
+    /// was not the one in force, however loaded the machine is.
+    const HANG_BOUND: std::time::Duration = std::time::Duration::from_secs(10);
+
     #[test]
     fn gives_up_after_the_bounded_retry_budget_on_persistent_contention() {
         let attempts = AtomicU32::new(0);
@@ -256,11 +260,8 @@ mod retry_on_transient_sqlite_busy_tests {
             "must have actually retried at least once before giving up, not fail on the first \
              attempt like the unrelated-panic case does"
         );
-        // Generous upper bound (deadline + one worst-case 8ms sleep + scheduling
-        // slack), never a lower bound on real elapsed time -- the point is
-        // "bounded, not infinite," not pinning an exact duration.
         assert!(
-            elapsed < TEST_DEADLINE + std::time::Duration::from_millis(500),
+            elapsed < HANG_BOUND,
             "must give up within the documented deadline budget, took {elapsed:?}"
         );
     }
@@ -285,7 +286,7 @@ mod retry_on_transient_sqlite_busy_tests {
             "must have actually retried at least once before giving up"
         );
         assert!(
-            elapsed < TEST_DEADLINE + std::time::Duration::from_millis(500),
+            elapsed < HANG_BOUND,
             "must give up within the documented deadline budget, took {elapsed:?}"
         );
     }

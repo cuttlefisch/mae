@@ -1,5 +1,10 @@
 # cargo-nextest configuration for the daemon workspace.
 
+[profile.default]
+# A test running past 30 s is reported as SLOW so it is visible; it is not
+# killed (a terminate-after in an override still applies).
+slow-timeout = { period = "30s" }
+
 # The profile mae-mutate runs every test under (mutants/runners.toml passes
 # `--profile mutate`). A mutant can make a guarding test HANG instead of fail;
 # without a limit it held a queue slot until the job time limit. nextest

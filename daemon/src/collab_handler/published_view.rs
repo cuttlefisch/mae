@@ -203,7 +203,11 @@ pub(crate) async fn is_reader(
     if !matches!(read.await, Ok(AccessDecision::Allow)) {
         return false;
     }
-    if kb_is_e2e(doc_store, kb_id, &coll).await {
+    // E2E by the owner's signed switch only (#1111 review): this decision GRANTS
+    // (a full member's view to a viewer), so the unsigned flag, which any writer
+    // of the collection can set, must not make it. A KB review serves holds no
+    // ciphertext the reader would need anyway.
+    if doc_store.signed_e2e(kb_id, &coll).await {
         return false;
     }
     published_only(doc_store, kb_id, caller).await

@@ -197,7 +197,8 @@ fn inject_and_read_editor_state() {
 
 #[test]
 fn load_file_works() {
-    let dir = std::env::temp_dir().join("mae_test_scheme_load");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_scheme_load");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("test.scm");
     std::fs::write(&path, r#"(define-key "normal" "Q" "my-custom-save")"#).unwrap();
@@ -1485,7 +1486,14 @@ fn file_exists_false() {
 #[test]
 fn read_file_works() {
     let mut rt = new_runtime();
-    let test_path = "/tmp/mae_test_read_file.txt";
+    let test_path_guard = tempfile::tempdir().unwrap();
+    let test_path_owned = test_path_guard
+        .path()
+        .join("mae_test_read_file.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let test_path = test_path_owned.as_str();
     std::fs::write(test_path, "test content").unwrap();
     let result = rt.eval(&format!(r#"(read-file "{}")"#, test_path)).unwrap();
     assert_eq!(result, "test content");
@@ -1614,7 +1622,8 @@ fn require_already_loaded_is_noop() {
 
 #[test]
 fn require_feature_loads_and_provides() {
-    let dir = std::env::temp_dir().join("mae_test_require");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_require");
     let _ = std::fs::create_dir_all(&dir);
     std::fs::write(dir.join("test-pkg.scm"), r#"(provide-feature "test-pkg")"#).unwrap();
 
@@ -2463,7 +2472,8 @@ fn kb_register_from_scheme_imports_a_real_org_directory() {
 
 #[test]
 fn kb_export_subgraph_html_from_scheme_writes_the_file() {
-    let dir = std::env::temp_dir().join("mae_test_kb_export_subgraph_html");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_kb_export_subgraph_html");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("index_export.html");
     let _ = std::fs::remove_file(&path);
@@ -2516,7 +2526,10 @@ fn kb_export_subgraph_html_from_scheme_reports_a_missing_seed_id_via_status() {
 
 #[test]
 fn kb_export_subgraph_html_from_scheme_with_node_cap_and_guidance_ids() {
-    let dir = std::env::temp_dir().join("mae_test_kb_export_subgraph_html_guidance");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard
+        .path()
+        .join("mae_test_kb_export_subgraph_html_guidance");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("guidance_export.html");
     let translations_path = dir.join("empty_translations.json");
@@ -2568,7 +2581,10 @@ fn kb_export_subgraph_html_from_scheme_with_node_cap_and_guidance_ids() {
 
 #[test]
 fn kb_export_subgraph_html_from_scheme_with_chord_config_alist_override() {
-    let dir = std::env::temp_dir().join("mae_test_kb_export_subgraph_html_chord_config");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard
+        .path()
+        .join("mae_test_kb_export_subgraph_html_chord_config");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("chord_config_export.html");
     let translations_path = dir.join("empty_translations.json");

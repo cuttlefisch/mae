@@ -137,7 +137,7 @@ pub(crate) async fn signed_membership_anchor(
         // the answer — a relay never substitutes its own list.
         return Some(anchor);
     }
-    coll.oplog_head()?;
+    coll.oplog_head(kb_id)?;
     let derived = doc_store
         .derived_membership(kb_id, coll, &anchor, now_unix())
         .await;
@@ -302,7 +302,8 @@ pub(crate) async fn kb_access_with_coll(
     //
     // @ai-caution: [security] This is the ONE place withdrawal is decided:
     // every HTTP read, WebSocket request, join, delivery and blob transfer
-    // asks this function. A check added in one transport's handler instead
+    // asks this function, and so does `review::owner_or_auditor_gate` for
+    // ADR-117 D9's auditor, with no principal. A check added in one transport's handler instead
     // leaves the others open (`mutants/kb-withdraw.toml`).
     if !matches!(decision, AccessDecision::Deny(_)) {
         match doc_store.kb_withdrawn(kb_id).await {
@@ -586,10 +587,13 @@ pub(crate) async fn owner_self_rebind_pairs(
     if after.apply_update(update).is_err() {
         return Vec::new();
     }
-    let before_hashes: HashSet<String> =
-        before.oplog_ops().iter().map(|o| o.chain_hash()).collect();
+    let before_hashes: HashSet<String> = before
+        .oplog_ops(kb_id)
+        .iter()
+        .map(|o| o.chain_hash())
+        .collect();
     let mut pairs = Vec::new();
-    for o in after.oplog_ops() {
+    for o in after.oplog_ops(kb_id) {
         if before_hashes.contains(&o.chain_hash()) {
             continue; // only NEW ops
         }
@@ -663,10 +667,14 @@ pub(crate) async fn verify_member_self_service_update(
     // recovery rotation — a registration cannot be smuggled into the same update to
     // self-authorize (the registration itself requires a primary signature, which the
     // recovering principal lacks).
-    let before_ops = before.oplog_ops();
+    // Every record, whichever KB it names: the append-only check covers them all,
+    // and a record signed for another KB is refused below, never stored as this
+    // KB's (it would count for nothing, `KbCollectionDoc::oplog_ops`, but a member
+    // has no business carrying it here).
+    let before_ops = before.oplog_ops_any_kb();
     let before_hashes: HashSet<String> = before_ops.iter().map(|o| o.chain_hash()).collect();
-    let registry = recovery_registry(&before_ops);
-    let after_ops = after.oplog_ops();
+    let registry = recovery_registry(&before.oplog_ops(kb_id));
+    let after_ops = after.oplog_ops_any_kb();
     let after_hashes: HashSet<String> = after_ops.iter().map(|o| o.chain_hash()).collect();
     // The membership op-log is APPEND-ONLY: for an anchored/E2e KB the authoritative
     // membership + governance + encryption are DERIVED from it (not the manifest roster this
@@ -691,6 +699,12 @@ pub(crate) async fn verify_member_self_service_update(
     let members = current_member_set(doc_store, kb_id, &before).await;
     let mut pairs = Vec::with_capacity(new_ops.len());
     for o in &new_ops {
+        if o.op.kb_id != kb_id {
+            return Err(format!(
+                "a membership op signed for KB '{}' is not KB '{kb_id}''s",
+                o.op.kb_id
+            ));
+        }
         match o.op.action {
             MembershipAction::Rebind => {
                 // Common successor validity (shapes a + c): well-formed, fingerprint-bound,

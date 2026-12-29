@@ -67,14 +67,18 @@ pub mod project_identity;
 pub mod propagation;
 #[cfg(test)]
 mod storage_feature_guard_tests;
-/// Test-only count of per-entry work done by `KnowledgeBase::search` (#961).
-/// Compiled out of non-test builds, so no release hot path pays for it.
+/// Test-only count of per-entry work done by `KnowledgeBase::search`,
+/// `search_ranked` and `related` (#961, #1102): corpus entries visited and
+/// links returned. Compiled out of non-test builds, so no release hot path pays for it.
 #[cfg(test)]
 pub(crate) mod search_work {
     use std::cell::Cell;
     thread_local!(static VISITS: Cell<u64> = const { Cell::new(0) });
     pub fn bump() {
-        VISITS.with(|v| v.set(v.get() + 1));
+        add(1);
+    }
+    pub fn add(n: usize) {
+        VISITS.with(|v| v.set(v.get() + n as u64));
     }
     pub fn take() -> u64 {
         VISITS.with(|v| v.replace(0))
@@ -2138,6 +2142,24 @@ impl KnowledgeBase {
         ids
     }
 
+    // @ai-caution: [kb-performance] Search and `related` walk the corpus only
+    // through `scan_lower`/`scan_nodes`: the gating linear-work tests count
+    // those visits. A raw `self.lower`/`self.nodes` scan there is invisible to
+    // them and only the non-gating growth ratios (perf.yml) would see it.
+    fn scan_lower(&self) -> impl Iterator<Item = (&String, &LowerCache)> {
+        self.lower.iter().inspect(|_| {
+            #[cfg(test)]
+            search_work::bump();
+        })
+    }
+
+    fn scan_nodes(&self) -> impl Iterator<Item = (&String, &Node)> {
+        self.nodes.iter().inspect(|_| {
+            #[cfg(test)]
+            search_work::bump();
+        })
+    }
+
     /// Case-insensitive substring search over title + body + tags + aliases.
     /// Returns matching ids sorted with title/alias matches before body matches.
     /// Falls back to fuzzy scoring when no substring matches are found.
@@ -2151,9 +2173,7 @@ impl KnowledgeBase {
         let q = query.to_lowercase();
         let mut title_hits = Vec::new();
         let mut body_hits = Vec::new();
-        for (id, cache) in self.lower.iter() {
-            #[cfg(test)]
-            search_work::bump();
+        for (id, cache) in self.scan_lower() {
             if cache.title.contains(&q)
                 || cache.lowered_id.contains(&q)
                 || cache.aliases.iter().any(|a| a.contains(&q))
@@ -2175,11 +2195,8 @@ impl KnowledgeBase {
         // Body is already covered by substring matching above.
         let query_chars: Vec<char> = q.chars().collect();
         let mut scored: Vec<(String, i64)> = self
-            .lower
-            .iter()
+            .scan_lower()
             .filter_map(|(id, cache)| {
-                #[cfg(test)]
-                search_work::bump();
                 let best = [&cache.lowered_id, &cache.title]
                     .into_iter()
                     .chain(cache.aliases.iter())
@@ -2288,7 +2305,7 @@ impl KnowledgeBase {
         let whole: Vec<char> = q.chars().collect();
 
         let mut scored: Vec<(String, f64)> = Vec::new();
-        for (id, cache) in self.lower.iter() {
+        for (id, cache) in self.scan_lower() {
             // The id's LOCAL part (after the last ':') is the node's canonical
             // "name" — e.g. `concept:buffer` -> `buffer`. Matching it lets a
             // query exact-match the node name even when the title is prefixed
@@ -2426,7 +2443,10 @@ impl KnowledgeBase {
     /// Returns link targets in document order. Dangling links (to missing
     /// nodes) are included — callers decide how to render them.
     pub fn links_from(&self, id: &str) -> Vec<String> {
-        self.nodes.get(id).map(|n| n.links()).unwrap_or_default()
+        let out = self.nodes.get(id).map(|n| n.links()).unwrap_or_default();
+        #[cfg(test)]
+        search_work::add(out.len());
+        out
     }
 
     /// Combined outgoing + incoming neighbors of a node, deduplicated,
@@ -2505,7 +2525,7 @@ impl KnowledgeBase {
         }
         // Shared tags — topical relatedness even without a graph edge.
         if !tags.is_empty() {
-            for (cid, cnode) in &self.nodes {
+            for (cid, cnode) in self.scan_nodes() {
                 if cid == id {
                     continue;
                 }
@@ -2839,6 +2859,8 @@ impl KnowledgeBase {
     pub fn links_to(&self, target: &str) -> Vec<String> {
         let mut v = self.links_in.get(target).cloned().unwrap_or_default();
         v.sort();
+        #[cfg(test)]
+        search_work::add(v.len());
         v
     }
 
@@ -3667,6 +3689,66 @@ mod tests {
                 "{query}: search work grew {w_small} -> {w_large} for {size_ratio}x nodes; \
                  linear is {size_ratio}x, quadratic {}x",
                 size_ratio * size_ratio
+            );
+        }
+    }
+
+    /// `search_ranked` visits each entry once per pass: one pass for a single
+    /// term, two (strict, then soft-AND) for several (#1102).
+    #[test]
+    fn search_ranked_work_grows_linearly_not_quadratically() {
+        let (small_n, large_n) = (500usize, 8000usize);
+        let (small, large) = (kb_with_nodes(small_n), kb_with_nodes(large_n));
+        for (query, passes) in [
+            ("needle", 1u64),
+            ("generic title", 2),
+            ("zzqq-no-such-text", 1),
+        ] {
+            crate::search_work::take();
+            small.search_ranked(query, 20);
+            let w_small = crate::search_work::take();
+            large.search_ranked(query, 20);
+            let w_large = crate::search_work::take();
+            assert_eq!(w_small, passes * small_n as u64, "{query}: small work");
+            assert_eq!(w_large, passes * large_n as u64, "{query}: large work");
+        }
+    }
+
+    /// A ring of `n` nodes with a hub every 50, so every node's link degree is
+    /// the same whatever `n` is.
+    fn kb_ring_with_hubs(n: usize) -> KnowledgeBase {
+        let mut kb = KnowledgeBase::new();
+        for i in 0..n {
+            let body = format!(
+                "[[n:{}]] [[n:{}]] [[n:{}]]",
+                (i + 1) % n,
+                (i + 2) % n,
+                (i / 50) * 50
+            );
+            kb.insert(Node::new(format!("n:{i}"), "t", NodeKind::Note, body).with_tags(["shared"]));
+        }
+        kb
+    }
+
+    /// `related` does one tag scan of the corpus plus a link walk bounded by the
+    /// seed's neighbourhood: growing the corpus adds exactly one visit per added
+    /// node, for a hub seed and an ordinary one (#1102).
+    #[test]
+    fn related_work_grows_linearly_not_quadratically() {
+        let (small_n, large_n) = (500usize, 8000usize);
+        let (small, large) = (kb_ring_with_hubs(small_n), kb_ring_with_hubs(large_n));
+        for seed in ["n:0", "n:125"] {
+            crate::search_work::take();
+            assert_eq!(small.related(seed, 10).len(), 10);
+            let w_small = crate::search_work::take();
+            assert_eq!(large.related(seed, 10).len(), 10);
+            let w_large = crate::search_work::take();
+            // A counter that stopped counting fails here, not as "0 == 0".
+            assert!(w_small >= small_n as u64, "{seed}: small work {w_small}");
+            assert_eq!(
+                w_large,
+                w_small + (large_n - small_n) as u64,
+                "{seed}: related work grew {w_small} -> {w_large} for {small_n} -> {large_n} nodes"
             );
         }
     }

@@ -2,6 +2,41 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.14.346] - 2026-12-28
+
+
+
+
+### Daemon
+
+- An E2E switch is the owner's signed op for that KB (#1111) ([6336a13](https://github.com/cuttlefisch/mae/commit/6336a130cc6d54e1fc5d4b0fa99b6d2f4e07e008))
+
+### E2e
+
+- Anchor on the owner's genesis, seed it on unrooted logs ([c105d68](https://github.com/cuttlefisch/mae/commit/c105d6831af7bc3313a91b96c8636e1f59d22919))
+- The re-wrap planner prefers the local identity's own genesis as its anchor ([9c35d0a](https://github.com/cuttlefisch/mae/commit/9c35d0a56f6c3d54b6f720ce3821227704e174cd))
+
+### Mutants
+
+- The re-wrap planner's anchor order, re-anchored first-genesis case ([ae4fecc](https://github.com/cuttlefisch/mae/commit/ae4feccfdae88448e0a64d78db5a07349c861123))
+
+## [0.14.345] - 2026-12-28
+
+
+
+
+### CI
+
+- *(release)* Publish from the Linux builds; attach macOS when it builds ([28bdea3](https://github.com/cuttlefisch/mae/commit/28bdea35bb063b22ddb075003d00e5605e07c1cf))
+
+### Miscellaneous
+
+- Bump version to 0.14.345 ([676fbfd](https://github.com/cuttlefisch/mae/commit/676fbfd957ce56ca75a7bb09ce4ccfcba5c1039d))
+
+### Mutants
+
+- Re-anchor four daemon mutants to the current code ([2b3f6c2](https://github.com/cuttlefisch/mae/commit/2b3f6c2981ae7d6815f7e7fcc517faf821f34149))
+
 ## [0.14.344] - 2026-12-25
 
 
@@ -20,6 +55,10 @@ All notable changes to this project will be documented in this file.
 ### Testing
 
 - *(kb)* The registry cooldown test stamps after the write, as production does ([1743cd1](https://github.com/cuttlefisch/mae/commit/1743cd1e62cdd79bdab1602548b00588d42dfb9e))
+
+### Miscellaneous
+
+- Bump version to 0.14.344 ([bf022d7](https://github.com/cuttlefisch/mae/commit/bf022d764a4f9cd3e51a6ccdae48adf5d7748e7d))
 
 ### Mutants
 

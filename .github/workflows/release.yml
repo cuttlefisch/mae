@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -25,11 +25,12 @@ jobs:
     name: Build linux-x86_64
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0  # full history for changelog
 
-      - uses: dtolnay/rust-toolchain@1.99.1 # pinned with ci (setup-rust)
+      - uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1, pinned with ci (setup-rust)
         with:
           targets: x86_64-unknown-linux-musl
 
@@ -37,7 +38,7 @@ jobs:
         with:
           extra-packages: musl-tools
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Build GUI binary (glibc) + services (musl) + ADR KB + daemon
         run: |
@@ -108,12 +109,12 @@ jobs:
           set -euo pipefail
           tar czf dist/mae-adr.cozo.tar.gz -C dist/adr-kb mae-adr.cozo
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mae-linux-x86_64
           path: dist/mae-linux-x86_64.tar.gz
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mae-adr-kb
           path: dist/mae-adr.cozo.tar.gz
@@ -122,13 +123,15 @@ jobs:
     name: Build linux-x86_64-gui
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@1.99.1 # pinned with ci (setup-rust)
+      - uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1, pinned with ci (setup-rust)
 
       - uses: ./.github/actions/install-gui-deps
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Build GUI binary
         run: |
@@ -214,7 +217,7 @@ jobs:
           # Build AppImage (--appimage-extract-and-run avoids FUSE requirement in CI)
           ARCH=x86_64 ./appimagetool --appimage-extract-and-run dist/MAE.AppDir dist/mae-linux-x86_64-gui.AppImage
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mae-linux-x86_64-gui
           path: dist/mae-linux-x86_64-gui.AppImage
@@ -223,11 +226,13 @@ jobs:
     name: Build macos-aarch64
     runs-on: macos-latest  # Apple Silicon M-series
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@1.99.1 # pinned with ci (setup-rust)
+      - uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1, pinned with ci (setup-rust)
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Build shim + daemon
         run: |
@@ -387,7 +392,7 @@ jobs:
           chmod +x dist/mae-gui-pkg/install.sh
           cd dist && ditto -c -k --sequesterRsrc mae-gui-pkg MAE-macos-aarch64.zip
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mae-macos-aarch64
           path: |
@@ -410,11 +415,13 @@ jobs:
     # once this artifact is proven stable via its own smoke test below, not assumed
     # correct on day one.
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@1.99.1 # pinned with ci (setup-rust)
+      - uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1, pinned with ci (setup-rust)
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Build mae (TUI-only) + mae-mcp-shim
         run: |
@@ -441,33 +448,38 @@ jobs:
           Copy-Item assets/sample-config.toml dist/
           Compress-Archive -Path dist/* -DestinationPath mae-windows-x86_64.zip
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mae-windows-x86_64
           path: mae-windows-x86_64.zip
 
   release:
     name: Publish release
-    needs: [build-linux, build-linux-gui, build-macos-arm]
+    # The Linux builds only. The macOS assets are attached by `attach-macos` once their build
+    # succeeds, so a release never waits on a macOS runner (none was available for v0.14.344).
+    needs: [build-linux, build-linux-gui]
     # Never on a dry run (workflow_dispatch): publishing needs a tag.
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
-      - uses: dtolnay/rust-toolchain@1.99.1 # pinned with ci (setup-rust)
+      - uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1, pinned with ci (setup-rust)
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
 
       - name: Generate changelog
         run: |
-          cargo install git-cliff
+          cargo install git-cliff --version 2.14.2 --locked
           # `--current` fails ("No tag exists for the current commit") when the
           # release commit carries another tag too, such as mae-crypto-vX or
           # mae-org-vX: v0.14.207 was never published for it. Only release tags
@@ -486,6 +498,8 @@ jobs:
           | **macOS CLI** | `mae-macos-aarch64.tar.gz` | GUI-capable `mae` (GUI by default; `-nw` for terminal) + all services + modules + configs |
           | **Linux GUI** | `mae-linux-x86_64-gui.AppImage` | Self-contained AppImage (modules included) |
           | **Linux** | `mae-linux-x86_64.tar.gz` | `mae` (GUI-enabled) + all services (static musl) + modules + systemd units |
+
+          The macOS files are attached once their build finishes, and added to `SHA256SUMS` then.
 
           All packages include the built-in help system, doom-style keybindings, and MAE's knowledge
           bases — the manual/help KB, **DevPractices** (generic developer guidance, used by
@@ -561,8 +575,8 @@ jobs:
       - name: Generate checksums
         run: |
           cd dist
+          # The macOS assets are added to this manifest by `attach-macos`.
           for f in mae-linux-x86_64.tar.gz mae-linux-x86_64-gui.AppImage \
-                   MAE-macos-aarch64.zip mae-macos-aarch64.tar.gz \
                    mae-adr.cozo.tar.gz; do
             # Bare filenames, no `dist/` prefix: the manifest must verify
             # against files as they land in a user's download directory.
@@ -576,23 +590,43 @@ jobs:
           sha256sum -c SHA256SUMS
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           body_path: CHANGELOG-release.md
           files: |
             dist/mae-linux-x86_64.tar.gz
             dist/mae-linux-x86_64-gui.AppImage
-            dist/MAE-macos-aarch64.zip
-            dist/mae-macos-aarch64.tar.gz
             dist/mae-adr.cozo.tar.gz
             dist/SHA256SUMS
             dist/mae-linux-x86_64.tar.gz.sha256
             dist/mae-linux-x86_64-gui.AppImage.sha256
-            dist/MAE-macos-aarch64.zip.sha256
-            dist/mae-macos-aarch64.tar.gz.sha256
             dist/mae-adr.cozo.tar.gz.sha256
           fail_on_unmatched_files: true
           token: ${{ secrets.RELEASE_PAT }}
+
+  # Attaches the macOS assets to the release `release` published, and adds their lines to its
+  # SHA256SUMS, keeping every other line as published. A rerun of a failed or cancelled
+  # macOS build reruns this job too.
+  attach-macos:
+    name: Attach macOS assets
+    needs: [release, build-macos-arm]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the macOS artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mae-macos-aarch64
+          path: dist
+
+      - name: Attach and checksum
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PAT }}
+        run: scripts/release-attach-macos.sh "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" dist
 
   # Fires the mae-vscode extension's `real-binaries` e2e check against THIS
   # exact release immediately, instead of it waiting for that repo's own
@@ -624,12 +658,13 @@ jobs:
 
   update-homebrew:
     name: Update Homebrew tap
-    needs: [release]
+    # The formula and cask carry the macOS digests, so this waits for them.
+    needs: [attach-macos]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true

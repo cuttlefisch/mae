@@ -122,9 +122,9 @@ filter = "test(a_non_member_and_an_unknown_kb_get_one_identical_refusal_from_eve
 ref = "E9: an unknown KB and a non-member get one identical not_member"
 [[mutant.edit]]
 file = "daemon/src/review/mod.rs"
-find = '''        Err(r) if r.kind == collab_handler::RefusalKind::KbNotFound => return Err(not_admitted()),'''
+find = '''        Err(r) if r.kind == collab_handler::RefusalKind::KbNotFound => Err(not_admitted()),'''
 replace = '''        Err(r) if r.kind == collab_handler::RefusalKind::KbNotFound => {
-            return Err(McpError::not_member(format!("no KB {kb_id}")))
+            Err(McpError::not_member(format!("no KB {kb_id}")))
         }'''
 
 [[mutant]]
@@ -135,8 +135,8 @@ filter = "test(every_method_refuses_an_e2e_kb)"
 ref = "D1: review serves plaintext KBs only"
 [[mutant.edit]]
 file = "daemon/src/review/mod.rs"
-find = '''    if collab_handler::kb_is_e2e(store, kb_id, &coll).await {'''
-replace = '''    if false && collab_handler::kb_is_e2e(store, kb_id, &coll).await {'''
+find = '''    if collab_handler::kb_is_e2e(store, kb_id, coll).await {'''
+replace = '''    if false && collab_handler::kb_is_e2e(store, kb_id, coll).await {'''
 
 [[mutant]]
 id = "daemon-review-pr4/e2e-switch-ignores-revisions"
@@ -350,8 +350,8 @@ filter = "test(an_anchor_that_would_switch_a_kb_holding_plaintext_to_e2e_is_refu
 ref = "O17: recording a KB's anchor can switch it to E2E, so both registrations meet the guard"
 [[mutant.edit]]
 file = "daemon/src/doc_store_e2e_switch.rs"
-find = '''        if !is_e2e_under(&coll, Some(anchor)) || self.collection_is_e2e(kb_id, &coll).await {'''
-replace = '''        if true || !is_e2e_under(&coll, Some(anchor)) || self.collection_is_e2e(kb_id, &coll).await {'''
+find = '''        if !is_e2e_under(kb_id, &coll, Some(anchor)) || self.collection_is_e2e(kb_id, &coll).await {'''
+replace = '''        if true || !is_e2e_under(kb_id, &coll, Some(anchor)) || self.collection_is_e2e(kb_id, &coll).await {'''
 
 [[mutant]]
 id = "daemon-review-pr4/e2e-switch-mesh-refusal-retried"

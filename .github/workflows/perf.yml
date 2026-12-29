@@ -10,7 +10,8 @@ name: Perf (growth ratios and idle CPU, non-gating)
 # run); it blocks nothing.
 #
 # The headless idle-CPU budget (#968) runs here too: a CPU percentage over a
-# wall-clock window is the same kind of measurement.
+# wall-clock window is the same kind of measurement. So do the absolute latency
+# budgets and the 70 s headless soak.
 
 on:
   schedule:
@@ -29,7 +30,9 @@ jobs:
     # about 20 minutes in a debug build, so 40 minutes left no margin.
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
           nextest: "true"
@@ -37,11 +40,19 @@ jobs:
           sccache: "true"
           incremental: "false"
           mold: "true"
-      - name: Unit-level growth ratios (kb search, agenda, scheme stepping, LSP)
+      - name: Unit-level growth ratios and latency budgets (kb search, agenda, scheme, LSP)
         run: >-
           cargo nextest run -p mae-kb -p mae-core -p mae-scheme --no-capture
           --run-ignored only
-          -E 'test(/grows?_linearly_not_quadratically/)'
+          -E 'test(/grows?_linearly_not_quadratically/) + test(/::perf_/)'
+      - name: Org parser and renderer (release timing)
+        run: >-
+          cargo test -p mae-org --release --test scaling --test render_macros --
+          --ignored --test-threads=1 --nocapture
+      - name: Back-to-back request latency (Nagle)
+        run: >-
+          cargo nextest run -p mae-mcp --no-capture --run-ignored only
+          -E 'test(back_to_back_requests_are_not_held_by_nagle)'
       - name: KB store growth ratios (load_all, FTS)
         run: >-
           cargo test --package mae --test kb_lifecycle_e2e --
@@ -49,9 +60,17 @@ jobs:
           grows_linearly scan_the_corpus
         env:
           MAE_KB_LIFECYCLE: "1"
+      - name: In-memory KB search and related timings and growth (#1102)
+        run: >-
+          cargo test -p mae --test kb_search_perf --
+          --ignored --test-threads=1 --nocapture
       - name: Headless idle CPU (after boot settles, issue #968)
         run: >-
           cargo nextest run -p mae --test headless_idle_cpu_e2e --no-capture
+          --run-ignored only
+      - name: Headless connect/disconnect soak (RSS and fd growth)
+        run: >-
+          cargo nextest run -p mae --test headless_soak_shaped_e2e --no-capture
           --run-ignored only
 
   kb-search-scale:
@@ -64,7 +83,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
           sccache: "true"
@@ -94,8 +115,10 @@ jobs:
       run:
         working-directory: shared/site/web
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - name: Install (from the lock)

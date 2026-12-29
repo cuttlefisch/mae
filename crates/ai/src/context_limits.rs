@@ -740,15 +740,10 @@ mod tests {
         // point of wiring real exam runs in for exactly the Ollama models nobody has added
         // rows for yet. This model name deliberately matches nothing in TABLE.
         use crate::executor::model_exam::{save_exam_run, ExamResult, ExamRun, ExamVerdict};
-        use std::sync::Mutex;
-        static ENV_GUARD: Mutex<()> = Mutex::new(());
-        let _lock = ENV_GUARD.lock().unwrap();
+        let _lock = mae_effect_sandbox::lock_env();
 
-        let tmp = std::env::temp_dir().join(format!(
-            "mae-exam-test-{}-{}",
-            std::process::id(),
-            "no_table_entry"
-        ));
+        let tmp_guard = tempfile::tempdir().unwrap();
+        let tmp = tmp_guard.path().join("results");
         std::fs::create_dir_all(&tmp).unwrap();
         let prev = std::env::var("MAE_EXAM_RESULTS_DIR").ok();
         std::env::set_var("MAE_EXAM_RESULTS_DIR", &tmp);

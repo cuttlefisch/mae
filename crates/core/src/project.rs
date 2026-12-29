@@ -321,11 +321,16 @@ impl ProjectList {
     /// Rejects paths under `/tmp` or `/var/tmp` — these are transient and
     /// should not pollute the project list.
     pub fn touch(&mut self, root: PathBuf, name: String) -> bool {
+        let root = mae_kb::project_identity::plain_path(&root);
         if is_temp_dir(&root) {
             return false;
         }
         let now = now_iso8601();
-        if let Some(entry) = self.projects.iter_mut().find(|e| e.root == root) {
+        if let Some(entry) = self
+            .projects
+            .iter_mut()
+            .find(|e| mae_kb::project_identity::plain_path(&e.root) == root)
+        {
             entry.last_opened = now;
             entry.name = name;
             false
@@ -342,8 +347,13 @@ impl ProjectList {
     /// Unconditional upsert — bypasses the temp dir check.
     /// Used internally and in tests where temp paths are intentional.
     pub fn touch_unchecked(&mut self, root: PathBuf, name: String) -> bool {
+        let root = mae_kb::project_identity::plain_path(&root);
         let now = now_iso8601();
-        if let Some(entry) = self.projects.iter_mut().find(|e| e.root == root) {
+        if let Some(entry) = self
+            .projects
+            .iter_mut()
+            .find(|e| mae_kb::project_identity::plain_path(&e.root) == root)
+        {
             entry.last_opened = now;
             entry.name = name;
             false
@@ -460,7 +470,8 @@ mod tests {
 
     #[test]
     fn detect_project_root_finds_git() {
-        let dir = std::env::temp_dir().join("mae_proj_test_git");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_proj_test_git");
         let _ = fs::create_dir_all(&dir);
         let _ = fs::create_dir(dir.join(".git"));
         assert_eq!(detect_project_root(&dir), Some(dir.clone()));
@@ -469,7 +480,8 @@ mod tests {
 
     #[test]
     fn detect_project_root_finds_cargo_toml() {
-        let dir = std::env::temp_dir().join("mae_proj_test_cargo");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_proj_test_cargo");
         let sub = dir.join("sub");
         let _ = fs::create_dir_all(&sub);
         fs::write(dir.join("Cargo.toml"), "[package]").unwrap();
@@ -479,7 +491,8 @@ mod tests {
 
     #[test]
     fn detect_project_root_project_file_wins() {
-        let dir = std::env::temp_dir().join("mae_proj_test_prio");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_proj_test_prio");
         let _ = fs::create_dir_all(&dir);
         let _ = fs::create_dir(dir.join(".git"));
         fs::write(dir.join(".project"), "name = \"test\"\n").unwrap();
@@ -528,7 +541,8 @@ link = "README.org"
 
     #[test]
     fn project_from_root_with_config() {
-        let dir = std::env::temp_dir().join("mae_proj_test_fromroot");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_proj_test_fromroot");
         let _ = fs::create_dir_all(&dir);
         fs::write(dir.join(".project"), "name = \"My Project\"\n").unwrap();
         let project = Project::from_root(dir.clone());
@@ -539,7 +553,8 @@ link = "README.org"
 
     #[test]
     fn project_from_root_without_config() {
-        let dir = std::env::temp_dir().join("mae_proj_test_noconfig");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_proj_test_noconfig");
         let _ = fs::create_dir_all(&dir);
         let project = Project::from_root(dir.clone());
         assert_eq!(project.name, "mae_proj_test_noconfig");
