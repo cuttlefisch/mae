@@ -524,9 +524,12 @@ fn help_edit_takes_a_topic_name_never_a_path() {
 
 #[test]
 fn a_topic_name_is_one_plain_file_name() {
-    use crate::editor::command::is_topic_name;
+    use crate::editor::command::is_topic_name_on;
+    // Judged under the non-Windows rules, where `:` is an ordinary character;
+    // the Windows rule for `:` has its own test below. Every refusal holds
+    // under both.
     for good in ["notes", "my topic", "v1.2", "é-ü", "concept:x", "é:x"] {
-        assert!(is_topic_name(good), "{good}");
+        assert!(is_topic_name_on(good, false), "{good}");
     }
     for bad in [
         "",
@@ -545,7 +548,9 @@ fn a_topic_name_is_one_plain_file_name() {
         "a\0b",
         "concept:..",
     ] {
-        assert!(!is_topic_name(bad), "{bad:?}");
+        for windows in [false, true] {
+            assert!(!is_topic_name_on(bad, windows), "{bad:?} windows={windows}");
+        }
     }
 }
 
