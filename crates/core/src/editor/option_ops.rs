@@ -90,6 +90,7 @@ impl super::Editor {
             "break_indent" => self.break_indent.to_string(),
             "show_break" => self.show_break.clone(),
             "org_hide_emphasis_markers" => self.org_hide_emphasis_markers.to_string(),
+            "org_todo_keywords" => self.org_todo_keywords.clone(),
             "show_fps" => self.show_fps.to_string(),
             "font_size" => self.gui_font_size.to_string(),
             "font_family" => self.gui_font_family.clone(),
@@ -522,6 +523,10 @@ impl super::Editor {
                 for buf in &mut self.buffers {
                     buf.visual_rows_cache = None;
                 }
+            }
+            "org_todo_keywords" => {
+                crate::editor::org_ops::parse_todo_keywords(value)?;
+                self.org_todo_keywords = value.trim().to_string();
             }
             "org_hide_emphasis_markers" => {
                 self.org_hide_emphasis_markers = parse_option_bool(value)?;

@@ -394,8 +394,45 @@ impl Editor {
             }
         }
 
-        // 7. Signal the binary to rekey its own maps
+        // 7. Babel edit buffers follow their source; a removed one is gone
+        for ctx in self
+            .buffers
+            .iter_mut()
+            .filter_map(|b| b.babel_edit_source.as_mut())
+        {
+            ctx.source_buffer = match ctx.source_buffer {
+                Some(i) if i == removed_idx => None,
+                Some(i) if i > removed_idx => Some(i - 1),
+                other => other,
+            };
+        }
+
+        // 8. Spell results, and the buffer a pending dialog will act on
+        rekey_after_remove(&mut self.spell_results, removed_idx);
+        self.rekey_dialog_after_remove(removed_idx);
+
+        // 9. Signal the binary to rekey its own maps
         self.pending_buffer_removals.push(removed_idx);
+    }
+
+    /// A dialog about a buffer follows it, and is withdrawn when it is gone.
+    fn rekey_dialog_after_remove(&mut self, removed_idx: usize) {
+        let Some(dialog) = &mut self.mini_dialog else {
+            return;
+        };
+        let Some(idx) = dialog.context.buf_idx_mut() else {
+            return;
+        };
+        if *idx > removed_idx {
+            *idx -= 1;
+        } else if *idx == removed_idx {
+            self.mini_dialog = None;
+            let purpose = self.command_palette.as_ref().map(|p| p.purpose);
+            if purpose == Some(crate::command_palette::PalettePurpose::MiniDialog) {
+                self.command_palette = None;
+                self.set_mode(crate::Mode::Normal);
+            }
+        }
     }
 
     /// Display buffer `idx` the way an AI/MCP agent's actions should: reusing
@@ -579,6 +616,8 @@ impl Editor {
         let result = self.with_ai_dispatch_scope_windows(session_id, f);
         self.ai.dispatch_session_id = saved_session;
         self.ai.ai_dispatch_depth = self.ai.ai_dispatch_depth.saturating_sub(1);
+        // Now that focus is back: the agent may have moved it for good.
+        self.reconcile_insert_groups();
         result
     }
 
@@ -1088,6 +1127,11 @@ impl Editor {
     /// Restores per-buffer `saved_mode` when available; otherwise falls back to
     /// a sensible default based on buffer kind.
     pub fn sync_mode_to_buffer(&mut self) {
+        self.restore_buffer_mode();
+        self.reconcile_insert_groups();
+    }
+
+    fn restore_buffer_mode(&mut self) {
         let idx = self.active_buffer_idx();
         self.ensure_buffer_git_branch(idx);
         self.buffer_focus_seq += 1;

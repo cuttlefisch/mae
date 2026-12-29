@@ -101,31 +101,7 @@ impl Editor {
                 true
             }
             "help-edit" => {
-                // `:help-edit <topic>` → open/create ~/.config/mae/help/<topic>.org
-                let topic = args
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or("scratch");
-                let help_dir = std::env::var("XDG_CONFIG_HOME")
-                    .ok()
-                    .map(std::path::PathBuf::from)
-                    .or_else(|| {
-                        std::env::var("HOME")
-                            .ok()
-                            .map(|h| std::path::PathBuf::from(h).join(".config"))
-                    })
-                    .unwrap_or_else(|| std::path::PathBuf::from(".config"))
-                    .join("mae")
-                    .join("help");
-                let _ = std::fs::create_dir_all(&help_dir);
-                let file_path = help_dir.join(format!("{}.org", topic));
-                if !file_path.exists() {
-                    let template = format!(
-                        ":ID: {topic}\n:END:\n#+title: {topic}\n\nWrite your help content here.\n"
-                    );
-                    let _ = std::fs::write(&file_path, template);
-                }
-                self.open_file(file_path.display().to_string());
+                self.ex_help_edit(args);
                 true
             }
             "help" => {
@@ -416,17 +392,19 @@ impl Editor {
             }
             "recover" => {
                 let idx = self.active_buffer_idx();
-                let custom_dir = if self.swap_directory.is_empty() {
-                    None
-                } else {
-                    Some(std::path::Path::new(&self.swap_directory))
-                };
+                // The swap file is this client's disk copy.
+                if let Err(refusal) = self.buffers[idx].refuse_disk_text() {
+                    self.set_status(refusal);
+                    return true;
+                }
+                let swap_directory = self.swap_directory.clone();
+                let custom_dir =
+                    (!swap_directory.is_empty()).then(|| std::path::Path::new(&swap_directory));
                 if let Some(fp) = self.buffers[idx].file_path().map(|p| p.to_path_buf()) {
                     let swap_path = crate::swap::swap_path_for(&fp, custom_dir);
                     match crate::swap::read_swap(&swap_path) {
                         Ok((_header, rope)) => {
-                            self.buffers[idx].replace_rope(rope);
-                            self.buffers[idx].modified = true;
+                            self.replace_buffer_rope(idx, rope);
                             let _ = crate::swap::delete_swap(&fp, custom_dir);
                             self.buffers[idx].swap = crate::swap::SwapState::default();
                             self.set_status(
@@ -1056,7 +1034,7 @@ impl Editor {
                 self.dispatch_path_op(
                     args,
                     "record-save",
-                    |editor, p| editor.event_recorder.save(p),
+                    |editor, p| editor.record_save(p),
                     "Saved",
                     "to",
                 );
@@ -1379,6 +1357,32 @@ impl Editor {
     }
 }
 
+/// Whether `topic` is one plain file name, safe to join to the help directory.
+pub(super) fn is_topic_name(topic: &str) -> bool {
+    is_topic_name_on(topic, cfg!(windows))
+}
+
+/// [`is_topic_name`] under Windows' file name rules or the others'.
+///
+/// A `:` is an ordinary character, as in the KB id `concept:x`, except where a
+/// file name cannot hold one (Windows, where it names an NTFS stream). A
+/// leading drive spec is refused everywhere: on Windows `join` with `C:x`
+/// discards the base.
+pub(super) fn is_topic_name_on(topic: &str, windows: bool) -> bool {
+    let drive = matches!(topic.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic());
+    let mut parts = std::path::Path::new(topic).components();
+    let one_name = matches!(
+        (parts.next(), parts.next()),
+        (Some(std::path::Component::Normal(name)), None) if name == topic
+    );
+    one_name
+        && !drive
+        && !(windows && topic.contains(':'))
+        && !topic.contains(['/', '\\', '\0'])
+        && !topic.contains("..")
+        && !topic.starts_with('.')
+}
+
 /// The ex `:rename` and `:copy` effects, split out of `execute_command`
 /// (#969 added their write refusals, which the per-function ratchet counts).
 impl Editor {
@@ -1417,6 +1421,44 @@ impl Editor {
             }
             Err(e) => self.set_status(format!("Rename failed: {}", e)),
         }
+    }
+
+    /// `:help-edit <topic>`: open `~/.config/mae/help/<topic>.org`, creating
+    /// it first. That creation is a config write, refused to an agent.
+    fn ex_help_edit(&mut self, args: Option<&str>) {
+        let topic = args
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("scratch");
+        // Refused: a topic that could reach a file outside the help directory,
+        // one this command must not create or replace.
+        if !is_topic_name(topic) {
+            self.set_status(format!("help-edit: '{topic}' is not a topic name"));
+            return;
+        }
+        let help_dir = crate::workspace_trust::user_config_dir()
+            .unwrap_or_else(|| std::path::PathBuf::from(".config/mae"))
+            .join("help");
+        let file_path = help_dir.join(format!("{}.org", topic));
+        if !file_path.exists() {
+            if let Err(e) = self.refuse_untrusted_write(&file_path, super::WriteOrigin::Command) {
+                self.set_status(e);
+                return;
+            }
+            let _ = std::fs::create_dir_all(&help_dir);
+            let template =
+                format!(":ID: {topic}\n:END:\n#+title: {topic}\n\nWrite your help content here.\n");
+            // create_new: never replace a file that appeared since the check.
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&file_path)
+            {
+                use std::io::Write as _;
+                let _ = f.write_all(template.as_bytes());
+            }
+        }
+        self.open_file(file_path.display().to_string());
     }
 
     /// `:copy <new-path>`: copy the active buffer's file and open the copy.

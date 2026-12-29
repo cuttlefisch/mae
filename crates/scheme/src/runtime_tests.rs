@@ -2651,3 +2651,22 @@ fn kb_restore_passes_its_kb_to_the_restore_command() {
     rt.apply_to_editor(&mut editor);
     assert!(editor.status_msg.contains("Nope"), "{}", editor.status_msg);
 }
+
+/// Loading a document state replaces the whole text: offsets into the old one
+/// are dropped with it.
+#[test]
+fn loading_a_sync_state_from_scheme_drops_state_of_the_old_text() {
+    let mut rt = new_runtime();
+    let mut editor = Editor::new();
+    editor.vi.syntax_selection_stack.push((0, 20));
+    let state = mae_sync::text::TextSync::with_client_id("new\n", 1).encode_state();
+    use base64::Engine as _;
+    let state = base64::engine::general_purpose::STANDARD.encode(&state);
+
+    rt.eval(&format!("(buffer-load-sync-state \"{state}\" 2)"))
+        .unwrap();
+    rt.apply_to_editor(&mut editor);
+
+    assert_eq!(editor.buffers[0].text(), "new\n");
+    assert!(editor.vi.syntax_selection_stack.is_empty());
+}

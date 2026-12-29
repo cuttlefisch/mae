@@ -40,11 +40,12 @@ graph TD
     mae_core --> mae_kb
     mae_core --> mae_lookup
     mae_core --> mae_make
+    mae_core --> mae_mcp
+    mae_core --> mae_org
     mae_core --> mae_snippets
     mae_core --> mae_spell
     mae_core --> mae_sync
     mae_core --> mae_syntax
-    mae_core --> mae_mcp
     mae_crypto[mae-crypto]
     mae_crypto_wasm --> mae_crypto
     mae_crypto_wasm --> mae_sync
@@ -461,6 +462,7 @@ Source: `shared/mcp/src/lib.rs`
 
 | Item | Kind |
 |------|------|
+| `atomic_file` | mod |
 | `auth` | mod |
 | `broadcast` | mod |
 | `client` | mod |
@@ -476,6 +478,7 @@ Source: `shared/mcp/src/lib.rs`
 | `protocol` | mod |
 | `ready` | mod |
 | `session` | mod |
+| `socket_owner` | mod |
 | `tls` | mod |
 | `MAX_MESSAGE_SIZE` | const |
 | `MAX_DAEMON_RESPONSE_SIZE` | const |
@@ -626,6 +629,7 @@ Source: `shared/sync/src/lib.rs`
 | Item | Kind |
 |------|------|
 | `awareness` | mod |
+| `collection_paging` | mod |
 | `content_ops` | mod |
 | `encoding` | mod |
 | `kb` | mod |

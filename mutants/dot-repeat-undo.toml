@@ -1,0 +1,371 @@
+# Dot-repeat and change commands leave one undo entry (#576).
+
+[[mutant]]
+id = "dot-repeat-undo/begin-overwrites"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(dot_repeat_is_one_undo_unit_on_a_local_buffer)"
+ref = "an open group keeps what it holds"
+[[mutant.edit]]
+file = "crates/core/src/buffer.rs"
+find = '''
+        self.undo_group_acc.get_or_insert_with(Vec::new);
+'''
+replace = '''
+        self.undo_group_acc = Some(Vec::new());
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/change-opens-late"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(dot_repeat_is_one_undo_unit_on_a_local_buffer)"
+ref = "a change command's removal is in its group"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''
+        self.buffers[idx].begin_undo_group();
+    }
+
+    /// Enter insert'''
+replace = '''
+        let _ = idx;
+    }
+
+    /// Enter insert'''
+
+[[mutant]]
+id = "dot-repeat-undo/no-unit"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(dot_repeat_is_one_undo_unit_on_a_local_buffer)"
+ref = "a repeat is one undo entry"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''
+        self.buffers[idx].begin_undo_group();
+        let session = self.buffers[idx].take_insert_group();
+        self.replay_record(record);
+        self.buffers[idx].restore_insert_group(session);
+        self.buffers[idx].end_undo_group();
+'''
+replace = '''
+        self.replay_record(record);
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/session-not-set-aside"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(dot_repeat_inside_an_open_insert_session_keeps_the_session_one_unit)"
+ref = "a repeat does not end the session around it"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''let session = self.buffers[idx].take_insert_group();'''
+replace = '''let session = self.buffers[idx].has_insert_group();'''
+
+[[mutant]]
+id = "dot-repeat-undo/gi-left-in-insert"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(dot_repeat_is_one_undo_unit_on_a_local_buffer)"
+ref = "every command that enters insert is finished on replay"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''&& (self.mode != mode_before || record.inserted_text.is_some());'''
+replace = '''&& record.command != "reinsert-at-last-position"
+            && (self.mode != mode_before || record.inserted_text.is_some());'''
+
+[[mutant]]
+id = "dot-repeat-undo/flat-groups"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_grouped_command_inside_insert_keeps_the_session_one_unit)"
+ref = "a nested end does not close the outer group"
+[[mutant.edit]]
+file = "crates/core/src/buffer.rs"
+find = '''
+            if self.undo_group_depth > 0 {
+                return;
+            }
+'''
+replace = '''
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/departed-group-kept"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(leaving_an_insert_session_leaks_no_group)"
+ref = "a departed session closes its group"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''if buf.has_insert_group() && !(i == active && live) {'''
+replace = '''if buf.has_insert_group() && !(i == active && live) && i == active {'''
+
+[[mutant]]
+id = "dot-repeat-undo/no-resume"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_resumed_insert_session_is_grouped_again)"
+ref = "a resumed session is grouped"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''(moved || orphaned || self.buffers[active].insert_suspended)'''
+replace = '''false'''
+
+[[mutant]]
+id = "dot-repeat-undo/mouse-unreconciled"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(leaving_an_insert_session_leaks_no_group)"
+ref = "a mouse focus change closes the group"
+[[mutant.edit]]
+file = "crates/core/src/editor/mouse_ops.rs"
+find = '''
+                self.reconcile_insert_groups();
+'''
+replace = '''
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/agent-unreconciled"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(leaving_an_insert_session_leaks_no_group)"
+ref = "an agent moving focus closes the group"
+[[mutant.edit]]
+file = "crates/core/src/editor/window_ops.rs"
+find = '''
+        self.reconcile_insert_groups();
+        result'''
+replace = '''
+        result'''
+
+[[mutant]]
+id = "dot-repeat-undo/departed-not-recorded"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_departed_change_is_what_dot_repeats)"
+ref = "a departed change is what dot repeats"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''
+            self.finalize_departed_insert(i);
+'''
+replace = '''
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/older-change-kept"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_departed_change_that_cannot_be_recorded_repeats_nothing)"
+ref = "never replay an older change"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''
+            self.vi.last_edit = None;
+            self.lsp_notify_did_change_for_buffer(idx);
+'''
+replace = '''
+            self.lsp_notify_did_change_for_buffer(idx);
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/moved-not-regrouped"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_session_that_moves_with_focus_is_grouped)"
+ref = "a session that moved is grouped"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''let moved = departed.is_some();'''
+replace = '''let moved = false;'''
+
+[[mutant]]
+id = "dot-repeat-undo/block-rows-follow"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_departed_block_insert_touches_no_other_buffer)"
+ref = "block rows stay with their session"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''
+            self.vi.insert_start_offset = None;
+            self.vi.pending_block_insert = None;
+        }
+        let orphaned'''
+replace = '''
+            self.vi.insert_start_offset = None;
+        }
+        let orphaned'''
+
+[[mutant]]
+id = "dot-repeat-undo/oneshot-unreconciled"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(ctrl_o_then_a_window_switch_groups_the_new_session)"
+ref = "the session C-o returns to is grouped"
+[[mutant.edit]]
+file = "crates/mae/src/key_handling/normal.rs"
+find = '''editor.resume_insert_after_oneshot();'''
+replace = '''editor.vi.insert_mode_oneshot_normal = false;
+                editor.set_mode(Mode::Insert);'''
+
+[[mutant]]
+id = "dot-repeat-undo/kill-keeps-change"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_scheme_kill_of_the_session_buffer_regroups_and_forgets_the_change)"
+ref = "a killed session's change is forgotten"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''
+            self.forget_change_in_progress();
+            self.vi.insert_session_orphaned = true;'''
+replace = '''
+            self.vi.insert_start_offset = None;
+            self.vi.insert_initiated_by = None;
+            self.vi.pending_block_insert = None;
+            self.vi.insert_session_orphaned = true;'''
+
+[[mutant]]
+id = "dot-repeat-undo/kill-unreconciled"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_scheme_kill_of_the_session_buffer_regroups_and_forgets_the_change)"
+ref = "a Scheme kill regroups the session"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/state_sync_apply.rs"
+find = '''
+                    editor.remove_buffer(idx);
+                    for w in editor.window_mgr.iter_windows_mut() {
+                        if w.buffer_idx == idx {
+                            w.buffer_idx = 0;
+                        } else if w.buffer_idx > idx {
+                            w.buffer_idx -= 1;
+                        }
+                    }
+                    editor.reconcile_insert_groups();
+'''
+replace = '''
+                    editor.remove_buffer(idx);
+                    for w in editor.window_mgr.iter_windows_mut() {
+                        if w.buffer_idx == idx {
+                            w.buffer_idx = 0;
+                        } else if w.buffer_idx > idx {
+                            w.buffer_idx -= 1;
+                        }
+                    }
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/scheme-drain-unreconciled"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(an_agents_scheme_focus_change_closes_the_departed_group)"
+ref = "an agent's Scheme focus change is reconciled"
+[[mutant.edit]]
+file = "crates/mae/src/ai_event_handler.rs"
+find = '''
+    editor.reconcile_insert_groups();
+    out
+'''
+replace = '''
+    out
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/scheme-undo-unreconciled"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_scheme_undo_closes_a_departed_group_first)"
+ref = "undo never works inside a departed group"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/state_sync_apply.rs"
+find = '''
+            editor.reconcile_insert_groups();
+        }
+
+        // (buffer-undo)'''
+replace = '''
+        }
+
+        // (buffer-undo)'''
+
+[[mutant]]
+id = "dot-repeat-undo/load-keeps-group"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(loading_sync_state_leaves_no_group_open)"
+ref = "a state replace drops the open group"
+[[mutant.edit]]
+file = "crates/core/src/buffer.rs"
+find = '''
+        self.undo_group_acc = None;
+        self.undo_group_depth = 0;
+'''
+replace = '''
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/removal-keeps-session"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(losing_the_session_buffer_leaves_nothing_to_repeat)"
+ref = "a removed buffer takes its insert session with it"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''
+        self.release_session_of(&gone);
+        gone
+'''
+replace = '''
+        gone
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/any-window-vouches"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(another_windows_cursor_does_not_vouch_for_the_typed_text)"
+ref = "only the session's window vouches for the typed range"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''.find(|w| Some(w.id) == session)'''
+replace = '''.find(|w| Some(w.id) != session)'''
+
+[[mutant]]
+id = "dot-repeat-undo/reload-keeps-group"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_reload_during_insert_leaves_nothing_of_the_old_text)"
+ref = "a reload drops the open undo group's actions"
+[[mutant.edit]]
+file = "crates/core/src/buffer.rs"
+find = '''
+            group.clear();
+'''
+replace = '''
+            let _ = group;
+'''
+
+[[mutant]]
+id = "dot-repeat-undo/reload-keeps-change"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_reload_during_insert_leaves_nothing_of_the_old_text)"
+ref = "a reload drops the change in progress"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''
+        if self.insert_session_on(idx) {
+            self.forget_change_in_progress();
+        }
+'''
+replace = '''
+        if false {
+            self.forget_change_in_progress();
+        }
+'''

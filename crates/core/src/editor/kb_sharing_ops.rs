@@ -14,7 +14,7 @@ impl super::Editor {
     pub fn open_kb_sharing(&mut self) {
         let (view, text) = self.build_kb_sharing_view(&Default::default());
         let idx = if let Some(i) = self.find_buffer_by_name(KB_SHARING_BUFFER) {
-            self.buffers[i] = crate::buffer::Buffer::new();
+            self.replace_buffer(i, crate::buffer::Buffer::new());
             self.buffers[i].name = KB_SHARING_BUFFER.to_string();
             self.buffers[i].kind = crate::buffer::BufferKind::KbSharing;
             i

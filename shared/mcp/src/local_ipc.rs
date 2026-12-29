@@ -135,14 +135,15 @@ pub struct LocalListener {
 }
 
 impl LocalListener {
-    /// Bind the local-IPC address derived from `path`. On Unix, `path` is used exactly
-    /// as before (a real socket file at that path — unchanged behavior). On Windows,
+    /// Bind the local-IPC address derived from `path`. On Unix, `path` becomes a
+    /// 0600 socket file (see `bind_owner_only`), replacing a stale entry of this
+    /// user's and refusing another's. On Windows,
     /// `path` is translated via [`pipe_name_for`] into the actual named-pipe name; no
     /// file is created on disk.
     pub fn bind(path: &Path) -> io::Result<Self> {
         #[cfg(unix)]
         {
-            let inner = tokio::net::UnixListener::bind(path)?;
+            let inner = bind_owner_only(path)?;
             Ok(Self { inner })
         }
         #[cfg(windows)]
@@ -181,6 +182,37 @@ impl LocalListener {
     }
 }
 
+/// Bind a Unix socket that is never reachable by another account.
+///
+/// `bind(2)` takes no mode (it applies the umask), so the socket is bound inside
+/// a fresh 0700 directory, narrowed to 0600 there, and only then renamed to
+/// `path`.
+///
+/// @ai-caution: [security] Do not bind at `path` and chmod afterwards (a window
+/// in which others can connect), and do not swap this for `umask`, which is
+/// process-wide and races with every other thread creating files.
+#[cfg(unix)]
+fn bind_owner_only(path: &Path) -> io::Result<tokio::net::UnixListener> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+
+    // The rename would accept a name too long for any client to connect to.
+    std::os::unix::net::SocketAddr::from_pathname(path)?;
+    crate::socket_owner::refuse_foreign(path, crate::socket_owner::current_uid())?;
+
+    let staging = path.with_file_name(format!(".m{:08x}", rand::random::<u32>()));
+    std::fs::DirBuilder::new().mode(0o700).create(&staging)?;
+    let staged = staging.join("s");
+    let bound = tokio::net::UnixListener::bind(&staged).and_then(|listener| {
+        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o600))?;
+        std::fs::rename(&staged, path)?;
+        Ok(listener)
+    });
+    // Already gone after a successful rename.
+    let _ = std::fs::remove_file(&staged);
+    let _ = std::fs::remove_dir(&staging);
+    bound
+}
+
 /// The connecting (client) side of a local-IPC address — used by `mae-mcp-shim` and
 /// `headless_loop.rs`'s stable-socket live-listener probe. On Unix, identical to a
 /// direct `UnixStream::connect` call. On Windows, opens the named pipe derived from
@@ -188,14 +220,25 @@ impl LocalListener {
 /// client connecting to a given logical path always reaches the server that bound that
 /// same path, never a different pipe by accident.
 pub async fn connect(path: &Path) -> io::Result<LocalStream> {
+    connect_as(path, crate::socket_owner::current_uid()).await
+}
+
+/// [`connect`] as the account `me`: a Unix listener run by any other account is
+/// refused (`SO_PEERCRED` / `getpeereid`) before anything is sent to it.
+///
+/// @ai-caution: [security] Every client of the editor's sockets connects through
+/// here. Do not dial one with `UnixStream::connect` directly.
+pub async fn connect_as(path: &Path, me: u32) -> io::Result<LocalStream> {
     #[cfg(unix)]
     {
         let stream = tokio::net::UnixStream::connect(path).await?;
+        crate::socket_owner::check_peer(stream.peer_cred()?.uid(), me, path)?;
         Ok(LocalStream::Unix(stream))
     }
     #[cfg(windows)]
     {
         use tokio::net::windows::named_pipe::ClientOptions;
+        let _ = me;
         let pipe_name = pipe_name_for(path);
         // ClientOptions::open is synchronous (opening a named-pipe client handle is a
         // single Win32 call, unlike the server side's async `.connect()` wait) --

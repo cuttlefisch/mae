@@ -361,11 +361,10 @@ impl Editor {
         }
 
         // Close the narrow buffer and return.
-        self.buffers.remove(idx);
         // Audit #605.2 — every `buffers.remove()` must be paired with this, or
         // every Editor-owned index-keyed map (syntax, AI target, shell
         // viewports, pending queues) keeps pointing at the wrong buffer.
-        self.notify_buffer_removed(idx);
+        self.remove_buffer(idx);
         for win in self.window_mgr.iter_windows_mut() {
             if win.buffer_idx >= idx {
                 win.buffer_idx = win.buffer_idx.saturating_sub(1);

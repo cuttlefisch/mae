@@ -333,7 +333,7 @@ pub(super) async fn handle_kb_join(
     };
 
     let page = JoinPage::from_params(params, doc_store, reply_bound, collection_state.len());
-    let joined = join_node_states(
+    let mut joined = join_node_states(
         doc_store,
         broadcaster,
         session_id,
@@ -350,19 +350,60 @@ pub(super) async fn handle_kb_join(
         reconcile_mode = joined.reconcile_mode, diff_count = joined.diff_count,
         "kb/join: complete"
     );
+    let collection = collection_reply(&page, &collection_state, &mut joined);
     let mut result = serde_json::json!({
         "kb_id": kb_id,
-        "collection_state": update_to_base64(&collection_state),
         "nodes": joined.nodes,
         "principal": auth_principal,
         "epoch": epoch,
         "incarnation": incarnation,
     });
+    for (key, value) in collection {
+        result[key] = value;
+    }
     add_view_flags(doc_store, &kb_id, &mut result).await;
     if let Some(next) = joined.next_after {
         result["next_after"] = serde_json::json!(next);
     }
     JsonRpcResponse::success(id, result)
+}
+
+/// The collection fields of a full join's reply (ADR-022 Amendment 2).
+///
+/// Without `collection_paged`, the whole state, on every page, as before.
+/// With it, nothing while nodes remain; then, from the page whose nodes end,
+/// the next part of the state as read on this page, and `collection_more`
+/// until a part completes it. A page that continues for the collection keeps
+/// the node cursor in `next_after`, so no node is served twice.
+fn collection_reply(
+    page: &JoinPage,
+    state: &[u8],
+    joined: &mut JoinedNodes,
+) -> Vec<(&'static str, serde_json::Value)> {
+    use mae_sync::collection_paging as cp;
+    if !page.collection_paged {
+        return vec![(
+            "collection_state",
+            serde_json::json!(update_to_base64(state)),
+        )];
+    }
+    let mut fields = vec![(cp::COLLECTION_PAGED, serde_json::json!(true))];
+    if joined.next_after.is_some() {
+        return fields;
+    }
+    let room = page.budget.saturating_sub(joined.used);
+    let from = page.collection_from.as_ref();
+    let part = cp::collection_part(state, from, room, joined.nodes.is_empty());
+    let complete = part.as_ref().is_some_and(cp::CollectionPart::completes);
+    if let Some(part) = part {
+        fields.push((cp::COLLECTION_PART, part.to_json()));
+    }
+    if !complete {
+        fields.push((cp::COLLECTION_MORE, serde_json::json!(true)));
+        let last = joined.nodes.last().and_then(|n| n["id"].as_str());
+        joined.next_after = last.map(str::to_string).or_else(|| page.after.clone());
+    }
+    fields
 }
 
 /// A permissive KB's join by a non-member: the least-privilege role (viewer),
@@ -446,8 +487,14 @@ async fn add_view_flags(doc_store: &DocStore, kb_id: &str, result: &mut serde_js
 struct JoinPage {
     paged: bool,
     after: Option<String>,
-    /// Bytes left for node entries in this reply.
+    /// Bytes left for node entries in this reply (and, with
+    /// `collection_paged`, for the collection part after them).
     budget: usize,
+    /// #1010: the client takes the collection once, in parts, after the
+    /// nodes (ADR-022 Amendment 2), so a page no longer carries all of it.
+    collection_paged: bool,
+    /// What the client holds of the collection already.
+    collection_from: Option<mae_sync::collection_paging::CollectionCursor>,
 }
 
 /// A reply's fields other than its nodes, beyond the collection state.
@@ -460,12 +507,21 @@ impl JoinPage {
         reply_bound: usize,
         collection_len: usize,
     ) -> Self {
+        use mae_sync::collection_paging as cp;
         let bound = doc_store.message_bound().min(reply_bound);
-        let collection_b64 = collection_len.div_ceil(3) * 4;
+        let paged = params["paged"].as_bool().unwrap_or(false);
+        let collection_paged = paged && params[cp::COLLECTION_PAGED].as_bool().unwrap_or(false);
+        // The collection rides every page unless the client takes it in parts.
+        let collection_b64 = match collection_paged {
+            true => 0,
+            false => collection_len.div_ceil(3) * 4,
+        };
         JoinPage {
-            paged: params["paged"].as_bool().unwrap_or(false),
+            paged,
             after: params["after"].as_str().map(str::to_string),
             budget: bound.saturating_sub(collection_b64 + JOIN_REPLY_OVERHEAD),
+            collection_paged,
+            collection_from: cp::CollectionCursor::from_json(&params[cp::COLLECTION_FROM]),
         }
     }
 
@@ -524,6 +580,8 @@ struct JoinedNodes {
     reconcile_mode: bool,
     /// Paged: the last node served, when more remain.
     next_after: Option<String>,
+    /// Paged: the bytes of the budget the node entries took.
+    used: usize,
 }
 
 /// Fetch the nodes the collection lists (not all `kb:` docs) and subscribe the
@@ -559,6 +617,7 @@ async fn join_node_states(
         diff_count: 0,
         reconcile_mode: !member_svs.is_empty(),
         next_after: None,
+        used: 0,
     };
     let candidates = page.candidates(node_ids);
     let mut used = 0usize;
@@ -592,6 +651,7 @@ async fn join_node_states(
                 break;
             }
             used += cost;
+            joined.used = used;
         }
         session_docs.insert(doc_name.clone());
         let _ = doc_store.track_client_connect(&doc_name).await;

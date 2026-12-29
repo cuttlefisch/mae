@@ -566,3 +566,186 @@ fn insert_mode_ctrl_j_inserts_newline_when_popup_closed() {
         "Ctrl-J should still insert a newline when no completion popup is open, got {text_after:?}"
     );
 }
+
+/// Feed keys through the real handler, keeping the pending prefix between them.
+fn feed(editor: &mut Editor, scheme: &mut SchemeRuntime, keys: &[KeyEvent]) {
+    let mut pending_keys = Vec::new();
+    let ai_tx: Option<tokio::sync::mpsc::Sender<mae_ai::AiCommand>> = None;
+    let mut pending_interactive: Option<PendingInteractiveEvent> = None;
+    for &key in keys {
+        handle_key(
+            editor,
+            scheme,
+            key,
+            &mut pending_keys,
+            &ai_tx,
+            &mut pending_interactive,
+        );
+    }
+}
+
+fn typed(s: &str) -> Vec<KeyEvent> {
+    s.chars().map(|c| make_key(KeyCode::Char(c))).collect()
+}
+
+/// Buffer 0 in the focused left window, buffer "b" on the right.
+fn two_insert_windows() -> Editor {
+    let mut editor = Editor::new();
+    editor.buffers[0].insert_text_at(0, "first\nsecond\n");
+    let mut b = mae_core::Buffer::new();
+    b.name = "b".into();
+    b.insert_text_at(0, "other\n");
+    editor.buffers.push(b);
+    let area = mae_core::window::Rect {
+        x: 0,
+        y: 0,
+        width: 120,
+        height: 40,
+    };
+    editor.last_layout_area = area;
+    editor
+        .window_mgr
+        .split(mae_core::window::SplitDirection::Vertical, 1, area)
+        .unwrap();
+    editor
+}
+
+/// Esc then one `u` must remove everything the session typed into `idx`.
+fn assert_session_is_one_undo(
+    editor: &mut Editor,
+    scheme: &mut SchemeRuntime,
+    idx: usize,
+    before: &str,
+) {
+    feed(editor, scheme, &typed("xyz"));
+    assert_ne!(editor.buffers[idx].text(), before);
+    feed(editor, scheme, &[make_key(KeyCode::Esc)]);
+    feed(editor, scheme, &typed("u"));
+    assert_eq!(editor.buffers[idx].text(), before);
+}
+
+#[test]
+fn ctrl_o_then_a_window_switch_groups_the_new_session() {
+    let mut scheme = require_scheme!();
+    let mut editor = two_insert_windows();
+    feed(&mut editor, &mut scheme, &typed("iab"));
+    feed(
+        &mut editor,
+        &mut scheme,
+        &[make_ctrl('o'), make_ctrl('w'), make_key(KeyCode::Char('l'))],
+    );
+    assert_eq!(editor.active_buffer_idx(), 1);
+    assert_eq!(editor.mode, Mode::Insert);
+    let before = editor.buffers[1].text();
+    assert_session_is_one_undo(&mut editor, &mut scheme, 1, &before);
+}
+
+#[test]
+fn an_agents_scheme_focus_change_closes_the_departed_group() {
+    let mut scheme = require_scheme!();
+    let mut editor = two_insert_windows();
+    feed(&mut editor, &mut scheme, &typed("iab"));
+    editor
+        .pending_scheme_eval
+        .push("(switch-to-buffer 1)".into());
+    crate::ai_event_handler::drain_ai_scheme_evals(
+        &mut editor,
+        &mut scheme,
+        mae_ai::PermissionTier::Write,
+    );
+    assert_eq!(editor.active_buffer_idx(), 1);
+    assert!(!editor.buffers[0].in_undo_group());
+}
+
+fn human_eval(editor: &mut Editor, scheme: &mut SchemeRuntime, code: &str) {
+    editor.pending_scheme_eval.push(code.into());
+    crate::ai_event_handler::drain_pending_scheme_evals(
+        editor,
+        scheme,
+        mae_ai::PermissionTier::Privileged,
+    );
+}
+
+#[test]
+fn a_scheme_kill_of_the_session_buffer_regroups_and_forgets_the_change() {
+    let mut scheme = require_scheme!();
+    let mut editor = two_insert_windows();
+    feed(&mut editor, &mut scheme, &typed("dd"));
+    editor.switch_to_buffer(1);
+    feed(&mut editor, &mut scheme, &typed("cwab"));
+    human_eval(&mut editor, &mut scheme, r#"(kill-buffer-by-name "b")"#);
+    assert!(editor.buffers.iter().all(|b| b.name != "b"));
+    assert_eq!(editor.active_buffer_idx(), 0);
+    assert_eq!(editor.mode, Mode::Insert);
+    let before = editor.buffers[0].text();
+    assert_session_is_one_undo(&mut editor, &mut scheme, 0, &before);
+    feed(&mut editor, &mut scheme, &typed("."));
+    assert_eq!(
+        editor.buffers[0].text(),
+        before,
+        "`.` replayed an older change"
+    );
+}
+
+#[test]
+fn a_scheme_undo_closes_a_departed_group_first() {
+    let mut scheme = require_scheme!();
+    let mut editor = two_insert_windows();
+    feed(&mut editor, &mut scheme, &typed("iab"));
+    let right = editor
+        .window_mgr
+        .iter_windows()
+        .map(|w| w.id)
+        .find(|&id| id != editor.window_mgr.focused_id())
+        .unwrap();
+    // A focus change nothing has reconciled yet.
+    editor.window_mgr.set_focused(right);
+    human_eval(&mut editor, &mut scheme, "(buffer-undo)");
+    assert!(!editor.buffers[0].in_undo_group());
+}
+
+#[test]
+fn an_agent_closing_the_session_buffer_leaves_nothing_to_repeat() {
+    let mut scheme = require_scheme!();
+    for block in [true, false] {
+        let mut editor = two_insert_windows();
+        editor.buffers[0].insert_text_at(0, "zeroth\n");
+        editor.buffers[1].insert_text_at(0, "alpha\nbeta\n");
+        feed(&mut editor, &mut scheme, &typed("dd"));
+        editor.switch_to_buffer(1);
+        if block {
+            let mut keys = vec![make_ctrl('v')];
+            keys.extend(typed("jIab"));
+            feed(&mut editor, &mut scheme, &keys);
+            assert!(editor.vi.pending_block_insert.is_some());
+        } else {
+            feed(&mut editor, &mut scheme, &typed("oab"));
+        }
+        assert_eq!(editor.mode, Mode::Insert, "block={block}");
+        let call = mae_ai::ToolCall {
+            id: "close".into(),
+            name: "close_buffer".into(),
+            arguments: serde_json::json!({"name": "b", "force": true}),
+        };
+        let mut tools = mae_ai::tools_from_registry(&mae_core::CommandRegistry::with_builtins());
+        tools.extend(mae_ai::ai_specific_tools(&mae_core::OptionRegistry::new()));
+        let policy = mae_ai::PermissionPolicy {
+            auto_approve_up_to: mae_core::PermissionTier::Privileged,
+            ..mae_ai::PermissionPolicy::default()
+        };
+        editor.with_ai_dispatch_scope(|e| match mae_ai::execute_tool(e, &call, &tools, &policy) {
+            mae_ai::ExecuteResult::Immediate(r) => assert!(r.success, "{}", r.output),
+            _ => panic!("close_buffer did not run"),
+        });
+        assert!(editor.buffers.iter().all(|b| b.name != "b"));
+        assert_eq!(editor.mode, Mode::Insert, "block={block}");
+        let win = editor.window_mgr.focused_window_mut();
+        (win.cursor_row, win.cursor_col) = (0, 0);
+        let want = format!("zz {}", editor.buffers[0].text());
+        feed(&mut editor, &mut scheme, &typed("zz "));
+        feed(&mut editor, &mut scheme, &[make_key(KeyCode::Esc)]);
+        assert_eq!(editor.buffers[0].text(), want, "Esc: block={block}");
+        feed(&mut editor, &mut scheme, &typed("j."));
+        assert_eq!(editor.buffers[0].text(), want, "dot: block={block}");
+    }
+}

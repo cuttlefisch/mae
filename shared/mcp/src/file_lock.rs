@@ -170,7 +170,13 @@ fn read_lock(path: &Path) -> Option<LockInfo> {
 /// correct cross-platform liveness check in the workspace -- other call sites (e.g.
 /// `mae-agent-cli`'s connection discovery) should use this rather than growing their
 /// own platform-specific implementation (principle #8: no duplicated logic).
+///
+/// PID 0 is never a live process here: no MAE process has it, and `kill(0, 0)`
+/// would answer for the caller's own process group.
 pub fn is_process_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
     #[cfg(unix)]
     {
         // `pid` may not fit `pid_t` (e.g. u32::MAX) -- a bare `as` cast would wrap
@@ -947,6 +953,22 @@ mod tests {
                 !lock_path(&file).exists(),
                 "{label}: the legacy lock was not released"
             );
+        }
+    }
+
+    /// The one liveness check behind lock takeover, socket discovery and the
+    /// startup deletion of sockets and PSK files: a live process of ours, one
+    /// we may not signal (PID 1), an exited one, and the two values `kill(2)`
+    /// reads as a process group rather than a PID.
+    #[test]
+    fn liveness_tells_running_processes_from_everything_else() {
+        assert!(is_process_alive(std::process::id()));
+        #[cfg(unix)]
+        assert!(is_process_alive(1), "EPERM means alive");
+        let (dead, _child) = dead_pid();
+        assert!(!is_process_alive(dead));
+        for never in [0, u32::MAX] {
+            assert!(!is_process_alive(never), "{never}");
         }
     }
 

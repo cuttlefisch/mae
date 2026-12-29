@@ -6,7 +6,7 @@
 //!
 //! Design lessons from Emacs (35 years of autosave):
 //! 1. Separate modiff counter — only write when buffer changed since last swap
-//! 2. No fsync — swap is best-effort, fsync too expensive per-interval
+//! 2. Swap is best-effort (the shared atomic writer does flush it)
 //! 3. Bulk-delete protection — skip swap if rope shrinks >75%
 //! 4. Error backoff — failed swap suppresses retries for 20 min
 //! 5. Atomic write — write to temp file, then rename
@@ -14,7 +14,7 @@
 
 use ropey::Rope;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -54,7 +54,7 @@ pub fn swap_path_for(file_path: &Path, custom_dir: Option<&Path>) -> PathBuf {
     dir.join(format!("{}_{}.swp", hash, name))
 }
 
-/// Write a swap file atomically (temp + rename). No fsync (Emacs lesson #2).
+/// Write a swap file atomically (temp + rename), readable by its owner only.
 #[must_use = "ignoring a failed swap write silently loses the crash-recovery \
               safety net for this buffer's unsaved changes"]
 pub fn write_swap(file_path: &Path, rope: &Rope, custom_dir: Option<&Path>) -> io::Result<PathBuf> {
@@ -63,9 +63,6 @@ pub fn write_swap(file_path: &Path, rope: &Rope, custom_dir: Option<&Path>) -> i
         fs::create_dir_all(parent)?;
     }
 
-    let tmp = swap.with_extension("swp.tmp");
-
-    // Write header + content to temp file.
     let header = format!(
         "{} v{}\n{}\n{}\n{}\n",
         HEADER_MAGIC,
@@ -78,17 +75,15 @@ pub fn write_swap(file_path: &Path, rope: &Rope, custom_dir: Option<&Path>) -> i
         file_path.display(),
     );
 
-    let file = fs::File::create(&tmp)?;
-    let mut writer = io::BufWriter::new(file);
-    writer.write_all(header.as_bytes())?;
-    rope.write_to(&mut writer)?;
-    writer.flush()?;
-
-    // Atomic rename (Emacs lesson #5).
-    if let Err(e) = fs::rename(&tmp, &swap) {
-        let _ = fs::remove_file(&tmp);
-        return Err(e);
-    }
+    // Owner-only: this is the buffer's text, which may be a secret, and it
+    // must not be more readable here than in the file it came from.
+    crate::atomic_file::replace_private_atomic(&swap, |out| {
+        out.write_all(header.as_bytes())?;
+        for chunk in rope.chunks() {
+            out.write_all(chunk.as_bytes())?;
+        }
+        Ok(())
+    })?;
 
     Ok(swap)
 }
@@ -181,30 +176,13 @@ pub fn find_orphaned_swaps(custom_dir: Option<&Path>) -> Vec<(PathBuf, SwapHeade
             continue;
         }
         if let Ok((header, _)) = read_swap(&path) {
-            if !is_pid_alive(header.pid) {
+            if !mae_mcp::file_lock::is_process_alive(header.pid) {
                 orphans.push((path, header));
             }
         }
     }
 
     orphans
-}
-
-/// Check if a process with the given PID is still alive.
-pub fn is_pid_alive(pid: u32) -> bool {
-    // /proc/<pid> check on Linux.
-    if Path::new(&format!("/proc/{}", pid)).exists() {
-        return true;
-    }
-    // Fallback: kill(pid, 0) — signal 0 checks existence without sending a signal.
-    #[cfg(unix)]
-    {
-        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
-    }
-    #[cfg(not(unix))]
-    {
-        false
-    }
 }
 
 /// Append an entry to the session recovery index (`.saves-PID`).

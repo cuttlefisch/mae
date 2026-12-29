@@ -1,0 +1,52 @@
+# #572: one portable PID-liveness check (mae_mcp::file_lock::is_process_alive)
+# behind socket discovery and the startup deletion of sockets and PSK files.
+# A revert to /proc cannot be caught on a host with /proc mounted; the macOS CI
+# job runs these tests (lib + bins), where it fails them.
+
+[[mutant]]
+id = "pid-liveness/eperm-reads-dead"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(liveness_tells_running_processes_from_everything_else)"
+ref = "a process we may not signal is alive (not run as root)"
+[[mutant.edit]]
+file = "shared/mcp/src/file_lock.rs"
+find = '''        std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)'''
+replace = '''        std::io::Error::last_os_error().raw_os_error() == Some(libc::EINVAL)'''
+
+[[mutant]]
+id = "pid-liveness/pid-zero-is-the-process-group"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(liveness_tells_running_processes_from_everything_else)"
+ref = "kill(0, 0) answers for the caller's process group"
+[[mutant.edit]]
+file = "shared/mcp/src/file_lock.rs"
+find = '''    if pid == 0 {
+        return false;
+    }'''
+replace = '''    if pid == u32::MAX {
+        return false;
+    }'''
+
+[[mutant]]
+id = "pid-liveness/discovery-takes-stale-socket"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--bin", "mae-mcp-shim"]
+filter = "test(discovery_picks_a_live_socket_over_a_newer_stale_one)"
+ref = "an exited editor's socket is never chosen"
+[[mutant.edit]]
+file = "shared/mcp/src/shim.rs"
+find = '''                if mae_mcp::file_lock::is_process_alive(pid) {'''
+replace = '''                if pid > 0 {'''
+
+[[mutant]]
+id = "pid-liveness/cleanup-deletes-live-files"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(cleanup_deletes_only_the_files_of_exited_processes)"
+ref = "another live process keeps its socket and PSK"
+[[mutant.edit]]
+file = "crates/mae/src/terminal_loop.rs"
+find = '''        if !mae_mcp::file_lock::is_process_alive(pid) {'''
+replace = '''        if pid != std::process::id() {'''

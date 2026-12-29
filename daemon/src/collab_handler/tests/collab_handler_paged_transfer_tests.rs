@@ -376,3 +376,319 @@ async fn a_node_larger_than_a_page_still_goes_out_alone() {
     let per_page: Vec<usize> = pages.iter().map(|(_, n, _)| n.len()).collect();
     assert_eq!(per_page, [1, 1, 1], "one oversized node per page");
 }
+
+// #1010: a collection state larger than the session's reply bound. Every page
+// used to carry the whole collection, so no page could fit and the KB could
+// not be joined over that session at any page size. A client that sends
+// `collection_paged` gets the collection once, in parts, after the nodes.
+
+/// The reply bound of a member's session in the #1010 tests: well below the
+/// collection state those KBs carry.
+const SMALL_BOUND: usize = 8 * 1024;
+const CAROL: &str = "SHA256:carol-paged";
+const DAVE: &str = "SHA256:dave-paged";
+
+/// A KB whose collection state alone is several times `SMALL_BOUND`: 40 small
+/// nodes with long, distinct titles, and three viewers. Seeded through the
+/// store, so no reply to the owner has to carry it.
+async fn seed_large_collection(s: &Arc<DocStore>) -> Vec<String> {
+    let by = crate::doc_editors::Attribution::Principal("test-editor");
+    let mut coll = KbCollectionDoc::new_owned(KB, ALICE, "alice");
+    for m in [BOB, CAROL, DAVE] {
+        let _ = coll.upsert_member(m, m, mae_sync::kb::Role::Viewer);
+    }
+    let mut ids = Vec::new();
+    for i in 0..40 {
+        let id = node_id(i);
+        let title = format!("{i}-{}", "title ".repeat(80 + 7 * i));
+        let _ = coll.add_node(&id, &title);
+        let body = format!("body {i}");
+        let state = KbNodeDoc::new(&id, &title, &body, &[]).encode_state();
+        s.share_doc(&mae_sync::kb_node_doc_name(KB, &id), &state, by)
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    let state = coll.encode_state();
+    assert!(
+        state.len() > 3 * SMALL_BOUND,
+        "the collection must be well over the bound: {}",
+        state.len()
+    );
+    s.share_doc(&format!("kbc:{KB}"), &state, by).await.unwrap();
+    ids
+}
+
+/// The collection state the store holds now.
+async fn collection_now(s: &Arc<DocStore>) -> Vec<u8> {
+    s.encode_state_and_sv(&format!("kbc:{KB}")).await.unwrap().0
+}
+
+/// One member's paged join with `collection_paged`, written from the wire
+/// contract alone (ADR-022 Amendment 2), the way a browser client implements
+/// it: not from the editor's code, so the two can be compared.
+#[derive(Default)]
+struct Joiner {
+    after: Option<String>,
+    digest: Option<String>,
+    total: usize,
+    held: Vec<u8>,
+    served: Vec<String>,
+    /// The raw length of each reply.
+    pages: Vec<usize>,
+    /// Parts that started the collection over after some of it was held.
+    restarts: usize,
+    /// Whether a part arrived while nodes remained (it must not).
+    early_part: bool,
+    done: bool,
+}
+
+impl Joiner {
+    fn request(&self, id: usize) -> serde_json::Value {
+        let mut params = serde_json::json!({"kb_id": KB, "paged": true, "collection_paged": true});
+        if let Some(a) = &self.after {
+            params["after"] = serde_json::json!(a);
+        }
+        if let Some(d) = &self.digest {
+            params["collection_from"] = serde_json::json!({"digest": d, "offset": self.held.len()});
+        }
+        serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "kb/join", "params": params})
+    }
+
+    fn absorb(&mut self, raw: &str) {
+        let page = self.pages.len();
+        assert!(
+            raw.len() <= SMALL_BOUND,
+            "page {page} is {} bytes, over the reply bound {SMALL_BOUND}",
+            raw.len()
+        );
+        let v: serde_json::Value = serde_json::from_str(raw).unwrap();
+        assert!(v["error"].is_null(), "{v}");
+        let r = &v["result"];
+        assert_eq!(r["collection_paged"], true, "the opt-in is answered: {r}");
+        assert!(r.get("collection_state").is_none(), "not on any page: {r}");
+        self.pages.push(raw.len());
+        for n in r["nodes"].as_array().unwrap() {
+            self.served.push(n["id"].as_str().unwrap().to_string());
+        }
+        let next = r["next_after"].as_str().map(str::to_string);
+        if let Some(p) = r.get("collection_part") {
+            let offset = p["offset"].as_u64().unwrap() as usize;
+            let data = base64_to_update(p["data"].as_str().unwrap()).unwrap();
+            if offset == 0 {
+                if !self.held.is_empty() {
+                    self.restarts += 1;
+                }
+                self.held = data;
+                self.digest = Some(p["digest"].as_str().unwrap().to_string());
+                self.total = p["total"].as_u64().unwrap() as usize;
+            } else {
+                assert_eq!(p["digest"].as_str(), self.digest.as_deref(), "{p}");
+                assert_eq!(offset, self.held.len(), "parts follow on: {p}");
+                self.held.extend_from_slice(&data);
+            }
+            assert!(self.held.len() <= self.total, "{p}");
+            // While nodes remain a page carries `next_after` and no
+            // `collection_more`: a part there came before the nodes ended.
+            self.early_part |= next.is_some() && r["collection_more"].is_null();
+        }
+        if let Some(n) = next.clone() {
+            self.after = Some(n);
+        }
+        let more = next.is_some() || r["collection_more"] == true;
+        if !more {
+            assert_eq!(self.held.len(), self.total, "complete on the last page");
+            let digest = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&self.held));
+            assert_eq!(Some(digest), self.digest, "the digest names the bytes");
+            self.done = true;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_collection_over_the_reply_bound_is_sent_once_in_parts_that_fit() {
+    let s = store(None);
+    let bc = test_broadcaster();
+    let ids = seed_large_collection(&s).await;
+    let mut bob = session_bounded(&s, &bc, BOB, Some(SMALL_BOUND));
+    let mut j = Joiner::default();
+    for id in 1..200 {
+        let raw = call_raw(&mut bob, j.request(id)).await;
+        j.absorb(&raw);
+        if j.done {
+            break;
+        }
+    }
+    assert!(j.done, "the join ends");
+    for (k, len) in j.pages.iter().enumerate() {
+        assert!(
+            *len <= SMALL_BOUND,
+            "page {k} is {len} bytes, over {SMALL_BOUND}"
+        );
+    }
+    assert_eq!(j.served, ids, "every node once, in order");
+    assert_eq!(j.restarts, 0, "an unchanged collection is sent once");
+    assert!(!j.early_part, "the collection follows the nodes");
+    assert_eq!(j.held, collection_now(&s).await, "exactly the stored state");
+    let coll = KbCollectionDoc::from_bytes(&j.held).unwrap();
+    assert_eq!(coll.list_nodes().len(), ids.len());
+}
+
+/// Three members join over the same small bound while the owner keeps
+/// changing the collection (members added, nodes listed and unlisted) between
+/// their pages. A change restarts a member's collection; once the changes
+/// stop, every member ends with exactly the collection the store holds, and
+/// so with each other's, and no node is served twice.
+#[tokio::test]
+async fn members_joining_while_the_collection_changes_converge_on_its_final_state() {
+    let s = store(None);
+    let bc = test_broadcaster();
+    let ids = seed_large_collection(&s).await;
+    let mut alice = session(&s, &bc, ALICE);
+    let mut members: Vec<(Pipe, Joiner)> = [BOB, CAROL, DAVE]
+        .iter()
+        .map(|m| {
+            (
+                session_bounded(&s, &bc, m, Some(SMALL_BOUND)),
+                Joiner::default(),
+            )
+        })
+        .collect();
+    let mut edit = 0usize;
+    for round in 0..400 {
+        for (k, (pipe, j)) in members.iter_mut().enumerate() {
+            // Staggered starts: a member is at a different stage of its join
+            // from the others when each change lands.
+            if j.done || round < 3 * k {
+                continue;
+            }
+            let raw = call_raw(pipe, j.request(10 + round)).await;
+            j.absorb(&raw);
+        }
+        if members.iter().all(|(_, j)| j.done) {
+            break;
+        }
+        // The owner changes the collection on most rounds, through every
+        // member's node pages and well into its collection pages, then stops.
+        if round < 80 && round % 3 != 2 {
+            edit += 1;
+            let msg = match edit % 3 {
+                0 => kb_member_msg(
+                    "kb/add_member",
+                    KB,
+                    &format!("SHA256:extra-{edit}"),
+                    Some("viewer"),
+                ),
+                1 => {
+                    serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "kb/collection_node_add",
+                    "params": {"kb_id": KB, "node_id": format!("y{edit:03}"), "title": "late ".repeat(40)}})
+                }
+                _ => {
+                    serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "kb/collection_node_remove",
+                    "params": {"kb_id": KB, "node_id": format!("y{:03}", edit - 1)}})
+                }
+            };
+            let r = call(&mut alice, msg).await;
+            assert!(r["error"].is_null(), "edit {edit}: {r}");
+        }
+    }
+    let now = collection_now(&s).await;
+    for (k, (_, j)) in members.iter().enumerate() {
+        assert!(j.done, "member {k} finished");
+        for (p, len) in j.pages.iter().enumerate() {
+            assert!(*len <= SMALL_BOUND, "member {k} page {p}: {len} bytes");
+        }
+        assert_eq!(j.held, now, "member {k} holds the stored collection");
+        let mut seen = std::collections::HashSet::new();
+        for id in &j.served {
+            assert!(seen.insert(id), "member {k}: {id} served twice");
+        }
+        for id in &ids {
+            assert!(seen.contains(id), "member {k}: {id} never served");
+        }
+        assert!(
+            j.restarts > 0,
+            "member {k}: no change landed mid-collection"
+        );
+    }
+}
+
+/// A client's cursor is only a hint: a digest that names no state, or an
+/// offset past the end, starts the collection over rather than slicing out of
+/// range or serving bytes of a different state as if they followed on.
+#[tokio::test]
+async fn a_cursor_that_does_not_match_the_state_starts_the_collection_over() {
+    let s = store(None);
+    let bc = test_broadcaster();
+    let ids = seed_large_collection(&s).await;
+    let state = collection_now(&s).await;
+    let real = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&state));
+    let last = ids.last().unwrap().clone();
+    let mut bob = session_bounded(&s, &bc, BOB, Some(SMALL_BOUND));
+    for from in [
+        serde_json::json!({"digest": "00".repeat(32), "offset": 100}),
+        serde_json::json!({"digest": real, "offset": state.len() + 5}),
+        serde_json::json!({"digest": real, "offset": u64::MAX}),
+        serde_json::json!({"digest": 7, "offset": "x"}),
+    ] {
+        let msg = serde_json::json!({"jsonrpc": "2.0", "id": 3, "method": "kb/join",
+            "params": {"kb_id": KB, "paged": true, "collection_paged": true,
+                       "after": last, "collection_from": from}});
+        let r = call(&mut bob, msg).await;
+        let part = &r["result"]["collection_part"];
+        assert_eq!(part["offset"], 0, "{from}: {r}");
+        assert_eq!(part["digest"], real.as_str(), "{from}");
+        assert_eq!(part["total"], state.len(), "{from}");
+    }
+    // The right digest and an offset inside the state follow on from it.
+    let msg = serde_json::json!({"jsonrpc": "2.0", "id": 4, "method": "kb/join",
+        "params": {"kb_id": KB, "paged": true, "collection_paged": true, "after": last,
+                   "collection_from": {"digest": real, "offset": 1000}}});
+    let r = call(&mut bob, msg).await;
+    let part = &r["result"]["collection_part"];
+    assert_eq!(part["offset"], 1000, "{r}");
+    let data = base64_to_update(part["data"].as_str().unwrap()).unwrap();
+    assert_eq!(data, state[1000..1000 + data.len()]);
+}
+
+/// Compatibility, both ways round. A client that does not send
+/// `collection_paged` gets today's pages: the whole collection on each one and
+/// none of the new fields. A join without `paged` is one reply carrying the
+/// whole collection, whatever else it asks.
+#[tokio::test]
+async fn a_join_without_the_opt_in_answers_exactly_as_before() {
+    let s = store(Some(CAP));
+    let bc = test_broadcaster();
+    let mut alice = session(&s, &bc, ALICE);
+    share_in_batches(&mut alice).await;
+    let state = update_to_base64(&collection_now(&s).await);
+    let mut bob = session(&s, &bc, BOB);
+    let mut after: Option<String> = None;
+    for id in 1..50 {
+        let mut params = serde_json::json!({"kb_id": KB, "paged": true});
+        if let Some(a) = &after {
+            params["after"] = serde_json::json!(a);
+        }
+        let msg =
+            serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "kb/join", "params": params});
+        let r = call(&mut bob, msg).await;
+        let res = &r["result"];
+        assert_eq!(res["collection_state"], state.as_str(), "on every page");
+        for key in ["collection_paged", "collection_part", "collection_more"] {
+            assert!(
+                res.get(key).is_none(),
+                "{key} on an old client's page: {res}"
+            );
+        }
+        match res["next_after"].as_str() {
+            Some(n) => after = Some(n.to_string()),
+            None => break,
+        }
+    }
+    let msg = serde_json::json!({"jsonrpc": "2.0", "id": 60, "method": "kb/join",
+        "params": {"kb_id": KB, "collection_paged": true}});
+    let r = call(&mut bob, msg).await;
+    assert_eq!(r["result"]["collection_state"], state.as_str(), "{r}");
+    assert_eq!(r["result"]["nodes"].as_array().unwrap().len(), NODES);
+    assert!(r["result"].get("collection_part").is_none());
+}

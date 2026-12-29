@@ -63,8 +63,7 @@ impl Editor {
                             // Remove conversation buffers (highest index first).
                             for &idx in to_remove.iter().rev() {
                                 if idx < self.buffers.len() {
-                                    self.buffers.remove(idx);
-                                    self.notify_buffer_removed(idx);
+                                    self.remove_buffer(idx);
                                     for win in self.window_mgr.iter_windows_mut() {
                                         if win.buffer_idx > idx {
                                             win.buffer_idx -= 1;

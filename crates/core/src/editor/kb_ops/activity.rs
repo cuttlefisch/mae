@@ -270,7 +270,7 @@ impl Editor {
     /// Persist the activity table if it changed. No-op when clean, so a session
     /// that never opened a node writes nothing.
     ///
-    /// Written via a temp file + rename so an interrupted save cannot leave a
+    /// Written atomically so an interrupted save cannot leave a
     /// truncated table behind — the same reason the registry does it.
     pub fn kb_save_activity(&mut self) {
         if !self.kb.activity_dirty {
@@ -285,15 +285,10 @@ impl Editor {
         let Ok(json) = serde_json::to_string(&self.kb.activity) else {
             return;
         };
-        let final_path = dir.join(Self::ACTIVITY_FILE);
-        let tmp_path = dir.join(format!("{}.tmp", Self::ACTIVITY_FILE));
-        if std::fs::write(&tmp_path, json).is_ok()
-            && std::fs::rename(&tmp_path, &final_path).is_ok()
-        {
-            self.kb.activity_dirty = false;
-        } else {
-            let _ = std::fs::remove_file(&tmp_path);
-            tracing::warn!("failed to persist kb activity table");
+        let path = dir.join(Self::ACTIVITY_FILE);
+        match crate::atomic_file::write_atomic(&path, |out| out.write_all(json.as_bytes())) {
+            Ok(()) => self.kb.activity_dirty = false,
+            Err(e) => tracing::warn!(error = %e, "failed to persist kb activity table"),
         }
     }
 }

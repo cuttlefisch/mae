@@ -59,7 +59,7 @@ impl Editor {
                 };
                 // Find or create the buffer
                 let idx = if let Some(i) = self.find_buffer_by_name(buf_name) {
-                    self.buffers[i] = Buffer::new();
+                    self.replace_buffer(i, Buffer::new());
                     self.buffers[i].name = buf_name.to_string();
                     i
                 } else {
@@ -416,7 +416,7 @@ impl Editor {
         // Find or create the buffer
         let buf_name = "*git-status*";
         let idx = if let Some(i) = self.find_buffer_by_name(buf_name) {
-            self.buffers[i] = Buffer::new();
+            self.replace_buffer(i, Buffer::new());
             self.buffers[i].name = buf_name.to_string();
             self.buffers[i].kind = crate::buffer::BufferKind::GitStatus;
             i

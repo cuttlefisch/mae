@@ -1293,12 +1293,12 @@ pub(crate) enum PendingResponseKind {
     KbJoin {
         kb_id: String,
     },
-    /// ADR-022 Amendment 1 E2: a later page of a paged join. `acc` holds the node
-    /// entries of the pages before it; the last page hands them all to the
+    /// ADR-022 Amendment 1 E2: a later page of a paged join. `progress` holds
+    /// what the pages before it brought; the last page hands it all to the
     /// `KbJoin` handling, so a paged join ends exactly like a one-reply join.
     KbJoinPage {
         kb_id: String,
-        acc: Vec<serde_json::Value>,
+        progress: JoinProgress,
     },
     /// E1: one batch of a share sent as several `kb/share` requests. Only the
     /// last carries the share's node count (`last`); it reports the share as
@@ -2894,7 +2894,7 @@ async fn run_collab_task(
                                     .collect();
                                 // ADR-022 Amendment 1 E2: paged; the daemon answers in pages
                                 // and each page's `next_after` queues the next (`JoinFollowUp`).
-                                let mut req = mae_sync::wire::kb_join_page_request(req_id, &kb_id, &svs_b64, None);
+                                let mut req = mae_sync::wire::kb_join_page_request(req_id, &kb_id, &svs_b64, None, None);
                                 with_wrap_pubkey(&mut req, transport.identity());
                                 join_svs.insert(kb_id.clone(), svs_b64);
                                 let body = match serde_json::to_vec(&req) {
@@ -4049,13 +4049,36 @@ pub(crate) struct KbCryptoCtx<'a> {
     pub pending_join_pages: &'a mut Vec<JoinFollowUp>,
 }
 
-/// The request a paged join needs next: `kb/join` from `after`, with the node
-/// entries already received.
+/// The request a paged join needs next: `kb/join` from `progress.after`, with
+/// what the pages so far brought.
 #[derive(Debug)]
 pub(crate) struct JoinFollowUp {
     pub kb_id: String,
-    pub after: String,
+    pub progress: JoinProgress,
+}
+
+/// What the pages of one paged join have brought so far.
+#[derive(Debug, Default)]
+pub(crate) struct JoinProgress {
+    /// The latest `next_after`: where the next page starts.
+    pub after: Option<String>,
+    /// Every node entry received, in order.
     pub acc: Vec<serde_json::Value>,
+    /// ADR-022 Amendment 2 (#1010): the collection state, as its parts arrive.
+    pub collection: mae_sync::collection_paging::CollectionAssembly,
+}
+
+/// The `kb/join` a paged join sends next: from the latest `next_after`, with
+/// the same state vectors as its first page and what it holds of the
+/// collection.
+pub(crate) fn next_page_request(
+    req_id: u64,
+    next: &JoinFollowUp,
+    svs: &[(String, String)],
+) -> serde_json::Value {
+    let after = next.progress.after.as_deref();
+    let held = next.progress.collection.cursor();
+    mae_sync::wire::kb_join_page_request(req_id, &next.kb_id, svs, after, held.as_ref())
 }
 
 /// ADR-041 (#158 I1): publish our X25519 wrap key on a `kb/join` so the owner can
@@ -4150,8 +4173,7 @@ async fn send_join_pages(
         let req_id = *next_request_id;
         *next_request_id += 1;
         let svs = join_svs.get(&next.kb_id).cloned().unwrap_or_default();
-        let after = Some(next.after.as_str());
-        let mut req = mae_sync::wire::kb_join_page_request(req_id, &next.kb_id, &svs, after);
+        let mut req = next_page_request(req_id, &next, &svs);
         with_wrap_pubkey(&mut req, identity);
         let Ok(body) = serde_json::to_vec(&req) else {
             continue;
@@ -4159,7 +4181,7 @@ async fn send_join_pages(
         if mae_mcp::write_framed(w, &body, write_timeout).await.is_ok() {
             let kind = PendingResponseKind::KbJoinPage {
                 kb_id: next.kb_id,
-                acc: next.acc,
+                progress: next.progress,
             };
             pending_responses.insert(req_id, kind);
         }
@@ -4182,8 +4204,10 @@ enum Paged {
 /// that logic.
 fn fold_paged(val: &serde_json::Value, kind: PendingResponseKind) -> Paged {
     match kind {
-        PendingResponseKind::KbJoin { kb_id } => fold_join_page(val, kb_id, Vec::new()),
-        PendingResponseKind::KbJoinPage { kb_id, acc } => fold_join_page(val, kb_id, acc),
+        PendingResponseKind::KbJoin { kb_id } => {
+            fold_join_page(val, kb_id, JoinProgress::default())
+        }
+        PendingResponseKind::KbJoinPage { kb_id, progress } => fold_join_page(val, kb_id, progress),
         PendingResponseKind::KbShareBatch { kb_id, last } => {
             let failed = val.get("error").is_some();
             match last {
@@ -4200,40 +4224,75 @@ fn fold_paged(val: &serde_json::Value, kind: PendingResponseKind) -> Paged {
     }
 }
 
-fn fold_join_page(
-    val: &serde_json::Value,
-    kb_id: String,
-    mut acc: Vec<serde_json::Value>,
-) -> Paged {
+fn fold_join_page(val: &serde_json::Value, kb_id: String, mut progress: JoinProgress) -> Paged {
+    use mae_sync::collection_paging::{self as cp, CollectionPart};
     let result = val.get("result");
     let joined = val.get("error").is_none() && result.and_then(|r| r.get("status")).is_none();
-    if !joined {
+    let (true, Some(result)) = (joined, result) else {
         // Denied or pending, on any page: report it as a one-reply join would.
         return Paged::As(PendingResponseKind::KbJoin { kb_id }, None);
-    }
-    let first_and_only = acc.is_empty();
+    };
+    let first_and_only = progress.acc.is_empty() && !progress.collection.started();
     let page = result
-        .and_then(|r| r.get("nodes"))
+        .get("nodes")
         .and_then(|n| n.as_array())
         .cloned()
         .unwrap_or_default();
-    acc.extend(page);
-    if let Some(next) = result
-        .and_then(|r| r.get("next_after"))
-        .and_then(|n| n.as_str())
-    {
-        return Paged::More(JoinFollowUp {
-            kb_id,
-            after: next.to_string(),
-            acc,
-        });
+    progress.acc.extend(page);
+    // ADR-022 Amendment 2: the collection's next part, from a daemon that
+    // honoured `collection_paged`. An older daemon sends `collection_state`
+    // on every page instead, and the last page's is adopted, as before.
+    if let Some(part) = result.get(cp::COLLECTION_PART) {
+        let taken = CollectionPart::from_json(part)
+            .ok_or_else(|| "a malformed collection part".to_string())
+            .and_then(|p| progress.collection.accept(p).map_err(|e| e.to_string()));
+        if let Err(e) = taken {
+            return join_failed(val, kb_id, &e);
+        }
     }
-    if first_and_only {
+    if let Some(next) = result.get("next_after").and_then(|n| n.as_str()) {
+        progress.after = Some(next.to_string());
+    }
+    let more = result.get("next_after").is_some_and(|n| n.is_string())
+        || result.get(cp::COLLECTION_MORE).and_then(|m| m.as_bool()) == Some(true);
+    if more {
+        return Paged::More(JoinFollowUp { kb_id, progress });
+    }
+    // Parts are owed only by a daemon that honoured the opt-in. Any other
+    // reply (an older daemon's, or a reader's, which carries no collection)
+    // is handled as before.
+    let honoured = result.get(cp::COLLECTION_PAGED).and_then(|v| v.as_bool()) == Some(true);
+    let in_parts = honoured || progress.collection.started();
+    if first_and_only && !in_parts {
         return Paged::As(PendingResponseKind::KbJoin { kb_id }, None);
     }
     let mut merged = val.clone();
-    merged["result"]["nodes"] = serde_json::Value::Array(acc);
+    merged["result"]["nodes"] = serde_json::Value::Array(progress.acc);
+    if in_parts {
+        // The collection came in parts: it must have arrived whole, or the
+        // join would be adopted with no collection at all.
+        match progress.collection.finish() {
+            Ok(state) => {
+                let b64 = mae_sync::encoding::update_to_base64(&state);
+                merged["result"]["collection_state"] = serde_json::json!(b64);
+                if let Some(r) = merged["result"].as_object_mut() {
+                    r.remove(cp::COLLECTION_PART);
+                }
+            }
+            Err(e) => return join_failed(val, kb_id, &e.to_string()),
+        }
+    }
     Paged::As(PendingResponseKind::KbJoin { kb_id }, Some(merged))
+}
+
+/// A paged join that cannot be completed, reported as the join's error.
+fn join_failed(val: &serde_json::Value, kb_id: String, why: &str) -> Paged {
+    warn!(kb = %kb_id, reason = %why, "kb/join: the collection state did not arrive whole");
+    let failed = serde_json::json!({"jsonrpc": "2.0", "id": val.get("id"), "error": {
+        "code": -32603,
+        "message": format!("the collection state did not arrive whole: {why}"),
+    }});
+    Paged::As(PendingResponseKind::KbJoin { kb_id }, Some(failed))
 }
 
 /// ADR-040 PR2b: the planned content-op deltas to ship for ONE KB during an owner

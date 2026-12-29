@@ -229,11 +229,12 @@ impl Editor {
     /// `locked_files`. If another MAE instance holds the lock, a warning
     /// is logged and the status message is set — but the open is NOT blocked.
     pub fn acquire_file_lock(&mut self, path: &Path) {
-        let canonical = path.to_path_buf();
-        match file_lock::acquire_lock(path) {
+        // A save writes through a link, so lock the file it lands in.
+        let target = lock_target(path);
+        match file_lock::acquire_lock(&target) {
             Ok(()) => {
                 debug!(path = %path.display(), "advisory file lock acquired");
-                self.locked_files.insert(canonical);
+                self.locked_files.insert(path.to_path_buf(), target);
             }
             Err(info) => {
                 warn!(
@@ -252,17 +253,24 @@ impl Editor {
         }
     }
 
-    /// Release the advisory file lock for the given path.
+    /// Release the advisory file lock taken for `path`: where it was taken,
+    /// even if a link at `path` has been retargeted since.
     pub fn release_file_lock(&mut self, path: &Path) {
-        file_lock::release_lock(path);
-        self.locked_files.remove(path);
+        let Some(target) = self.locked_files.remove(path) else {
+            return;
+        };
+        file_lock::release_lock(&target);
         debug!(path = %path.display(), "advisory file lock released");
     }
 
     /// Release all advisory file locks held by this editor instance.
     /// Called on editor exit to clean up lock files.
     pub fn release_all_file_locks(&mut self) {
-        let paths: Vec<PathBuf> = self.locked_files.drain().collect();
+        let paths: Vec<PathBuf> = self
+            .locked_files
+            .drain()
+            .map(|(_, target)| target)
+            .collect();
         for path in &paths {
             file_lock::release_lock(path);
             debug!(path = %path.display(), "advisory file lock released (exit cleanup)");
@@ -736,9 +744,18 @@ impl Editor {
             .conversation()
             .ok_or_else(|| "No conversation buffer to save".to_string())?;
         let json = conv.to_json()?;
-        std::fs::write(path, &json)
+        // `:ai-save` is a command an agent can dispatch with any path.
+        self.refuse_untrusted_write(path, WriteOrigin::Command)?;
+        crate::atomic_file::write_atomic(path, |out| out.write_all(json.as_bytes()))
             .map_err(|e| format!("Failed to write {}: {}", path.display(), e))?;
         Ok(conv.entries.len())
+    }
+
+    /// Save the event recording (`:record-save <path>`), held to the same
+    /// refusal as [`Self::ai_save`].
+    pub fn record_save(&self, path: &Path) -> Result<usize, String> {
+        self.refuse_untrusted_write(path, WriteOrigin::Command)?;
+        self.event_recorder.save(path)
     }
 
     /// Load a JSON conversation transcript (`:ai-load <path>`). Creates
@@ -1391,7 +1408,13 @@ impl Editor {
             return;
         }
         let name = self.buffers[idx].name.clone();
-        if self.buffers[idx].modified {
+        let shared = self.buffers[idx].refuse_disk_text().is_err();
+        if shared || self.buffers[idx].modified {
+            let why = if shared {
+                "This buffer is shared"
+            } else {
+                "This buffer has unsaved changes"
+            };
             // ADR-024's own motivating example (issue #79): a plain
             // set_status here is a clobberable, easy-to-miss single line —
             // exactly the failure mode the notification bus exists to
@@ -1402,7 +1425,7 @@ impl Editor {
                     "file",
                     format!("{name} changed on disk"),
                 )
-                .body("This buffer has unsaved changes — the external edit was NOT applied.")
+                .body(format!("{why} — the external edit was NOT applied."))
                 .key(format!("file-changed-on-disk:{name}")),
             );
             self.fire_hook("file-changed-on-disk");
@@ -1424,6 +1447,27 @@ impl Editor {
         }
     }
 
+    /// The buffer visiting `path`, compared as resolved paths: two files with
+    /// one name in different directories are different buffers, and a buffer
+    /// still visits its path when the file or its directory has left the disk.
+    pub fn buffer_visiting(&self, path: &Path) -> Option<usize> {
+        self.buffers_visiting(path).next()
+    }
+
+    /// Every buffer visiting `path` (see [`Editor::buffer_visiting`]): more than
+    /// one can, e.g. after a save-as onto a file that is already open.
+    pub fn buffers_visiting<'a>(&'a self, path: &Path) -> impl Iterator<Item = usize> + 'a {
+        let resolved = crate::workspace_trust::resolve(path);
+        self.buffers
+            .iter()
+            .enumerate()
+            .filter(move |(_, b)| {
+                b.file_path()
+                    .is_some_and(|p| crate::workspace_trust::resolve(p) == resolved)
+            })
+            .map(|(i, _)| i)
+    }
+
     /// Opens a file and returns its buffer index without modifying the window manager focus.
     /// If the file is already open, it just returns that buffer's index.
     ///
@@ -1435,12 +1479,8 @@ impl Editor {
         let path = path.as_ref();
 
         // Check if file is already open
-        if let Ok(canonical) = path.canonicalize() {
-            if let Some((idx, _)) = self.buffers.iter().enumerate().find(|(_, b)| {
-                b.file_path().and_then(|p| p.canonicalize().ok()).as_ref() == Some(&canonical)
-            }) {
-                return Ok(idx);
-            }
+        if let Some(idx) = self.buffer_visiting(path) {
+            return Ok(idx);
         }
 
         match Buffer::from_file(path) {
@@ -1525,7 +1565,7 @@ impl Editor {
                     if crate::swap::swap_exists(fp, custom_dir) {
                         let swap_path = crate::swap::swap_path_for(fp, custom_dir);
                         if let Ok((header, _)) = crate::swap::read_swap(&swap_path) {
-                            if crate::swap::is_pid_alive(header.pid) {
+                            if mae_mcp::file_lock::is_process_alive(header.pid) {
                                 self.set_status(format!(
                                     "Warning: {} is being edited by PID {}",
                                     name, header.pid
@@ -1694,6 +1734,11 @@ pub fn filename_at_offset(rope: &ropey::Rope, pos: usize) -> Option<String> {
         }
     }
     Some(rope.slice(start..end).to_string())
+}
+
+/// The file an advisory lock for `path` covers: the one a save writes.
+fn lock_target(path: &Path) -> PathBuf {
+    crate::atomic_file::follow_links(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 #[cfg(test)]
@@ -2092,7 +2137,7 @@ mod tests {
         let mut editor = Editor::new();
         editor.acquire_file_lock(&file);
 
-        assert!(editor.locked_files.contains(&file));
+        assert!(editor.locked_files.contains_key(&file));
         // Clean up
         editor.release_file_lock(&file);
     }
@@ -2105,7 +2150,7 @@ mod tests {
 
         let mut editor = Editor::new();
         editor.acquire_file_lock(&file);
-        assert!(editor.locked_files.contains(&file));
+        assert!(editor.locked_files.contains_key(&file));
 
         editor.release_file_lock(&file);
         assert!(editor.locked_files.is_empty());
@@ -2157,7 +2202,7 @@ mod tests {
         editor.acquire_file_lock(&file);
 
         // Lock should NOT be in our set (we didn't acquire it)
-        assert!(!editor.locked_files.contains(&file));
+        assert!(!editor.locked_files.contains_key(&file));
         // Status message should warn about contention
         assert!(editor.status_msg.contains("locked by"));
 

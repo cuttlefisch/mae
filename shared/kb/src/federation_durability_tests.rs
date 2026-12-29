@@ -195,3 +195,29 @@ fn an_unreadable_legacy_registry_is_neither_promoted_nor_overwritten() {
         "the legacy file changed"
     );
 }
+
+/// #577: a registry kept elsewhere (a dotfiles checkout) and linked into the
+/// data directory stays linked: the save writes the file the link names.
+#[cfg(unix)]
+#[test]
+fn saving_the_registry_keeps_a_symlinked_registry_file() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let data = tmp.path().join("data");
+    let kept = tmp.path().join("dotfiles");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&kept).unwrap();
+    let link = data.join("kb-registry.toml");
+    std::os::unix::fs::symlink(kept.join("kb-registry.toml"), &link).unwrap();
+
+    let written = registry_with_two_kbs(&data);
+
+    assert!(std::fs::symlink_metadata(&link)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert_eq!(
+        std::fs::read_to_string(kept.join("kb-registry.toml")).unwrap(),
+        written
+    );
+    assert!(KbRegistry::load(&data).find("second").is_some());
+}

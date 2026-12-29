@@ -523,6 +523,7 @@ impl super::Editor {
         if let Some(win_id) = self.window_mgr.window_at_cell(col, row, area) {
             if win_id != self.window_mgr.focused_id() {
                 self.window_mgr.set_focused(win_id);
+                self.reconcile_insert_groups();
                 // Part C (native KB graph view): mouse-driven focus changes
                 // don't route through `dispatch_builtin` (this is called
                 // directly from `gui_app.rs`'s click handler), so the

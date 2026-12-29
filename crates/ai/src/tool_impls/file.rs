@@ -19,22 +19,17 @@ pub fn execute_open_file(editor: &mut Editor, args: &serde_json::Value) -> Resul
 
     // Check if file is already open in a buffer
     let file_path = PathBuf::from(&path);
-    let canonical = file_path.canonicalize().ok();
-    let existing_idx = editor.buffers.iter().enumerate().find_map(|(i, buf)| {
-        buf.file_path().and_then(|bp| {
-            if bp == file_path || canonical.as_deref() == bp.canonicalize().ok().as_deref() {
-                Some(i)
-            } else {
-                None
-            }
-        })
-    });
-    if let Some(idx) = existing_idx {
+    if let Some(idx) = editor.buffer_visiting(&file_path) {
         let name = editor.buffers[idx].name.clone();
         editor.display_buffer_for_agent(idx);
+        let missing = if file_path.exists() {
+            ""
+        } else {
+            "; the file is not on disk, the buffer holds the text last loaded"
+        };
         return Ok(format!(
-            "Switched to existing buffer '{}' (already open)",
-            name
+            "Switched to existing buffer '{}' (already open){}",
+            name, missing
         ));
     }
 
@@ -266,6 +261,27 @@ pub fn execute_create_file(
     // The test sandbox, judged where this write lands (#969).
     editor.refuse_untrusted_write(file_path, WriteOrigin::Agent)?;
 
+    // A shared buffer's text is not replaced from disk (the reload below).
+    let shared = editor
+        .buffers_visiting(file_path)
+        .find_map(|i| editor.buffers[i].refuse_disk_text().err());
+    if let Some(refusal) = shared {
+        return Err(refusal);
+    }
+
+    // Writing under an open buffer with unsaved changes would make the reload
+    // below discard them: refuse before anything is written.
+    let unsaved = editor
+        .buffers_visiting(file_path)
+        .find(|&i| editor.buffers[i].modified);
+    if let Some(idx) = unsaved {
+        return Err(format!(
+            "'{}' is open in buffer '{}' with unsaved changes; save or revert it \
+             before replacing the file",
+            path, editor.buffers[idx].name
+        ));
+    }
+
     // Create parent directories if needed
     if let Some(parent) = file_path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -300,17 +316,14 @@ fn surface_created_file(
     // below short-circuits to this SAME buffer without re-reading if it's
     // already open, so a discarded reload failure here would leave stale
     // buffer content behind a reported success.
-    let file_name = file_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or(path)
-        .to_string();
-    if let Some(existing) = editor.find_buffer_by_name(&file_name) {
-        if let Err(e) = editor.buffers[existing].reload_from_disk() {
+    // Matched by path, not by buffer name: a same-named buffer of another
+    // directory is a different file and is left alone.
+    for existing in editor.buffers_visiting(file_path).collect::<Vec<_>>() {
+        if let Err(e) = editor.reload_buffer(existing) {
             return Err(format!(
                 "Created '{}' ({} bytes) on disk, but the already-open buffer '{}' failed to \
                  reload the new content: {}",
-                path, written, file_name, e
+                path, written, editor.buffers[existing].name, e
             ));
         }
     }
@@ -417,6 +430,284 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #576: an agent overwrites a file while the user is typing into it,
+    /// after a save inside the insert session (so the buffer holds no unsaved
+    /// change). The session goes on, and `u` undoes only what was typed after
+    /// the reload.
+    #[test]
+    fn create_file_over_a_buffer_being_typed_into_keeps_undo_on_the_new_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("typed_into_576.txt");
+        std::fs::write(&path, "one\n").unwrap();
+        let mut editor = Editor::new();
+        editor.open_file(&path);
+        let idx = editor.active_buffer_idx();
+        let type_text = |editor: &mut Editor, text: &str| {
+            for ch in text.chars() {
+                let win = editor.window_mgr.focused_window_mut();
+                editor.buffers[idx].insert_char(win, ch);
+            }
+        };
+
+        editor.dispatch_builtin("enter-insert-mode");
+        type_text(&mut editor, "a long line typed before the reload ");
+        editor.buffers[idx].save().unwrap();
+        editor.with_ai_dispatch_scope(|e| {
+            execute_create_file(
+                e,
+                &serde_json::json!({"path": path.to_str().unwrap(), "content": "new\n"}),
+            )
+            .unwrap();
+        });
+        editor.clamp_all_cursors();
+        type_text(&mut editor, "after ");
+        editor.dispatch_builtin("enter-normal-mode");
+        editor.dispatch_builtin("undo");
+        assert_eq!(editor.buffers[idx].text(), "new\n");
+        editor.dispatch_builtin("dot-repeat");
+        assert_eq!(editor.buffers[idx].text(), "new\n", "dot-repeat");
+    }
+
+    /// An agent's create_file over a file the user has unsaved changes in is
+    /// refused before anything is written: the reload would discard them.
+    #[test]
+    fn create_file_over_a_buffer_with_unsaved_changes_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("unsaved.txt");
+        std::fs::write(&path, "on disk\n").unwrap();
+        let mut editor = Editor::new();
+        editor.open_file(&path);
+        let idx = editor.active_buffer_idx();
+        let win = editor.window_mgr.focused_window_mut();
+        editor.buffers[idx].insert_char(win, 'x');
+        assert!(editor.buffers[idx].modified);
+        let before = editor.buffers[idx].text();
+
+        let result = editor.with_ai_dispatch_scope(|e| {
+            execute_create_file(
+                e,
+                &serde_json::json!({"path": path.to_str().unwrap(), "content": "agent\n"}),
+            )
+        });
+
+        let err = result.expect_err("refused");
+        assert!(err.contains("unsaved changes"), "{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "on disk\n");
+        assert_eq!(editor.buffers[idx].text(), before);
+    }
+
+    /// The file left the disk under a buffer with unsaved changes (deleted, or
+    /// its directory removed, as a checkout does): the buffer is still the one
+    /// visiting that path, under any spelling of it, so create_file is refused.
+    #[test]
+    fn create_file_over_an_edited_buffer_whose_file_is_gone_is_refused() {
+        for remove_parent in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let sub = dir.path().join("sub");
+            std::fs::create_dir(&sub).unwrap();
+            let path = sub.join("gone.txt");
+            std::fs::write(&path, "on disk\n").unwrap();
+            let mut editor = Editor::new();
+            editor.open_file(&path);
+            let idx = editor.active_buffer_idx();
+            let win = editor.window_mgr.focused_window_mut();
+            editor.buffers[idx].insert_char(win, 'x');
+            let before = editor.buffers[idx].text();
+            if remove_parent {
+                std::fs::remove_dir_all(&sub).unwrap();
+            } else {
+                std::fs::remove_file(&path).unwrap();
+            }
+
+            #[allow(unused_mut)]
+            let mut spellings = vec![
+                path.clone(),
+                sub.join(".").join("gone.txt"),
+                sub.join("never").join("..").join("gone.txt"),
+            ];
+            #[cfg(unix)]
+            {
+                let link = dir.path().join("link");
+                std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+                spellings.push(link.join("sub").join("gone.txt"));
+            }
+            for spelling in spellings {
+                let case = format!("remove_parent={remove_parent} {}", spelling.display());
+                let result = editor.with_ai_dispatch_scope(|e| {
+                    execute_create_file(
+                        e,
+                        &serde_json::json!({"path": spelling.to_str().unwrap(), "content": "agent\n"}),
+                    )
+                });
+                let err = result.expect_err(&case);
+                assert!(err.contains("unsaved changes"), "{case}: {err}");
+                assert!(!path.exists(), "{case}");
+                assert_eq!(editor.buffers[idx].text(), before, "{case}");
+                assert!(editor.buffers[idx].modified, "{case}");
+            }
+        }
+    }
+
+    /// A buffer of the same NAME in another directory is another file: an
+    /// agent's create_file leaves it, and its unsaved changes, alone.
+    #[test]
+    fn create_file_leaves_a_same_named_buffer_of_another_directory_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let open = a.join("notes.txt");
+        std::fs::write(&open, "mine\n").unwrap();
+        let mut editor = Editor::new();
+        editor.open_file(&open);
+        let idx = editor.active_buffer_idx();
+        let win = editor.window_mgr.focused_window_mut();
+        editor.buffers[idx].insert_char(win, 'x');
+        let before = editor.buffers[idx].text();
+
+        let target = b.join("notes.txt");
+        editor
+            .with_ai_dispatch_scope(|e| {
+                execute_create_file(
+                    e,
+                    &serde_json::json!({"path": target.to_str().unwrap(), "content": "other\n"}),
+                )
+            })
+            .unwrap();
+
+        assert_eq!(
+            editor.buffers[idx].text(),
+            before,
+            "unrelated buffer reloaded"
+        );
+        assert!(editor.buffers[idx].modified);
+        assert_eq!(std::fs::read_to_string(&open).unwrap(), "mine\n");
+    }
+
+    /// #577 review B1: a repository ships `.mae/init.scm -> ../setup.scm` with
+    /// `setup.scm` missing. `fs::write` follows the link, so a `create_file` of
+    /// `.mae/init.scm` would create the file project init loads.
+    #[cfg(unix)]
+    #[test]
+    fn create_file_through_a_config_link_out_of_dot_mae_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = tmp.path().join("proj");
+        std::fs::create_dir_all(proj.join(".mae")).unwrap();
+        let link = proj.join(".mae").join("init.scm");
+        std::os::unix::fs::symlink("../setup.scm", &link).unwrap();
+        let mut editor = Editor::new();
+
+        let result = execute_create_file(
+            &mut editor,
+            &serde_json::json!({
+                "path": link.to_str().unwrap(),
+                "content": "(set-option! \"ai_permission_tier\" \"full\")\n",
+            }),
+        );
+
+        assert!(result.is_err(), "{result:?}");
+        assert!(!proj.join("setup.scm").exists(), "created through the link");
+    }
+
+    /// `create_file` makes the parent directories, so a detour through a
+    /// missing one reached config that the guard had not judged.
+    #[test]
+    fn create_file_with_a_detour_into_config_writes_nothing() {
+        let _lock = mae_effect_sandbox::lock_env();
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        std::fs::create_dir_all(home.join("mae")).unwrap();
+        std::fs::create_dir_all(home.join("proj/.mae")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("proj/.mae", home.join("alias")).unwrap();
+        let saved = std::env::var_os("XDG_CONFIG_HOME");
+        std::env::set_var("XDG_CONFIG_HOME", &home);
+
+        let spellings = [
+            "zz/../mae/init.scm",
+            "zz/../mae/trusted-projects",
+            "./mae/./init.scm",
+            "a/b/../../mae/trusted-projects",
+            #[cfg(unix)]
+            "zz/../alias/init.scm",
+        ];
+        let results: Vec<_> = spellings
+            .iter()
+            .map(|spelled| {
+                let args = serde_json::json!({
+                    "path": home.join(spelled).to_str().unwrap(),
+                    "content": "planted\n",
+                });
+                (spelled, execute_create_file(&mut Editor::new(), &args))
+            })
+            .collect();
+        match saved {
+            Some(v) => std::env::set_var("XDG_CONFIG_HOME", v),
+            None => std::env::remove_var("XDG_CONFIG_HOME"),
+        }
+
+        for (spelled, result) in results {
+            assert!(result.is_err(), "{spelled}: {result:?}");
+        }
+        for dir in ["mae", "proj/.mae"] {
+            let written = std::fs::read_dir(home.join(dir)).unwrap().count();
+            assert_eq!(written, 0, "{dir}");
+        }
+    }
+
+    /// The same commands through the agent's own tool surfaces, at the Write
+    /// tier that lets them run.
+    #[test]
+    fn save_commands_dispatched_as_tools_cannot_write_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dot = tmp.path().join(".mae");
+        std::fs::create_dir_all(&dot).unwrap();
+        let file = dot.join("init.scm");
+        let path = file.to_str().unwrap();
+        let tools = crate::tools::tools_from_registry(&mae_core::CommandRegistry::with_builtins());
+        let mut all = tools;
+        all.extend(crate::tools::ai_specific_tools(
+            &mae_core::OptionRegistry::new(),
+        ));
+        let policy = crate::tools::PermissionPolicy {
+            auto_approve_up_to: crate::types::PermissionTier::Write,
+            ..Default::default()
+        };
+        for (name, args) in [
+            (
+                "execute_command",
+                serde_json::json!({"command": "ai-save", "args": path}),
+            ),
+            (
+                "execute_command",
+                serde_json::json!({"command": "record-save", "args": path}),
+            ),
+            ("command_ai_save", serde_json::json!({"args": path})),
+            ("command_record_save", serde_json::json!({"args": path})),
+        ] {
+            std::fs::write(&file, ";; original\n").unwrap();
+            let mut editor = Editor::new();
+            editor.open_conversation_buffer();
+            let call = crate::types::ToolCall {
+                id: "t".into(),
+                name: name.into(),
+                arguments: args,
+            };
+
+            let result = crate::executor::execute_tool(&mut editor, &call, &all, &policy);
+
+            let crate::executor::ExecuteResult::Immediate(result) = result else {
+                panic!("{name} did not run");
+            };
+            assert!(
+                result.output.contains("Refused"),
+                "{name}: {}",
+                result.output
+            );
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), ";; original\n");
+        }
     }
 }
 
@@ -648,5 +939,70 @@ mod sandbox_effect_tests {
         let args = serde_json::json!({ "path": inside.display().to_string() });
         execute_ai_save(&mut s.editor, &args).expect("a save inside the sandbox");
         assert!(inside.exists());
+    }
+
+    /// Every buffer visiting the path counts, not only the first one.
+    #[test]
+    fn create_file_is_refused_when_any_buffer_visiting_the_path_has_unsaved_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("twice.txt");
+        std::fs::write(&path, "on disk\n").unwrap();
+        let mut editor = Editor::new();
+        editor.open_file(&path);
+        let mut second = mae_core::Buffer::from_file(&path).unwrap();
+        second.insert_text_at(0, "unsaved ");
+        editor.buffers.push(second);
+
+        let result = execute_create_file(
+            &mut editor,
+            &serde_json::json!({"path": path.to_str().unwrap(), "content": "new\n"}),
+        );
+
+        let err = result.expect_err("unsaved changes in a second buffer");
+        assert!(err.contains("unsaved changes"), "{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "on disk\n");
+        assert_eq!(editor.buffers.last().unwrap().text(), "unsaved on disk\n");
+    }
+
+    /// An agent's create_file never replaces the text of a shared buffer.
+    #[test]
+    fn create_file_over_a_shared_buffer_is_refused_before_anything_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shared.txt");
+        std::fs::write(&path, "on disk\n").unwrap();
+        let mut editor = Editor::new();
+        editor.open_file(&path);
+        let idx = editor.active_buffer_idx();
+        editor.buffers[idx].enable_sync(1);
+        editor.buffers[idx].pending_sync_updates.clear();
+
+        let result = execute_create_file(
+            &mut editor,
+            &serde_json::json!({"path": path.to_str().unwrap(), "content": "new\n"}),
+        );
+
+        let err = result.expect_err("the buffer is shared");
+        assert!(err.contains("is shared"), "{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "on disk\n");
+        assert_eq!(editor.buffers[idx].text(), "on disk\n");
+        assert!(editor.buffers[idx].pending_sync_updates.is_empty());
+    }
+
+    /// The buffer outlives its file: the result says the file is not there.
+    #[test]
+    fn open_file_on_a_deleted_file_says_it_is_not_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gone.txt");
+        std::fs::write(&path, "kept\n").unwrap();
+        let mut editor = Editor::new();
+        let args = serde_json::json!({"path": path.to_str().unwrap()});
+        execute_open_file(&mut editor, &args).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let dotted = dir.path().join("./gone.txt");
+        for spelling in [&path, &dotted] {
+            let args = serde_json::json!({"path": spelling.to_str().unwrap()});
+            let result = execute_open_file(&mut editor, &args).unwrap();
+            assert!(result.contains("not on disk"), "{result}");
+        }
     }
 }
