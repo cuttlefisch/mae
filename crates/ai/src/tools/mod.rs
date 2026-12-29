@@ -40,7 +40,8 @@ pub use authorization::{
 };
 pub use categories::{
     annotations_for_tier, classify_command_permission, classify_tool_category, classify_tool_tier,
-    parse_categories, request_tools_definition, PermissionPolicy, ToolCategory, ToolTier,
+    parse_categories, request_tools_definition, tool_open_world_hint, PermissionPolicy,
+    ToolCategory, ToolTier,
 };
 pub use decision::{
     ask_denied_message, ask_message, deny_message, Decision, DenyReason, HardCeiling,

@@ -1271,6 +1271,14 @@ pub struct ToolAnnotations {
     /// additional effect beyond the first call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotent_hint: Option<bool>,
+    /// True if the tool interacts with entities *outside* MAE and the user's
+    /// own machine state (the open internet, an arbitrary shell, a remote
+    /// service); false if it provably touches only local, in-process or
+    /// local-process state. Per the MCP spec the default when absent is
+    /// `true` (assume open world), so `None` leaves the client on that
+    /// conservative default rather than asserting a closed world.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_world_hint: Option<bool>,
 }
 
 /// Result of a tool call.
@@ -1605,6 +1613,7 @@ mod tests {
                 read_only_hint: Some(true),
                 destructive_hint: Some(false),
                 idempotent_hint: Some(true),
+                open_world_hint: None,
             }),
         };
         let json = serde_json::to_value(&tool).unwrap();
