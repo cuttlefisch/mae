@@ -985,4 +985,32 @@ mod tests {
         }
         assert!(!editor.buffers[idx].in_undo_group());
     }
+
+    /// The reload prompt names a buffer, not a slot: it follows that buffer
+    /// when a lower one is closed, and is withdrawn when the buffer is.
+    #[test]
+    fn a_pending_reload_prompt_follows_its_buffer() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = |editor: &mut Editor, name: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, "one\n").unwrap();
+            editor.open_file(&path);
+            (editor.active_buffer_idx(), path)
+        };
+        let mut editor = Editor::new();
+        let mut scheme = new_scheme();
+        let (lower, _) = open(&mut editor, "lower.txt");
+        let (target, target_path) = open(&mut editor, "target.txt");
+        let (_, above_path) = open(&mut editor, "above.txt");
+        std::fs::write(&target_path, "new\n").unwrap();
+        std::fs::write(&above_path, "not asked for\n").unwrap();
+        editor.buffers[target].file_mtime = Some(std::time::UNIX_EPOCH);
+        editor.check_and_reload_buffer(target);
+        assert!(editor.mini_dialog.is_some(), "the reload prompt");
+
+        editor.kill_buffer_at(lower);
+        handle_command_palette_mode(&mut editor, &mut scheme, make_key(KeyCode::Char('y')));
+        assert_eq!(editor.buffers[target - 1].text(), "new\n");
+        assert_eq!(editor.buffers[target].text(), "one\n");
+    }
 }

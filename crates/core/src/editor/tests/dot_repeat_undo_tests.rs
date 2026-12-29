@@ -438,6 +438,13 @@ fn a_reload_during_insert_leaves_nothing_of_the_old_text() {
             type_text(&mut editor, "typed before ");
             editor.buffers[0].save().unwrap();
             std::fs::write(&path, "short\n").unwrap();
+            if crdt {
+                // A shared buffer keeps its text: nothing to drop.
+                let before = text(&editor);
+                assert!(editor.reload_buffer(0).is_err(), "{case}");
+                assert_eq!(text(&editor), before, "{case}");
+                continue;
+            }
             editor.reload_buffer(0).unwrap();
             assert!(editor.buffers[0].in_undo_group(), "{case}");
             editor.clamp_all_cursors();
@@ -449,10 +456,7 @@ fn a_reload_during_insert_leaves_nothing_of_the_old_text() {
             editor.dispatch_builtin("dot-repeat");
             assert_eq!(text(&editor), "after short\n", "dot: {case}");
             editor.dispatch_builtin("undo");
-            // A shared buffer's history is the CRDT's, not these stacks.
-            if !crdt {
-                assert_eq!(text(&editor), "short\n", "undo: {case}");
-            }
+            assert_eq!(text(&editor), "short\n", "undo: {case}");
         }
     }
 }

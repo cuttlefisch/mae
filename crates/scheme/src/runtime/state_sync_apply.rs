@@ -676,7 +676,10 @@ impl SchemeRuntime {
         if let Some((state_bytes, client_id)) = state.pending_load_sync_state.take() {
             let idx = editor.active_buffer_idx();
             match editor.buffers[idx].load_sync_state(&state_bytes, client_id) {
-                Ok(()) => debug!(client_id = client_id, "sync state loaded on active buffer"),
+                Ok(()) => {
+                    editor.text_replaced(idx);
+                    debug!(client_id = client_id, "sync state loaded on active buffer");
+                }
                 Err(e) => warn!(error = %e, "failed to load sync state"),
             }
         }
@@ -791,6 +794,7 @@ impl SchemeRuntime {
                 }
                 // Rebuild the buffer rope from the sync doc.
                 editor.buffers[idx].rebuild_rope_from_sync();
+                editor.text_replaced(idx);
             } else {
                 state.reconcile_result = None;
             }

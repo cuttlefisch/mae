@@ -389,6 +389,19 @@ impl Editor {
         self.text_replaced(idx);
     }
 
+    /// Whether the insert session under way is on buffer `idx`. The buffer's
+    /// own group does not say: loading a document state drops it.
+    fn insert_session_on(&self, idx: usize) -> bool {
+        let live = self.mode == Mode::Insert || self.vi.insert_mode_oneshot_normal;
+        let in_session_window = self
+            .vi
+            .insert_window
+            .and_then(|id| self.window_mgr.window(id))
+            .is_some_and(|w| w.buffer_idx == idx);
+        self.buffers[idx].has_insert_group()
+            || (live && (idx == self.active_buffer_idx() || in_session_window))
+    }
+
     /// The text of buffer `idx` was replaced as a whole. Every such replacement
     /// of a buffer a user edits ends here. An insert session on it goes on, but
     /// what it recorded of the old text is dropped: its offsets and block rows,
@@ -397,7 +410,7 @@ impl Editor {
     /// server is sent the new text. A babel edit buffer opened from it can no
     /// longer commit (see [`Buffer::text_epoch`]).
     pub fn text_replaced(&mut self, idx: usize) {
-        if self.buffers[idx].has_insert_group() {
+        if self.insert_session_on(idx) {
             self.forget_change_in_progress();
         }
         self.vi.syntax_selection_stack.clear();

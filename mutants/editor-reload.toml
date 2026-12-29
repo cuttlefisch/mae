@@ -110,10 +110,10 @@ file = "crates/core/src/buffer.rs"
 find = '''self.bump_generation();
         self.renew_text_epoch();
         self.drop_line_ranges();
-        self.undo_stack.clear();'''
+        self.drop_undo_history();'''
 replace = '''self.bump_generation();
         self.drop_line_ranges();
-        self.undo_stack.clear();'''
+        self.drop_undo_history();'''
 
 [[mutant]]
 id = "editor-reload/line-ranges-survive"
@@ -252,5 +252,155 @@ ref = "a full-state load takes the replacement step"
 [[mutant.edit]]
 file = "crates/mae/src/collab_bridge/events_doc.rs"
 find = '''            editor.text_replaced(idx);
+'''
+replace = ''''''
+
+[[mutant]]
+id = "editor-reload/shared-takes-disk-text"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(reloading_a_shared_buffer_from_disk_is_refused)"
+ref = "a shared buffer refuses a file's text"
+[[mutant.edit]]
+file = "crates/core/src/buffer.rs"
+find = '''if self.sync_doc.is_none() {
+            return Ok(());'''
+replace = '''if true {
+            return Ok(());'''
+
+[[mutant]]
+id = "editor-reload/recover-over-shared"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(recovering_over_a_shared_buffer_is_refused_and_keeps_the_swap_file)"
+ref = "recover takes the same rule"
+[[mutant.edit]]
+file = "crates/core/src/editor/command.rs"
+find = '''if let Err(refusal) = self.buffers[idx].refuse_disk_text() {'''
+replace = '''if let Err(refusal) = Ok::<(), String>(()) {'''
+
+[[mutant]]
+id = "editor-reload/shared-offered-reload"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_disk_change_under_a_shared_buffer_offers_no_reload)"
+ref = "no reload is offered for a shared buffer"
+[[mutant.edit]]
+file = "crates/core/src/editor/file_ops.rs"
+find = '''if shared || self.buffers[idx].modified {'''
+replace = '''if self.buffers[idx].modified {'''
+
+[[mutant]]
+id = "editor-reload/create-over-shared"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(create_file_over_a_shared_buffer_is_refused_before_anything_is_written)"
+ref = "nothing is written under a shared buffer"
+[[mutant.edit]]
+file = "crates/ai/src/tool_impls/file.rs"
+find = '''if let Some(refusal) = shared {'''
+replace = '''if let Some(refusal) = shared.filter(|_| false) {'''
+
+[[mutant]]
+id = "editor-reload/open-group-keeps-old-actions"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(undo_after_formatting_during_an_insert_session_keeps_the_formatted_text)"
+ref = "an open undo group forgets the old text"
+[[mutant.edit]]
+file = "crates/core/src/buffer.rs"
+find = '''            group.clear();
+'''
+replace = '''            let _ = group;
+'''
+
+[[mutant]]
+id = "editor-reload/session-judged-by-group"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_resync_drops_a_pending_block_insert)"
+ref = "the editor knows where its insert session is"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''|| (live && (idx == self.active_buffer_idx() || in_session_window))'''
+replace = '''|| (live && false && (idx == self.active_buffer_idx() || in_session_window))'''
+
+[[mutant]]
+id = "editor-reload/merge-keeps-line-state"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_merged_join_state_drops_folds_narrowing_and_the_text_epoch)"
+ref = "a merged state is a replaced text"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/events_doc.rs"
+find = '''buf.merge_full_state(&state_bytes)'''
+replace = '''buf.apply_sync_update(&state_bytes)'''
+
+[[mutant]]
+id = "editor-reload/scheme-load-skips-the-step"
+runner = "editor"
+targets = ["-p", "mae-scheme", "--lib"]
+filter = "test(loading_a_sync_state_from_scheme_drops_state_of_the_old_text)"
+ref = "a state loaded from Scheme takes the replacement step"
+[[mutant.edit]]
+file = "crates/scheme/src/runtime/state_sync_apply.rs"
+find = '''                    editor.text_replaced(idx);
+                    debug!'''
+replace = '''                    debug!'''
+
+[[mutant]]
+id = "editor-reload/babel-stale-range"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_babel_commit_lands_on_the_block_after_lines_were_added_above_it)"
+ref = "an edited source is searched again"
+[[mutant.edit]]
+file = "crates/core/src/editor/babel_ops.rs"
+find = '''if source.generation == ctx.source_generation {'''
+replace = '''if true {'''
+
+[[mutant]]
+id = "editor-reload/babel-changed-block-accepted"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_babel_commit_into_a_block_that_changed_is_refused)"
+ref = "a changed block is not written over"
+[[mutant.edit]]
+file = "crates/core/src/editor/babel_ops.rs"
+find = '''block_header(&text, b) == ctx.header && b.body == ctx.body'''
+replace = '''block_header(&text, b) == ctx.header'''
+
+[[mutant]]
+id = "editor-reload/babel-twin-taken"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_babel_commit_is_refused_when_the_block_cannot_be_told_from_another)"
+ref = "an indistinct block is not guessed"
+[[mutant.edit]]
+file = "crates/core/src/editor/babel_ops.rs"
+find = '''(true, Some(block), None) => Some(block.body_char_range),'''
+replace = '''(_, Some(block), _) => Some(block.body_char_range),'''
+
+[[mutant]]
+id = "editor-reload/dialog-not-rekeyed"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_pending_reload_prompt_follows_its_buffer)"
+ref = "a pending dialog follows its buffer"
+[[mutant.edit]]
+file = "crates/core/src/editor/window_ops.rs"
+find = '''        self.rekey_dialog_after_remove(removed_idx);
+'''
+replace = ''''''
+
+[[mutant]]
+id = "editor-reload/spell-results-not-rekeyed"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(spell_results_follow_their_buffer_when_a_lower_one_is_killed)"
+ref = "spell results follow their buffer"
+[[mutant.edit]]
+file = "crates/core/src/editor/window_ops.rs"
+find = '''        rekey_after_remove(&mut self.spell_results, removed_idx);
 '''
 replace = ''''''

@@ -197,6 +197,19 @@ pub enum MiniDialogContext {
     },
 }
 
+impl MiniDialogContext {
+    /// The index of the buffer the answer will act on, if it names one.
+    pub(crate) fn buf_idx_mut(&mut self) -> Option<&mut usize> {
+        match self {
+            Self::LinkEdit { buf_idx, .. }
+            | Self::RevertBuffer { buf_idx }
+            | Self::CollabResolvePath { buf_idx, .. }
+            | Self::BabelConfirm { buf_idx, .. } => Some(buf_idx),
+            _ => None,
+        }
+    }
+}
+
 /// State for a multi-field mini-dialog (edit-link, rename, etc.)
 #[derive(Debug, Clone)]
 pub struct MiniDialogState {

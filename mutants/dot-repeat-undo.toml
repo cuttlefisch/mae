@@ -360,7 +360,7 @@ ref = "a reload drops the change in progress"
 [[mutant.edit]]
 file = "crates/core/src/editor/edit_ops.rs"
 find = '''
-        if self.buffers[idx].has_insert_group() {
+        if self.insert_session_on(idx) {
             self.forget_change_in_progress();
         }
 '''

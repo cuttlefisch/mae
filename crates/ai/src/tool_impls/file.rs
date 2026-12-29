@@ -261,6 +261,14 @@ pub fn execute_create_file(
     // The test sandbox, judged where this write lands (#969).
     editor.refuse_untrusted_write(file_path, WriteOrigin::Agent)?;
 
+    // A shared buffer's text is not replaced from disk (the reload below).
+    let shared = editor
+        .buffers_visiting(file_path)
+        .find_map(|i| editor.buffers[i].refuse_disk_text().err());
+    if let Some(refusal) = shared {
+        return Err(refusal);
+    }
+
     // Writing under an open buffer with unsaved changes would make the reload
     // below discard them: refuse before anything is written.
     let unsaved = editor
@@ -954,6 +962,30 @@ mod sandbox_effect_tests {
         assert!(err.contains("unsaved changes"), "{err}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "on disk\n");
         assert_eq!(editor.buffers.last().unwrap().text(), "unsaved on disk\n");
+    }
+
+    /// An agent's create_file never replaces the text of a shared buffer.
+    #[test]
+    fn create_file_over_a_shared_buffer_is_refused_before_anything_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shared.txt");
+        std::fs::write(&path, "on disk\n").unwrap();
+        let mut editor = Editor::new();
+        editor.open_file(&path);
+        let idx = editor.active_buffer_idx();
+        editor.buffers[idx].enable_sync(1);
+        editor.buffers[idx].pending_sync_updates.clear();
+
+        let result = execute_create_file(
+            &mut editor,
+            &serde_json::json!({"path": path.to_str().unwrap(), "content": "new\n"}),
+        );
+
+        let err = result.expect_err("the buffer is shared");
+        assert!(err.contains("is shared"), "{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "on disk\n");
+        assert_eq!(editor.buffers[idx].text(), "on disk\n");
+        assert!(editor.buffers[idx].pending_sync_updates.is_empty());
     }
 
     /// The buffer outlives its file: the result says the file is not there.

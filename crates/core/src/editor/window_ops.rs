@@ -407,8 +407,32 @@ impl Editor {
             };
         }
 
-        // 8. Signal the binary to rekey its own maps
+        // 8. Spell results, and the buffer a pending dialog will act on
+        rekey_after_remove(&mut self.spell_results, removed_idx);
+        self.rekey_dialog_after_remove(removed_idx);
+
+        // 9. Signal the binary to rekey its own maps
         self.pending_buffer_removals.push(removed_idx);
+    }
+
+    /// A dialog about a buffer follows it, and is withdrawn when it is gone.
+    fn rekey_dialog_after_remove(&mut self, removed_idx: usize) {
+        let Some(dialog) = &mut self.mini_dialog else {
+            return;
+        };
+        let Some(idx) = dialog.context.buf_idx_mut() else {
+            return;
+        };
+        if *idx > removed_idx {
+            *idx -= 1;
+        } else if *idx == removed_idx {
+            self.mini_dialog = None;
+            let purpose = self.command_palette.as_ref().map(|p| p.purpose);
+            if purpose == Some(crate::command_palette::PalettePurpose::MiniDialog) {
+                self.command_palette = None;
+                self.set_mode(crate::Mode::Normal);
+            }
+        }
     }
 
     /// Display buffer `idx` the way an AI/MCP agent's actions should: reusing

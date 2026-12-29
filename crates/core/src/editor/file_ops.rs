@@ -1408,7 +1408,13 @@ impl Editor {
             return;
         }
         let name = self.buffers[idx].name.clone();
-        if self.buffers[idx].modified {
+        let shared = self.buffers[idx].refuse_disk_text().is_err();
+        if shared || self.buffers[idx].modified {
+            let why = if shared {
+                "This buffer is shared"
+            } else {
+                "This buffer has unsaved changes"
+            };
             // ADR-024's own motivating example (issue #79): a plain
             // set_status here is a clobberable, easy-to-miss single line —
             // exactly the failure mode the notification bus exists to
@@ -1419,7 +1425,7 @@ impl Editor {
                     "file",
                     format!("{name} changed on disk"),
                 )
-                .body("This buffer has unsaved changes — the external edit was NOT applied.")
+                .body(format!("{why} — the external edit was NOT applied."))
                 .key(format!("file-changed-on-disk:{name}")),
             );
             self.fire_hook("file-changed-on-disk");

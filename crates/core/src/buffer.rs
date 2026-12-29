@@ -396,6 +396,15 @@ pub struct BabelEditContext {
     /// The source's [`Buffer::text_epoch`] when the block was opened: a
     /// different one means the ranges above are stale.
     pub source_epoch: u64,
+    /// The source's `generation` then: while it is unchanged,
+    /// `body_char_range` is still the block's body.
+    pub source_generation: u64,
+    /// The block's `#+begin_src` line and body then, by which it is found
+    /// again in an edited source.
+    pub header: String,
+    pub body: String,
+    /// Whether no other block had the same line and body then.
+    pub unique: bool,
     /// Block name (for status display).
     pub block_name: Option<String>,
     /// Language (for restoring context).
@@ -788,13 +797,39 @@ impl Buffer {
     /// Callers go through [`crate::Editor::replace_buffer_rope`].
     pub(crate) fn replace_rope(&mut self, rope: Rope) {
         self.rope = rope;
+        // The result is not what was loaded or saved, at any undo depth.
+        self.saved_undo_depth = None;
         // Rebuild sync doc and queue broadcast if enabled.
         self.sync_rebuild_from_rope();
         self.bump_generation();
         self.renew_text_epoch();
         self.drop_line_ranges();
+        self.drop_undo_history();
+    }
+
+    /// Undo history holds offsets into the text being replaced. An open group
+    /// stays open, empty, so that whoever began it can still end it.
+    fn drop_undo_history(&mut self) {
         self.undo_stack.clear();
         self.redo_stack.clear();
+        if let Some(group) = &mut self.undo_group_acc {
+            group.clear();
+        }
+    }
+
+    /// `Err`, naming the way out, when a file's text must not replace this
+    /// buffer's: the buffer is a shared document, whose content is the CRDT and
+    /// not this client's copy on disk (ADR-007).
+    pub fn refuse_disk_text(&self) -> Result<(), String> {
+        if self.sync_doc.is_none() {
+            return Ok(());
+        }
+        Err(format!(
+            "'{}' is shared: loading it from disk would replace the text for everyone. Undo takes \
+             back your own edits; to take the file's text, close the buffer (:force-kill-buffer \
+             discards unsaved changes) and open the file again",
+            self.name
+        ))
     }
 
     /// Check whether the backing file has been modified externally since we
@@ -856,14 +891,16 @@ impl Buffer {
     }
 
     /// Reload buffer contents from its backing file. Returns Ok(()) on
-    /// success, Err if file_path is None or the read fails. Clears the
-    /// modified flag and undo/redo history.
+    /// success, Err if file_path is None, the read fails, or the buffer is
+    /// shared ([`Buffer::refuse_disk_text`]). Clears the modified flag and
+    /// undo/redo history.
     ///
     /// Callers go through [`crate::Editor::reload_buffer`], which also drops
     /// the editor state that refers to the old text.
     #[must_use = "ignoring a failed reload silently leaves the buffer's on-screen \
                   content out of sync with what the caller believes is on disk"]
     pub(crate) fn reload_from_disk(&mut self) -> std::io::Result<()> {
+        self.refuse_disk_text().map_err(std::io::Error::other)?;
         let path = self
             .file_path
             .as_ref()
@@ -872,22 +909,14 @@ impl Buffer {
         let content = fs::read_to_string(&path)?;
         self.content_hash = Some(compute_content_hash(&content));
         self.rope = Rope::from_str(&content);
-        // Rebuild sync doc if enabled — keeps yrs in sync with rope.
-        self.sync_rebuild_from_rope();
         self.bump_generation();
         self.renew_text_epoch();
         self.drop_line_ranges();
         self.modified = false;
         self.changed_lines.clear();
         self.file_mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
-        self.undo_stack.clear();
+        self.drop_undo_history();
         self.saved_undo_depth = Some(0);
-        self.redo_stack.clear();
-        // An open group's actions hold offsets into the old text. It stays
-        // open, empty, so that whoever began it can still end it.
-        if let Some(group) = &mut self.undo_group_acc {
-            group.clear();
-        }
         Ok(())
     }
 
@@ -907,8 +936,7 @@ impl Buffer {
         self.sync_rebuild_from_rope();
         self.bump_generation();
         self.renew_text_epoch();
-        self.undo_stack.clear();
-        self.redo_stack.clear();
+        self.drop_undo_history();
     }
 
     /// See the `text_epoch` field.
@@ -1473,6 +1501,16 @@ impl Buffer {
         sync.apply_update(update)?;
         self.rope = sync.rope().clone();
         self.bump_generation();
+        Ok(())
+    }
+
+    /// Merge a peer's full document state (a join of an already shared
+    /// buffer). Unlike an incremental update it stands for a replaced text, so
+    /// what refers to lines or to the old text goes with it.
+    pub fn merge_full_state(&mut self, state: &[u8]) -> Result<(), mae_sync::SyncError> {
+        self.apply_sync_update(state)?;
+        self.renew_text_epoch();
+        self.drop_line_ranges();
         Ok(())
     }
 
@@ -3443,7 +3481,7 @@ mod tests {
     }
 
     #[test]
-    fn reload_from_disk_rebuilds_sync() {
+    fn reload_from_disk_of_a_shared_buffer_is_refused() {
         let tmp = tempfile::TempDir::new().unwrap();
         let file = tmp.path().join("sync_reload.txt");
         std::fs::write(&file, "original").unwrap();
@@ -3452,9 +3490,9 @@ mod tests {
         assert_eq!(buf.sync_doc.as_ref().unwrap().content(), "original");
         // Change file on disk and reload
         std::fs::write(&file, "reloaded content").unwrap();
-        buf.reload_from_disk().unwrap();
-        assert_eq!(buf.text(), "reloaded content");
-        assert_eq!(buf.sync_doc.as_ref().unwrap().content(), "reloaded content");
+        assert!(buf.reload_from_disk().is_err());
+        assert_eq!(buf.text(), "original");
+        assert_eq!(buf.sync_doc.as_ref().unwrap().content(), "original");
     }
 
     #[test]

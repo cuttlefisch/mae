@@ -392,6 +392,11 @@ impl Editor {
             }
             "recover" => {
                 let idx = self.active_buffer_idx();
+                // The swap file is this client's disk copy.
+                if let Err(refusal) = self.buffers[idx].refuse_disk_text() {
+                    self.set_status(refusal);
+                    return true;
+                }
                 let swap_directory = self.swap_directory.clone();
                 let custom_dir =
                     (!swap_directory.is_empty()).then(|| std::path::Path::new(&swap_directory));

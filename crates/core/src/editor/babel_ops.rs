@@ -377,6 +377,17 @@ impl Editor {
             block_line_range: block.line_range,
             body_char_range: block.body_char_range,
             source_epoch: self.buffers[buf_idx].text_epoch(),
+            source_generation: self.buffers[buf_idx].generation,
+            header: block_header(&source, &block).to_string(),
+            body: block.body.clone(),
+            unique: blocks
+                .iter()
+                .filter(|b| {
+                    block_header(&source, b) == block_header(&source, &block)
+                        && b.body == block.body
+                })
+                .count()
+                == 1,
             block_name: block.name.clone(),
             language: block.language.clone(),
         };
@@ -417,19 +428,28 @@ impl Editor {
             }
         };
 
-        let refusal = match ctx.source_buffer.and_then(|i| self.buffers.get(i)) {
-            None => Some("Not committed: the source buffer no longer exists"),
-            Some(source) if source.text_epoch() != ctx.source_epoch => Some(
+        let target = match ctx
+            .source_buffer
+            .and_then(|i| Some((i, self.buffers.get(i)?)))
+        {
+            None => Err("Not committed: the source buffer no longer exists"),
+            Some((_, source)) if source.text_epoch() != ctx.source_epoch => Err(
                 "Not committed: the source was reloaded or replaced since this block was \
                  opened. Copy your changes, kill this buffer and open the block again",
             ),
-            Some(_) => None,
+            Some((i, source)) => babel_body_range(source, &ctx).map(|r| (i, r)).ok_or(
+                "Not committed: the block changed in the source since it was opened. Copy your \
+                 changes, kill this buffer and open the block again",
+            ),
         };
-        let (None, Some(source_idx)) = (refusal, ctx.source_buffer) else {
-            // Kept, so the edits can be copied out of it.
-            self.buffers[buf_idx].babel_edit_source = Some(ctx);
-            self.set_status(refusal.unwrap_or_default());
-            return;
+        let (source_idx, body_range) = match target {
+            Ok(t) => t,
+            Err(refusal) => {
+                // Kept, so the edits can be copied out of it.
+                self.buffers[buf_idx].babel_edit_source = Some(ctx);
+                self.set_status(refusal);
+                return;
+            }
         };
 
         // Read the edited content
@@ -438,10 +458,10 @@ impl Editor {
         // Replace body in source buffer
         let src_buf = &mut self.buffers[source_idx];
         src_buf.begin_undo_group();
-        if ctx.body_char_range.0 < ctx.body_char_range.1 {
-            src_buf.delete_range(ctx.body_char_range.0, ctx.body_char_range.1);
+        if body_range.0 < body_range.1 {
+            src_buf.delete_range(body_range.0, body_range.1);
         }
-        src_buf.insert_text_at(ctx.body_char_range.0, &new_body);
+        src_buf.insert_text_at(body_range.0, &new_body);
         src_buf.end_undo_group();
 
         // Kill edit buffer and switch back to source
@@ -697,6 +717,31 @@ impl Editor {
         let summary = lines.join("\n");
         self.set_status(&lines[0]);
         summary
+    }
+}
+
+/// The `#+begin_src` line of `block` in `source`.
+fn block_header<'a>(source: &'a str, block: &babel::SrcBlock) -> &'a str {
+    source.lines().nth(block.line_range.0).unwrap_or_default()
+}
+
+/// Where the body of the block an edit buffer was opened from is in `source`
+/// now. `None` when the block's own text changed, or when the source changed
+/// and another block cannot be told from it.
+fn babel_body_range(
+    source: &crate::Buffer,
+    ctx: &crate::buffer::BabelEditContext,
+) -> Option<(usize, usize)> {
+    if source.generation == ctx.source_generation {
+        return Some(ctx.body_char_range);
+    }
+    let text = source.text();
+    let mut same = babel::parse_src_blocks(&text)
+        .into_iter()
+        .filter(|b| block_header(&text, b) == ctx.header && b.body == ctx.body);
+    match (ctx.unique, same.next(), same.next()) {
+        (true, Some(block), None) => Some(block.body_char_range),
+        _ => None,
     }
 }
 

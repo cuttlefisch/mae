@@ -234,24 +234,6 @@ fn contracting_to_a_range_outside_the_buffer_is_refused() {
 
 /// Index-keyed state follows the buffers when one below is removed.
 #[test]
-fn a_babel_edit_buffer_follows_its_source_when_a_lower_buffer_is_killed() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut editor, lower) = visiting(dir.path(), "lower.txt", "lower\n");
-    let org = dir.path().join("a.org");
-    std::fs::write(&org, ORG).unwrap();
-    editor.open_file(&org);
-    let (source, edit) = edit_block(&mut editor);
-    let lower = editor.buffer_visiting(&lower).unwrap();
-    assert!(lower < source);
-    editor.kill_buffer_at(lower);
-
-    let (source, edit) = (source - 1, edit - 1);
-    editor.reload_buffer(source).unwrap();
-    assert!(editor.switch_to_buffer(edit));
-    assert_commit_refused(&mut editor, source, ORG);
-}
-
-#[test]
 fn a_babel_commit_writes_to_its_source_after_a_lower_buffer_is_killed() {
     let dir = tempfile::tempdir().unwrap();
     let (mut editor, lower) = visiting(dir.path(), "lower.txt", "lower\n");
@@ -263,8 +245,9 @@ fn a_babel_commit_writes_to_its_source_after_a_lower_buffer_is_killed() {
     editor.kill_buffer_at(lower);
     assert!(editor.switch_to_buffer(edit - 1));
     editor.babel_edit_commit();
-    assert!(
-        editor.buffers[source - 1].text().contains("y = 2"),
+    assert_eq!(
+        editor.buffers[source - 1].text(),
+        "#+begin_src python\ny = 2\nx = 1\n#+end_src\n",
         "{}",
         editor.status_msg
     );
@@ -320,4 +303,223 @@ fn a_reload_tells_the_language_server_about_the_new_text() {
         })
         .collect();
     assert_eq!(sent, ["fn other() {}\n"]);
+}
+
+/// Makes buffer `idx` a shared document and applies a peer's edit to it.
+fn share_with_peer(editor: &mut Editor, idx: usize) -> String {
+    editor.buffers[idx].enable_sync(1);
+    let state = editor.buffers[idx]
+        .sync_doc
+        .as_ref()
+        .unwrap()
+        .encode_state();
+    let mut peer = mae_sync::text::TextSync::from_state_with_client_id(&state, 2).unwrap();
+    let update = peer.insert(0, "from a peer\n");
+    editor.buffers[idx].apply_sync_update(&update).unwrap();
+    editor.buffers[idx].pending_sync_updates.clear();
+    editor.buffers[idx].text()
+}
+
+/// The shared document is what it was, and nothing was queued for the peers.
+fn assert_shared_unchanged(editor: &Editor, idx: usize, expected: &str) {
+    let buf = &editor.buffers[idx];
+    assert_eq!(buf.text(), expected, "{}", editor.status_msg);
+    assert_eq!(buf.sync_doc.as_ref().unwrap().content(), expected);
+    assert!(buf.pending_sync_updates.is_empty(), "nothing is published");
+}
+
+#[test]
+fn reloading_a_shared_buffer_from_disk_is_refused() {
+    for command in ["revert-buffer", "e"] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut editor, path) = visiting(dir.path(), "a.txt", "mine\n");
+        let idx = editor.active_buffer_idx();
+        let shared = share_with_peer(&mut editor, idx);
+        std::fs::write(&path, "on disk\n").unwrap();
+        editor.execute_command(command);
+        assert_shared_unchanged(&editor, idx, &shared);
+        assert!(
+            editor.status_msg.contains("is shared")
+                && editor.status_msg.contains(":force-kill-buffer"),
+            "{command}: {}",
+            editor.status_msg
+        );
+        // The way out the message names does take the file's text.
+        editor.execute_command("force-kill-buffer");
+        editor.open_file(&path);
+        assert_eq!(editor.active_buffer().text(), "on disk\n");
+    }
+}
+
+#[test]
+fn a_disk_change_under_a_shared_buffer_offers_no_reload() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut editor, path) = visiting(dir.path(), "a.txt", "mine\n");
+    let idx = editor.active_buffer_idx();
+    let shared = share_with_peer(&mut editor, idx);
+    editor.buffers[idx].modified = false;
+    std::fs::write(&path, "on disk\n").unwrap();
+    editor.buffers[idx].file_mtime = Some(std::time::UNIX_EPOCH);
+    editor.check_and_reload_buffer(idx);
+    assert!(editor.mini_dialog.is_none(), "no reload prompt");
+    assert!(
+        editor.status_msg.contains("changed on disk"),
+        "{}",
+        editor.status_msg
+    );
+    assert_shared_unchanged(&editor, idx, &shared);
+}
+
+#[test]
+fn recovering_over_a_shared_buffer_is_refused_and_keeps_the_swap_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut editor, path) = visiting(dir.path(), "a.txt", "mine\n");
+    let idx = editor.active_buffer_idx();
+    let shared = share_with_peer(&mut editor, idx);
+    let swap_dir = dir.path().join("swap");
+    editor.swap_directory = swap_dir.display().to_string();
+    crate::swap::write_swap(&path, &ropey::Rope::from_str("swapped\n"), Some(&swap_dir)).unwrap();
+    editor.execute_command("recover");
+    assert_shared_unchanged(&editor, idx, &shared);
+    assert!(
+        editor.status_msg.contains("is shared"),
+        "{}",
+        editor.status_msg
+    );
+    assert!(crate::swap::swap_exists(&path, Some(&swap_dir)));
+}
+
+/// Formatting inside an insert session leaves no undo action of the old text.
+#[test]
+fn undo_after_formatting_during_an_insert_session_keeps_the_formatted_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut editor, _path) = visiting(dir.path(), "a.sh", "aaaaaaaaaaaaaaaa\n");
+    editor.format_config.formatters.insert(
+        "bash".to_string(),
+        mae_format::ExternalFormatter {
+            command: "tr".to_string(),
+            args: vec!["-d".to_string(), "a".to_string()],
+            stdin: true,
+        },
+    );
+    let idx = editor.active_buffer_idx();
+    editor.window_mgr.focused_window_mut().cursor_col = 16;
+    editor.dispatch_builtin("enter-insert-mode");
+    for ch in "bb".chars() {
+        let win = editor.window_mgr.focused_window_mut();
+        editor.buffers[idx].insert_char(win, ch);
+    }
+    editor.dispatch_builtin("format-buffer");
+    editor.dispatch_builtin("enter-normal-mode");
+    editor.dispatch_builtin("undo");
+    assert_eq!(editor.buffers[idx].text(), "bb\n");
+    assert!(editor.buffers[idx].modified);
+}
+
+#[test]
+fn a_babel_commit_lands_on_the_block_after_lines_were_added_above_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut editor, _path) = visiting(dir.path(), "a.org", ORG);
+    let (source, edit) = edit_block(&mut editor);
+    editor.buffers[source].insert_text_at(0, "* a new heading\n\n");
+    assert!(editor.switch_to_buffer(edit));
+    editor.babel_edit_commit();
+    assert_eq!(
+        editor.buffers[source].text(),
+        "* a new heading\n\n#+begin_src python\ny = 2\nx = 1\n#+end_src\n",
+        "{}",
+        editor.status_msg
+    );
+}
+
+#[test]
+fn a_babel_commit_into_a_block_that_changed_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut editor, _path) = visiting(dir.path(), "a.org", ORG);
+    let (source, edit) = edit_block(&mut editor);
+    let at = "#+begin_src python\n".len();
+    editor.buffers[source].insert_text_at(at, "z = 3\n");
+    let changed = editor.buffers[source].text();
+    assert!(editor.switch_to_buffer(edit));
+    assert_commit_refused(&mut editor, source, &changed);
+}
+
+/// With two identical blocks, a changed source cannot say which one was opened.
+#[test]
+fn a_babel_commit_is_refused_when_the_block_cannot_be_told_from_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let org = format!("{ORG}\n{ORG}");
+    let (mut editor, _path) = visiting(dir.path(), "a.org", &org);
+    let source = editor.active_buffer_idx();
+    editor.window_mgr.focused_window_mut().cursor_row = 5;
+    editor.babel_edit_special();
+    let edit = editor.active_buffer_idx();
+    assert_ne!(edit, source, "{}", editor.status_msg);
+    let at = org.rfind("x = 1").unwrap();
+    editor.buffers[source].insert_text_at(at, "z = 3\n");
+    let changed = editor.buffers[source].text();
+    assert_commit_refused(&mut editor, source, &changed);
+}
+
+/// Unchanged, the block opened is the one committed to, twins or not.
+#[test]
+fn a_babel_commit_into_an_unchanged_source_takes_the_block_that_was_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let org = format!("{ORG}\n{ORG}");
+    let (mut editor, _path) = visiting(dir.path(), "a.org", &org);
+    let source = editor.active_buffer_idx();
+    editor.window_mgr.focused_window_mut().cursor_row = 5;
+    editor.babel_edit_special();
+    let edit = editor.active_buffer_idx();
+    editor.buffers[edit].insert_text_at(0, "y = 2\n");
+    editor.babel_edit_commit();
+    assert_eq!(
+        editor.buffers[source].text(),
+        format!("{ORG}\n#+begin_src python\ny = 2\nx = 1\n#+end_src\n"),
+        "{}",
+        editor.status_msg
+    );
+}
+
+#[test]
+fn spell_results_follow_their_buffer_when_a_lower_one_is_killed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut editor, lower) = visiting(dir.path(), "lower.txt", "lower\n");
+    let upper = dir.path().join("upper.txt");
+    std::fs::write(&upper, "upper\n").unwrap();
+    editor.open_file(&upper);
+    let idx = editor.active_buffer_idx();
+    editor.spell_results.insert(idx, Vec::new());
+    let lower = editor.buffer_visiting(&lower).unwrap();
+    editor.kill_buffer_at(lower);
+    let keys: Vec<usize> = editor.spell_results.keys().copied().collect();
+    assert_eq!(keys, [idx - 1]);
+}
+
+#[test]
+fn a_pending_path_prompt_follows_its_buffer_and_goes_with_it() {
+    use crate::command_palette::{MiniDialogContext, MiniDialogState};
+    let dir = tempfile::tempdir().unwrap();
+    let (mut editor, lower) = visiting(dir.path(), "lower.txt", "lower\n");
+    let upper = dir.path().join("upper.txt");
+    std::fs::write(&upper, "upper\n").unwrap();
+    editor.open_file(&upper);
+    let idx = editor.active_buffer_idx();
+    editor.mini_dialog = Some(MiniDialogState::confirm(
+        "Save here?".to_string(),
+        MiniDialogContext::CollabResolvePath {
+            buf_idx: idx,
+            resolved_path: upper.clone(),
+        },
+    ));
+    let lower = editor.buffer_visiting(&lower).unwrap();
+    editor.kill_buffer_at(lower);
+    match editor.mini_dialog.as_ref().map(|d| &d.context) {
+        Some(MiniDialogContext::CollabResolvePath { buf_idx, .. }) => {
+            assert_eq!(*buf_idx, idx - 1)
+        }
+        other => panic!("{other:?}"),
+    }
+    editor.kill_buffer_at(idx - 1);
+    assert!(editor.mini_dialog.is_none());
 }
