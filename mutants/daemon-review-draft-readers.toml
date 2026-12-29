@@ -181,3 +181,26 @@ file = "daemon/src/collab_handler/kb_content.rs"
 find = '''    if let Some(kind) = super::published_view::reader(doc_store, &kb_id, caller, transport).await {'''
 replace = '''    let r = super::published_view::reader(doc_store, &kb_id, caller, transport).await;
     if let Some(kind) = r.filter(|k| *k == super::published_view::Reader::Published) {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/served-set-empty"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_lists_served_nodes_published_and_the_rest_working)"
+ref = "D1: the served set holds every node with a revision in force"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''WHERE kb_id = ?1 AND state IN ({states})"'''
+replace = '''WHERE kb_id = ?1 AND state IN ({states}) AND 0"'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/node-never-served"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_reads_an_unserved_node_and_only_as_published_a_served_one)"
+ref = "D1: a node with a revision in force is served"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''    Ok(!node_revisions_in(conn, kb_id, node_id, super::SERVED_STATES)?.is_empty())'''
+replace = '''    let _ = node_revisions_in(conn, kb_id, node_id, super::SERVED_STATES)?;
+    Ok(false)'''
