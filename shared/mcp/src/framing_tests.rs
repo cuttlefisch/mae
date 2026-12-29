@@ -61,8 +61,10 @@ async fn tuning_a_request_stream_disables_nagle() {
 /// before sending the next request: the pattern a polling client produces.
 /// With the header and body in separate writes this measured ~42 ms per
 /// request (the delayed-ACK timer); in one write, well under 1 ms. The bound
-/// sits far below the 40 ms floor so load on a CI runner cannot fail it.
+/// sits far below the 40 ms floor. It is a latency measurement, so it does not
+/// gate: the single-write test above pins the cause deterministically.
 #[tokio::test]
+#[ignore = "timing: non-gating, run by the perf workflow (.github/workflows/perf.yml)"]
 async fn back_to_back_requests_are_not_held_by_nagle() {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();

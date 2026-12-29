@@ -80,6 +80,7 @@ graph TD
     mae_scheme --> mae_sync
     mae_scheme --> mae_verify
     mae_scheme_extra --> mae_scheme
+    mae_shell --> mae_effect_sandbox
     mae_shell --> mae_mcp
     mae_site --> mae_org
     mae_snippets[mae-snippets]

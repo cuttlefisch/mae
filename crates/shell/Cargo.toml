@@ -22,6 +22,7 @@ libc = "0.2"
 rustix-openpty = "0.2"
 
 [dev-dependencies]
+mae-effect-sandbox = { path = "../../shared/effect-sandbox" }
 # `ready::wait_until_blocking`: the shared bounded wait the tests poll the
 # terminal with, instead of fixed sleeps.
 mae-mcp = { path = "../../shared/mcp" }

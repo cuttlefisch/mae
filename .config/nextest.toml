@@ -50,6 +50,9 @@ heavy-subprocess-e2e = { max-threads = 1 }
 kb-ops-filesystem-watchers = { max-threads = 1 }
 
 [profile.default]
+# A test running past 30 s is reported as SLOW so it is visible; it is not
+# killed (a terminate-after in an override still applies).
+slow-timeout = { period = "30s" }
 
 [[profile.default.overrides]]
 filter = '''

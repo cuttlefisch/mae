@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   # Harden dependency fetching against transient network flakes (curl HTTP/2
@@ -17,7 +20,9 @@ jobs:
     name: update badges
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # The pinned toolchain CI uses (setup-rust's default), not `stable`: this
       # job publishes the test count from main, so it must count what CI
       # validated. On `stable` it went red on every main push from 2026-11-12,
@@ -193,7 +198,7 @@ jobs:
       - name: Update test badge
         if: steps.badge_check.outputs.skip != 'true'
         continue-on-error: true
-        uses: schneegans/dynamic-badges-action@v1.9.0
+        uses: schneegans/dynamic-badges-action@28b0fa8bdeb46170ac397105ece0c1fe58f68910 # v1.9.0
         with:
           auth: ${{ secrets.MAE_BADGE_TOKEN }}
           gistID: ${{ vars.MAE_BADGE_GIST }}
@@ -205,7 +210,7 @@ jobs:
       - name: Update LOC badge
         if: steps.badge_check.outputs.skip != 'true'
         continue-on-error: true
-        uses: schneegans/dynamic-badges-action@v1.9.0
+        uses: schneegans/dynamic-badges-action@28b0fa8bdeb46170ac397105ece0c1fe58f68910 # v1.9.0
         with:
           auth: ${{ secrets.MAE_BADGE_TOKEN }}
           gistID: ${{ vars.MAE_BADGE_GIST }}

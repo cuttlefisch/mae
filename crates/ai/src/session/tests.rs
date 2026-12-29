@@ -2070,7 +2070,8 @@ async fn web_fetch_invalid_scheme() {
 /// and updated after with_budget resolves model info.
 #[test]
 fn transcript_metadata_written() {
-    let tmp_dir = std::env::temp_dir().join("mae-test-transcript");
+    let tmp_dir_guard = tempfile::tempdir().unwrap();
+    let tmp_dir = tmp_dir_guard.path().join("mae-test-transcript");
     let _ = std::fs::create_dir_all(&tmp_dir);
     let transcript_path = tmp_dir.join("test-metadata.json");
 

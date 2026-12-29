@@ -32,24 +32,26 @@ fn new_runtime() -> SchemeRuntime {
 /// silently sweeps a smaller API than the one that ships.
 fn runtime_with_editor() -> (SchemeRuntime, Editor) {
     let mut rt = new_runtime();
-    let editor = Editor::new();
+    let editor = fresh_editor();
     rt.inject_editor_state(&editor);
     (rt, editor)
 }
 
-/// A per-test temp directory, so parallel tests never share a path.
-fn temp_dir(test: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "mae-perm-{}-{}-{}",
-        test,
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+/// A fresh editor, its built-in KB copied from one seeded once: seeding is most
+/// of what `Editor::new()` costs, and the sweeps here build one per call.
+fn fresh_editor() -> Editor {
+    static KB: std::sync::LazyLock<mae_kb::KnowledgeBase> =
+        std::sync::LazyLock::new(|| Editor::new().kb.primary.clone());
+    Editor::with_kb(KB.clone())
+}
+
+/// A per-test temp directory, so parallel tests never share a path. Removed
+/// when the guard drops.
+fn temp_dir(test: &str) -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .prefix(&format!("mae-perm-{test}-"))
+        .tempdir()
+        .unwrap()
 }
 
 /// The declared tier of a registered primitive, read back out of the VM rather
@@ -71,7 +73,7 @@ fn declared_tier(rt: &SchemeRuntime, name: &str) -> PrimitiveTier {
 #[test]
 fn denied_shell_primitive_does_not_spawn_the_process() {
     let dir = temp_dir("no-spawn");
-    let marker = dir.join("pwned");
+    let marker = dir.path().join("pwned");
     let code = format!(r#"(shell-command "touch '{}'")"#, marker.to_str().unwrap());
 
     // Below Shell: refused, and nothing ran.
@@ -116,7 +118,7 @@ fn denied_shell_primitive_does_not_spawn_the_process() {
 #[test]
 fn a_captured_primitive_reference_is_still_refused() {
     let dir = temp_dir("captured");
-    let marker = dir.join("pwned");
+    let marker = dir.path().join("pwned");
     let touch = format!("touch '{}'", marker.to_str().unwrap());
 
     let routes = [
@@ -160,7 +162,7 @@ fn a_captured_primitive_reference_is_still_refused() {
 #[test]
 fn a_denial_cannot_be_caught_or_retried_from_scheme() {
     let dir = temp_dir("uncatchable");
-    let marker = dir.join("pwned");
+    let marker = dir.path().join("pwned");
     let touch = format!("touch '{}'", marker.to_str().unwrap());
 
     let attempts = [
@@ -382,7 +384,7 @@ fn the_ambient_tier_cannot_be_raised_from_scheme() {
     ];
 
     let dir = temp_dir("no-raise");
-    let marker = dir.join("pwned");
+    let marker = dir.path().join("pwned");
     let touch = format!(r#"(shell-command "touch '{}'")"#, marker.to_str().unwrap());
 
     for attempt in hostile {
@@ -646,7 +648,7 @@ fn the_classification_is_not_uniformly_at_the_top() {
 #[test]
 fn a_macro_body_cannot_escalate_past_the_ambient_tier() {
     let dir = temp_dir("macro-tier");
-    let marker = dir.join("written-by-macro");
+    let marker = dir.path().join("written-by-macro");
     let path = marker.to_str().unwrap();
     // Define a macro whose BODY performs a Write-tier effect, then invoke it.
     // `compile_top_level_located` handles both datums in one pass, so the macro

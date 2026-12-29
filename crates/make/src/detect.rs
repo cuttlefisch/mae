@@ -87,7 +87,8 @@ mod tests {
 
     #[test]
     fn detect_cargo_project() {
-        let tmp = std::env::temp_dir().join("mae_test_detect_cargo");
+        let tmp_guard = tempfile::tempdir().unwrap();
+        let tmp = tmp_guard.path().join("mae_test_detect_cargo");
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("src")).unwrap();
         fs::write(tmp.join("Cargo.toml"), "[package]\nname = \"test\"").unwrap();
@@ -102,7 +103,8 @@ mod tests {
 
     #[test]
     fn detect_npm_project() {
-        let tmp = std::env::temp_dir().join("mae_test_detect_npm");
+        let tmp_guard = tempfile::tempdir().unwrap();
+        let tmp = tmp_guard.path().join("mae_test_detect_npm");
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
         fs::write(tmp.join("package.json"), "{}").unwrap();
@@ -115,7 +117,8 @@ mod tests {
 
     #[test]
     fn detect_makefile() {
-        let tmp = std::env::temp_dir().join("mae_test_detect_make");
+        let tmp_guard = tempfile::tempdir().unwrap();
+        let tmp = tmp_guard.path().join("mae_test_detect_make");
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
         fs::write(tmp.join("Makefile"), "all:\n\techo hello").unwrap();
@@ -128,7 +131,8 @@ mod tests {
 
     #[test]
     fn detect_go_project() {
-        let tmp = std::env::temp_dir().join("mae_test_detect_go");
+        let tmp_guard = tempfile::tempdir().unwrap();
+        let tmp = tmp_guard.path().join("mae_test_detect_go");
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
         fs::write(tmp.join("go.mod"), "module test").unwrap();
@@ -141,7 +145,8 @@ mod tests {
 
     #[test]
     fn detect_walk_up() {
-        let tmp = std::env::temp_dir().join("mae_test_detect_walkup");
+        let tmp_guard = tempfile::tempdir().unwrap();
+        let tmp = tmp_guard.path().join("mae_test_detect_walkup");
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("src/deep/nested")).unwrap();
         fs::write(tmp.join("Cargo.toml"), "[package]").unwrap();
@@ -155,7 +160,8 @@ mod tests {
 
     #[test]
     fn detect_none() {
-        let tmp = std::env::temp_dir().join("mae_test_detect_none");
+        let tmp_guard = tempfile::tempdir().unwrap();
+        let tmp = tmp_guard.path().join("mae_test_detect_none");
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
         // No marker files
@@ -166,7 +172,8 @@ mod tests {
 
     #[test]
     fn cargo_priority_over_makefile() {
-        let tmp = std::env::temp_dir().join("mae_test_detect_priority");
+        let tmp_guard = tempfile::tempdir().unwrap();
+        let tmp = tmp_guard.path().join("mae_test_detect_priority");
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
         fs::write(tmp.join("Cargo.toml"), "[package]").unwrap();

@@ -501,14 +501,18 @@ fn diagnostics_are_at_their_place_in_the_source() {
 /// The reviewer's shape (B7): a template of thousands of words called
 /// hundreds of times by another, called N times. Bounded linearly in the
 /// source: it fails within the budget rather than costing seconds.
-#[test]
-fn an_exponential_macro_fails_within_the_budget() {
+/// The same template: 3,000 words, 255 calls to them, 100 calls to that.
+fn exponential_macro_doc() -> String {
     let mut doc = format!("#+MACRO: b {}\n", "x ".repeat(3000));
     doc.push_str(&format!("#+MACRO: a {}\n", "{{{b}}}".repeat(255)));
     doc.push_str(&"{{{a}}} ".repeat(100));
     doc.push('\n');
-    let t = std::time::Instant::now();
-    let r = rendered(&doc);
+    doc
+}
+
+#[test]
+fn an_exponential_macro_fails_within_the_budget() {
+    let r = rendered(&exponential_macro_doc());
     assert!(r.body.is_empty(), "{:?}", r.diagnostics);
     assert!(
         matches!(
@@ -518,6 +522,15 @@ fn an_exponential_macro_fails_within_the_budget() {
         "{:?}",
         r.diagnostics
     );
+}
+
+/// The budget stops the expansion early, not after doing the work.
+#[test]
+#[ignore = "timing: non-gating, run by the perf workflow (.github/workflows/perf.yml)"]
+fn an_exponential_macro_fails_quickly() {
+    let doc = exponential_macro_doc();
+    let t = std::time::Instant::now();
+    let _ = rendered(&doc);
     assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
 }
 

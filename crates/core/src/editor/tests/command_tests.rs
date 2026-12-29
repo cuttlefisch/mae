@@ -40,7 +40,8 @@ fn force_quit_modified_buffer() {
 
 #[test]
 fn save_command() {
-    let dir = std::env::temp_dir().join("mae_test_save_cmd");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_save_cmd");
     let _ = fs::create_dir_all(&dir);
     let path = dir.join("test.txt");
     fs::write(&path, "original").unwrap();
@@ -58,7 +59,8 @@ fn save_command() {
 
 #[test]
 fn save_and_quit() {
-    let dir = std::env::temp_dir().join("mae_test_wq");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_wq");
     let _ = fs::create_dir_all(&dir);
     let path = dir.join("test.txt");
     fs::write(&path, "hi").unwrap();
@@ -73,7 +75,8 @@ fn save_and_quit() {
 
 #[test]
 fn open_file_command() {
-    let dir = std::env::temp_dir().join("mae_test_open");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_open");
     let _ = fs::create_dir_all(&dir);
     let path = dir.join("new.txt");
     fs::write(&path, "new content").unwrap();

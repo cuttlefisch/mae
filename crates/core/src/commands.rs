@@ -1915,6 +1915,9 @@ mod tests {
     fn all_builtin_commands_dispatch() {
         let reg = CommandRegistry::with_builtins();
         let mut undispatchable: Vec<String> = Vec::new();
+        // Seeding the built-in KB is most of what `Editor::new()` costs in a
+        // debug build: seed it once, and give each fresh editor a copy.
+        let kb = crate::Editor::new().kb.primary.clone();
         for name in reg.list_names() {
             if UNDISPATCHABLE_BUILTIN_COMMANDS
                 .iter()
@@ -1922,7 +1925,7 @@ mod tests {
             {
                 continue;
             }
-            let mut editor = crate::Editor::new();
+            let mut editor = crate::Editor::with_kb(kb.clone());
             if !editor.dispatch_builtin(name) {
                 undispatchable.push(name.to_string());
             }

@@ -1,0 +1,18 @@
+# Refused by scripts/check-workflow-pins.sh: every line marked BAD, one each.
+# Not a real workflow.
+jobs:
+  bad:
+    steps:
+      - uses: actions/checkout@v7 # BAD tag
+      - uses: owner/repo@main # BAD branch
+      - name: short SHA on the next line
+        uses: owner/repo@0123456 # BAD
+      - uses: owner/repo@0123456789ABCDEF0123456789ABCDEF01234567 # BAD not lowercase hex
+      - uses: owner/repo@0123456789abcdef0123456789abcdef012345678 # BAD 41 characters
+      - uses: owner/repo # BAD no ref
+      - uses: docker://alpine:3 # BAD image tag
+      - uses: 'owner/repo@v2' # BAD quoted
+      - { name: x, uses: owner/repo@v2 } # BAD flow mapping
+      - uses: owner/repo@v1 # 0123456789abcdef0123456789abcdef01234567 BAD SHA only in the comment
+  reusable:
+    uses: owner/repo/.github/workflows/w.yml@v1 # BAD reusable workflow

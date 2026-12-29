@@ -851,7 +851,7 @@ pub(crate) fn handle_test_mode(args: &[String]) -> io::Result<()> {
         .cloned()
         .unwrap_or_else(|| {
             eprintln!("mae: --test requires a PATH argument (file or directory)");
-            std::process::exit(2);
+            crate::hermetic::exit(2);
         });
 
     let test_filter = args
@@ -872,7 +872,7 @@ pub(crate) fn handle_test_mode(args: &[String]) -> io::Result<()> {
         Ok(None) => {}
         Err(e) => {
             eprintln!("mae: {e}");
-            std::process::exit(2);
+            crate::hermetic::exit(2);
         }
     }
 
@@ -882,7 +882,7 @@ pub(crate) fn handle_test_mode(args: &[String]) -> io::Result<()> {
         Ok(rt) => rt,
         Err(e) => {
             eprintln!("mae: scheme runtime init failed: {}", e.message);
-            std::process::exit(2);
+            crate::hermetic::exit(2);
         }
     };
 

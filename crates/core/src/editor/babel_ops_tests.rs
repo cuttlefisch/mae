@@ -167,17 +167,43 @@ mod tests {
     const DEFAULT_OUT: &str = "DEFAULT-2";
     const NEVER_OUT: &str = "NEVER-2";
 
+    /// A test's own directory, removed when the test ends.
+    struct ScratchDir {
+        path: PathBuf,
+        _guard: tempfile::TempDir,
+    }
+
+    impl std::ops::Deref for ScratchDir {
+        type Target = std::path::Path;
+        fn deref(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl AsRef<std::path::Path> for ScratchDir {
+        fn as_ref(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
     /// A per-test directory, created for real: babel runs a block with the
     /// file's parent as cwd, so a made-up path would fail the *spawn* and mask
     /// whether the confirm gate or the shell refused. Named per test (never a
     /// shared path) so these stay parallel-safe.
-    fn editor_in_temp_dir(src: &str, test_name: &str) -> (Editor, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("mae-babel-gate-{test_name}"));
+    fn editor_in_temp_dir(src: &str, test_name: &str) -> (Editor, ScratchDir) {
+        let guard = tempfile::tempdir().expect("temp dir");
+        let dir = guard.path().join(format!("mae-babel-gate-{test_name}"));
         std::fs::create_dir_all(&dir).expect("temp dir");
         let file = dir.join("notes.org");
         let mut editor = editor_with_block(src);
         editor.buffers[0].set_file_path(file);
-        (editor, dir)
+        (
+            editor,
+            ScratchDir {
+                path: dir,
+                _guard: guard,
+            },
+        )
     }
 
     /// Audit #596.1 — the attacker's test. "Execute all" is exactly the command
@@ -325,7 +351,8 @@ beta body two
 gamma body one
 gamma body two
 ";
-        let dir = std::env::temp_dir().join("mae-export-subtree-cursor");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae-export-subtree-cursor");
         std::fs::create_dir_all(&dir).unwrap();
 
         // Each cursor line and the heading whose subtree must be exported.

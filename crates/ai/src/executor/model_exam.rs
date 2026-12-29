@@ -769,7 +769,8 @@ mod tests {
         };
 
         // Save to a temp dir
-        let tmp = std::env::temp_dir().join("mae-exam-test");
+        let tmp_guard = tempfile::tempdir().unwrap();
+        let tmp = tmp_guard.path().join("mae-exam-test");
         std::fs::create_dir_all(&tmp).unwrap();
         let path = tmp.join("test-model_2025-01-01T00-00-00Z.json");
         let json = serde_json::to_string_pretty(&run).unwrap();

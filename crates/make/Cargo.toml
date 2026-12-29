@@ -7,3 +7,6 @@ license.workspace = true
 
 [dependencies]
 regex = "1"
+
+[dev-dependencies]
+tempfile = "3"

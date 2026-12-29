@@ -64,13 +64,15 @@ mod tests {
 
     // A fresh, per-test directory (tests run in parallel — each needs its OWN dir, so
     // the name is the test's, never a shared/address-derived path).
-    fn tmp(test: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("mae-ck-{test}"))
+    fn tmp(test: &str) -> (tempfile::TempDir, PathBuf) {
+        let guard = tempfile::tempdir().unwrap();
+        let dir = guard.path().join(format!("mae-ck-{test}"));
+        (guard, dir)
     }
 
     #[test]
     fn save_load_round_trips_distinct_keys_per_kb() {
-        let dir = tmp("round_trip");
+        let (_dir_guard, dir) = tmp("round_trip");
         let _ = std::fs::remove_dir_all(&dir);
         // Two DISTINCT keys for two DISTINCT KBs — not a single-value tautology.
         let mut k1 = [0u8; 32];
@@ -90,7 +92,7 @@ mod tests {
 
     #[test]
     fn kb_id_with_separators_cannot_escape_the_dir() {
-        let dir = tmp("traversal");
+        let (_dir_guard, dir) = tmp("traversal");
         let _ = std::fs::remove_dir_all(&dir);
         let k = [7u8; 32];
         // A traversal-flavored id must stay INSIDE dir + round-trip, not write elsewhere.
@@ -111,7 +113,7 @@ mod tests {
 
     #[test]
     fn malformed_file_loads_as_none() {
-        let dir = tmp("malformed");
+        let (_dir_guard, dir) = tmp("malformed");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // Wrong length (16 bytes hex) ⇒ None, not a panic / truncated key.
@@ -128,7 +130,7 @@ mod tests {
     #[test]
     fn key_file_is_0600() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = tmp("mode");
+        let (_dir_guard, dir) = tmp("mode");
         let _ = std::fs::remove_dir_all(&dir);
         save(&dir, "kbP", &[9u8; 32]).unwrap();
         let mode = std::fs::metadata(key_path(&dir, "kbP"))

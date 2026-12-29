@@ -3174,6 +3174,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "timing: non-gating, run by the perf workflow (.github/workflows/perf.yml)"]
     fn perf_debug_mode_overhead() {
         let mut vm_normal = Vm::new();
         register_builtins(&mut vm_normal);

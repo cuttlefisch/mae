@@ -793,6 +793,7 @@ mod tests {
     // --- Performance tests ---
 
     #[test]
+    #[ignore = "timing: non-gating, run by the perf workflow (.github/workflows/perf.yml)"]
     fn perf_completion_under_1ms() {
         let mut vm = Vm::new();
         crate::stdlib::register_stdlib(&mut vm);
@@ -817,6 +818,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "timing: non-gating, run by the perf workflow (.github/workflows/perf.yml)"]
     fn perf_hover_under_1ms() {
         let mut vm = Vm::new();
         crate::stdlib::register_stdlib(&mut vm);
@@ -918,6 +920,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "timing: non-gating, run by the perf workflow (.github/workflows/perf.yml)"]
     fn perf_goto_definition_under_1ms() {
         let mut vm = Vm::new();
         crate::stdlib::register_stdlib(&mut vm);
