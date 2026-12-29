@@ -107,6 +107,19 @@ mod tests {
         for tool in ["kb_search", "kb_export_guidance", "help_open"] {
             let mut editor = Editor::new();
             let mut scheme = mae_scheme::SchemeRuntime::new().unwrap();
+            // Pass the REAL tool registry (as every production caller does --
+            // gui_app / headless_loop / terminal_loop all hand the full
+            // `all_tools`), not `&[]`. These three knowledge tools carry
+            // declared tiers (`kb_search`/`help_open` = ReadOnly,
+            // `kb_export_guidance` = Write), all at or below the Shell ceiling.
+            // With `&[]` they were absent from the list and fell back to the
+            // untiered floor -- harmless under the old `Write` default (<= Shell),
+            // but #590 correctly made that floor `Privileged` (fail-closed), which
+            // this fixture would then read as a tier denial that cannot happen in
+            // production. This test's subject is the CATEGORY gate (see the doc
+            // comment); give it production-faithful tier data so a real registered
+            // knowledge tool is never spuriously tier-denied.
+            let all_tools = mae_ai::ai_specific_tools(&editor.option_registry);
             let (req, mut rx) = mcp_request_with_categories(
                 tool,
                 serde_json::json!({"query": "x", "topic": "x"}),
@@ -118,7 +131,7 @@ mod tests {
             handle_mcp_request(
                 &mut editor,
                 req,
-                &[],
+                &all_tools,
                 &global_policy,
                 &lsp_tx,
                 &mut deferred,
@@ -235,14 +248,14 @@ mod tests {
     }
 
     /// Adversarial end-to-end proof (ADR-051's own required test): simulate
-    /// two sessions against the SAME global policy and the SAME (untiered,
-    /// so it defaults to `Write`) tool -- one with no declared ceiling
-    /// (allowed, matching today's behavior exactly) and one that declared a
-    /// stricter `ReadOnly` ceiling (must be DENIED). This is not testing
-    /// client-side UI; it calls `handle_mcp_request` directly, exactly as if
-    /// a client skipped its own confirmation dialog and called `tools/call`
-    /// straight through -- proving the server-side gate is the real
-    /// boundary regardless of client behavior.
+    /// two sessions against the SAME global policy and the SAME `execute_command`
+    /// tool (declared `Write`; `effective_tier` holds a `move-down` dispatch at
+    /// `Write`) -- one with no declared ceiling (allowed, matching today's
+    /// behavior exactly) and one that declared a stricter `ReadOnly` ceiling
+    /// (must be DENIED). This is not testing client-side UI; it calls
+    /// `handle_mcp_request` directly, exactly as if a client skipped its own
+    /// confirmation dialog and called `tools/call` straight through -- proving
+    /// the server-side gate is the real boundary regardless of client behavior.
     #[tokio::test]
     async fn session_declared_ceiling_denies_a_call_the_global_policy_alone_would_allow() {
         let global_policy = PermissionPolicy {
@@ -251,11 +264,16 @@ mod tests {
             ..PermissionPolicy::default()
         };
 
-        // Session 1: no declared ceiling -- Write-tier (untiered default)
+        // Session 1: no declared ceiling -- the Write-tier `execute_command`
         // call is allowed, unchanged from pre-ADR-051 behavior.
         let mut editor = Editor::new();
         editor.buffers[0].insert_text_at(0, "line one\nline two\n");
         let mut scheme = mae_scheme::SchemeRuntime::new().unwrap();
+        // Hand the REAL registry (as every production caller does); `&[]` would
+        // leave `execute_command` untiered, which #590 correctly fails closed to
+        // `Privileged` -- a tier this Write-declared tool never actually has in
+        // production, so the fixture would spuriously deny a call that is allowed.
+        let all_tools = mae_ai::ai_specific_tools(&editor.option_registry);
         let (req1, mut rx1) = mcp_request_with_ceiling(
             "execute_command",
             serde_json::json!({"command": "move-down"}),
@@ -267,7 +285,7 @@ mod tests {
         handle_mcp_request(
             &mut editor,
             req1,
-            &[],
+            &all_tools,
             &global_policy,
             &lsp_tx,
             &mut deferred,
@@ -293,7 +311,7 @@ mod tests {
         handle_mcp_request(
             &mut editor,
             req2,
-            &[],
+            &all_tools,
             &global_policy,
             &lsp_tx,
             &mut deferred2,
@@ -336,6 +354,10 @@ mod tests {
         let original_id = editor.window_mgr.focused_id();
         let mut scheme = mae_scheme::SchemeRuntime::new().unwrap();
         let (lsp_tx, _lsp_rx) = tokio::sync::mpsc::channel(1);
+        // Real registry, not `&[]`: `execute_command` is declared `Write`, and
+        // #590 fails an untiered tool closed to `Privileged` -- so without the
+        // registry every "allowed" assertion below would spuriously deny.
+        let all_tools = mae_ai::ai_specific_tools(&editor.option_registry);
 
         // Session 1: no declared ceiling -- a Write-tier call is allowed.
         let (req1, mut rx1) = mcp_request_with_ceiling(
@@ -348,7 +370,7 @@ mod tests {
         handle_mcp_request(
             &mut editor,
             req1,
-            &[],
+            &all_tools,
             &global_policy,
             &lsp_tx,
             &mut deferred1,
@@ -369,7 +391,7 @@ mod tests {
         handle_mcp_request(
             &mut editor,
             req2,
-            &[],
+            &all_tools,
             &global_policy,
             &lsp_tx,
             &mut deferred2,
@@ -393,7 +415,7 @@ mod tests {
         handle_mcp_request(
             &mut editor,
             req3,
-            &[],
+            &all_tools,
             &global_policy,
             &lsp_tx,
             &mut deferred3,
@@ -458,7 +480,7 @@ mod tests {
         handle_mcp_request(
             &mut editor,
             req1b,
-            &[],
+            &all_tools,
             &global_policy,
             &lsp_tx,
             &mut deferred1b,
