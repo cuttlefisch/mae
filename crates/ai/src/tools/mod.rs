@@ -200,6 +200,7 @@ pub fn ai_specific_tools(registry: &OptionRegistry) -> Vec<ToolDefinition> {
     tools.extend(dap_tools::dap_tool_definitions());
     tools.extend(kb_tools::kb_tool_definitions());
     tools.extend(kb_tools::kb_property_tool_definitions());
+    tools.extend(kb_tools::kb_propagation_tool_definitions());
     tools.extend(shell_tools::shell_tool_definitions());
     tools.extend(web_tools::web_tool_definitions());
     tools.extend(collab_tools::collab_tool_definitions());
@@ -516,6 +517,30 @@ mod tests {
                 "bad tool name: {}",
                 tool.name
             );
+        }
+    }
+
+    /// Providers send the schema as declared, and Gemini accepts `enum` on
+    /// strings only.
+    #[test]
+    fn enums_are_declared_on_string_properties_only() {
+        fn check(tool: &str, name: &str, prop: &ToolProperty) {
+            assert!(
+                prop.enum_values.is_none() || prop.prop_type == "string",
+                "tool '{tool}': '{name}' has an enum on type '{}'",
+                prop.prop_type
+            );
+            if let Some(items) = &prop.items {
+                check(tool, name, items);
+            }
+            for (nested, prop) in prop.properties.iter().flatten() {
+                check(tool, nested, prop);
+            }
+        }
+        for tool in &ai_specific_tools(&OptionRegistry::new()) {
+            for (name, prop) in &tool.parameters.properties {
+                check(&tool.name, name, prop);
+            }
         }
     }
 

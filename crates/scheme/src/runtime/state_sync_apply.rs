@@ -585,8 +585,7 @@ impl SchemeRuntime {
         if let Some(name) = state.pending_kill_buffer.take() {
             if let Some(idx) = editor.buffers.iter().position(|b| b.name == name) {
                 if editor.buffers.len() > 1 {
-                    editor.buffers.remove(idx);
-                    editor.notify_buffer_removed(idx);
+                    editor.remove_buffer(idx);
                     for w in editor.window_mgr.iter_windows_mut() {
                         if w.buffer_idx == idx {
                             w.buffer_idx = 0;
@@ -594,6 +593,7 @@ impl SchemeRuntime {
                             w.buffer_idx -= 1;
                         }
                     }
+                    editor.reconcile_insert_groups();
                 }
             }
         }
@@ -620,6 +620,11 @@ impl SchemeRuntime {
         for (command, fn_name) in state.pending_advice_removes.drain(..) {
             editor.hooks.remove_advice(&command, &fn_name);
             debug!(command = %command, fn_name = %fn_name, "advice removed");
+        }
+
+        // A departed session's open group must not be what undo/redo works on.
+        if state.pending_undo || state.pending_redo {
+            editor.reconcile_insert_groups();
         }
 
         // (buffer-undo)
@@ -671,7 +676,10 @@ impl SchemeRuntime {
         if let Some((state_bytes, client_id)) = state.pending_load_sync_state.take() {
             let idx = editor.active_buffer_idx();
             match editor.buffers[idx].load_sync_state(&state_bytes, client_id) {
-                Ok(()) => debug!(client_id = client_id, "sync state loaded on active buffer"),
+                Ok(()) => {
+                    editor.text_replaced(idx);
+                    debug!(client_id = client_id, "sync state loaded on active buffer");
+                }
                 Err(e) => warn!(error = %e, "failed to load sync state"),
             }
         }
@@ -786,6 +794,7 @@ impl SchemeRuntime {
                 }
                 // Rebuild the buffer rope from the sync doc.
                 editor.buffers[idx].rebuild_rope_from_sync();
+                editor.text_replaced(idx);
             } else {
                 state.reconcile_result = None;
             }

@@ -82,6 +82,10 @@ const IMPL_SOURCES: &[(&str, &str)] = &[
         include_str!("../tool_impls/kb_export_html.rs"),
     ),
     ("tool_impls/kb.rs", include_str!("../tool_impls/kb.rs")),
+    (
+        "tool_impls/kb_propagation.rs",
+        include_str!("../tool_impls/kb_propagation.rs"),
+    ),
     ("tool_impls/lsp.rs", include_str!("../tool_impls/lsp.rs")),
     (
         "tool_impls/project.rs",

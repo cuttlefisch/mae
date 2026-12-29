@@ -245,6 +245,56 @@ pub enum AiCommand {
     Shutdown,
 }
 
+/// A tool whose schema nests: an array of objects, one field of which has an
+/// `enum`. Shared by the per-provider serialisation tests, which must all keep
+/// every keyword of it.
+#[cfg(test)]
+pub(crate) fn nested_schema_tool() -> ToolDefinition {
+    serde_json::from_value(serde_json::json!({
+        "name": "propose_changes",
+        "description": "nested",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "mode": {"type": "string", "description": "m", "enum": ["a", "b"]},
+                "changes": {
+                    "type": "array",
+                    "description": "c",
+                    "items": {
+                        "type": "object",
+                        "description": "one change",
+                        "properties": {
+                            "kind": {"type": "string", "description": "k", "enum": ["add", "del"]},
+                            "lines": {
+                                "type": "array",
+                                "description": "l",
+                                "items": {"type": "integer", "description": "n"}
+                            }
+                        },
+                        "required": ["kind"]
+                    }
+                }
+            },
+            "required": ["changes"]
+        }
+    }))
+    .expect("fixture parses")
+}
+
+#[cfg(test)]
+pub(crate) fn assert_nested_schema_intact(schema: &serde_json::Value) {
+    assert_eq!(schema["properties"]["mode"]["enum"][1], "b", "{schema}");
+    let item = &schema["properties"]["changes"]["items"];
+    assert_eq!(item["type"], "object", "{schema}");
+    assert_eq!(item["properties"]["kind"]["enum"][0], "add", "{schema}");
+    assert_eq!(
+        item["properties"]["lines"]["items"]["type"], "integer",
+        "{schema}"
+    );
+    assert_eq!(item["required"][0], "kind", "{schema}");
+    assert_eq!(schema["required"][0], "changes", "{schema}");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

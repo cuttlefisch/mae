@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::file_picker::expand_tilde;
 use crate::theme::bundled_theme_names;
 
 use super::ex_parse::{self, ExWriteQuit, SetAction};
@@ -20,7 +21,7 @@ impl Editor {
             // `:w <filename>` — save-as
             if let Some(path) = args {
                 let idx = self.active_buffer_idx();
-                self.buffers[idx].set_file_path(std::path::PathBuf::from(path));
+                self.buffers[idx].set_file_path(expand_tilde(path).into());
                 self.redetect_language_for(idx);
             }
             self.save_current_buffer();
@@ -48,7 +49,7 @@ impl Editor {
         match command {
             "e" => {
                 if let Some(path) = args {
-                    self.open_file(path);
+                    self.open_file(expand_tilde(path));
                 } else {
                     // No args = revert current buffer (like vim :e)
                     self.dispatch_builtin("revert-buffer");
@@ -101,31 +102,7 @@ impl Editor {
                 true
             }
             "help-edit" => {
-                // `:help-edit <topic>` → open/create ~/.config/mae/help/<topic>.org
-                let topic = args
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or("scratch");
-                let help_dir = std::env::var("XDG_CONFIG_HOME")
-                    .ok()
-                    .map(std::path::PathBuf::from)
-                    .or_else(|| {
-                        std::env::var("HOME")
-                            .ok()
-                            .map(|h| std::path::PathBuf::from(h).join(".config"))
-                    })
-                    .unwrap_or_else(|| std::path::PathBuf::from(".config"))
-                    .join("mae")
-                    .join("help");
-                let _ = std::fs::create_dir_all(&help_dir);
-                let file_path = help_dir.join(format!("{}.org", topic));
-                if !file_path.exists() {
-                    let template = format!(
-                        ":ID: {topic}\n:END:\n#+title: {topic}\n\nWrite your help content here.\n"
-                    );
-                    let _ = std::fs::write(&file_path, template);
-                }
-                self.open_file(file_path.display().to_string());
+                self.ex_help_edit(args);
                 true
             }
             "help" => {
@@ -225,7 +202,7 @@ impl Editor {
                             self.set_status("Usage: :kb-register <name> <directory>");
                         } else {
                             let name = parts[0];
-                            let dir = crate::file_picker::expand_tilde(parts[1].trim());
+                            let dir = expand_tilde(parts[1].trim());
                             self.kb_register(name, std::path::Path::new(&dir));
                         }
                     }
@@ -406,7 +383,7 @@ impl Editor {
             "saveas" => {
                 if let Some(path) = args.map(str::trim).filter(|s| !s.is_empty()) {
                     let idx = self.active_buffer_idx();
-                    self.buffers[idx].set_file_path(std::path::PathBuf::from(path));
+                    self.buffers[idx].set_file_path(expand_tilde(path).into());
                     self.redetect_language_for(idx);
                     self.save_current_buffer();
                 } else {
@@ -416,17 +393,19 @@ impl Editor {
             }
             "recover" => {
                 let idx = self.active_buffer_idx();
-                let custom_dir = if self.swap_directory.is_empty() {
-                    None
-                } else {
-                    Some(std::path::Path::new(&self.swap_directory))
-                };
+                // The swap file is this client's disk copy.
+                if let Err(refusal) = self.buffers[idx].refuse_disk_text() {
+                    self.set_status(refusal);
+                    return true;
+                }
+                let swap_directory = self.swap_directory.clone();
+                let custom_dir =
+                    (!swap_directory.is_empty()).then(|| std::path::Path::new(&swap_directory));
                 if let Some(fp) = self.buffers[idx].file_path().map(|p| p.to_path_buf()) {
                     let swap_path = crate::swap::swap_path_for(&fp, custom_dir);
                     match crate::swap::read_swap(&swap_path) {
                         Ok((_header, rope)) => {
-                            self.buffers[idx].replace_rope(rope);
-                            self.buffers[idx].modified = true;
+                            self.replace_buffer_rope(idx, rope);
                             let _ = crate::swap::delete_swap(&fp, custom_dir);
                             self.buffers[idx].swap = crate::swap::SwapState::default();
                             self.set_status(
@@ -656,41 +635,7 @@ impl Editor {
                                 Err(e) => self.set_status(e),
                             }
                         }
-                        SetAction::Toggle(name) => {
-                            // Toggle: read effective, flip, set local
-                            let def_name = self.option_registry.find(&name).map(|d| d.name.clone());
-                            if let Some(dn) = def_name {
-                                let current = match dn.as_ref() {
-                                    "word_wrap" => self.effective_word_wrap(),
-                                    "line_numbers" => {
-                                        self.line_numbers_for(self.active_buffer_idx())
-                                    }
-                                    "relative_line_numbers" => {
-                                        self.relative_line_numbers_for(self.active_buffer_idx())
-                                    }
-                                    "break_indent" => {
-                                        self.break_indent_for(self.active_buffer_idx())
-                                    }
-                                    "heading_scale" => {
-                                        self.heading_scale_for(self.active_buffer_idx())
-                                    }
-                                    _ => {
-                                        self.set_status(format!(
-                                            "Option '{}' does not support buffer-local toggle",
-                                            dn
-                                        ));
-                                        return true;
-                                    }
-                                };
-                                let new_val = if current { "false" } else { "true" };
-                                match self.set_local_option(&dn, new_val) {
-                                    Ok(msg) => self.set_status(msg),
-                                    Err(e) => self.set_status(e),
-                                }
-                            } else {
-                                self.set_status(format!("Unknown option: {}", name));
-                            }
-                        }
+                        SetAction::Toggle(name) => self.ex_setlocal_toggle(&name),
                         SetAction::Enable(name) => match self.set_local_option(&name, "true") {
                             Ok(msg) => self.set_status(msg),
                             Err(e) => self.set_status(e),
@@ -699,48 +644,7 @@ impl Editor {
                             Ok(msg) => self.set_status(msg),
                             Err(e) => self.set_status(e),
                         },
-                        SetAction::Query(name) => {
-                            let def_name = self.option_registry.find(&name).map(|d| d.name.clone());
-                            if let Some(dn) = def_name {
-                                let idx = self.active_buffer_idx();
-                                let local_val = match dn.as_ref() {
-                                    "word_wrap" => self.buffers[idx]
-                                        .local_options
-                                        .word_wrap
-                                        .map(|v| v.to_string()),
-                                    "line_numbers" => self.buffers[idx]
-                                        .local_options
-                                        .line_numbers
-                                        .map(|v| v.to_string()),
-                                    "relative_line_numbers" => self.buffers[idx]
-                                        .local_options
-                                        .relative_line_numbers
-                                        .map(|v| v.to_string()),
-                                    "break_indent" => self.buffers[idx]
-                                        .local_options
-                                        .break_indent
-                                        .map(|v| v.to_string()),
-                                    "show_break" => {
-                                        self.buffers[idx].local_options.show_break.clone()
-                                    }
-                                    "heading_scale" => self.buffers[idx]
-                                        .local_options
-                                        .heading_scale
-                                        .map(|v| v.to_string()),
-                                    _ => None,
-                                };
-                                match local_val {
-                                    Some(v) => {
-                                        self.set_status(format!("{} = {} (buffer-local)", dn, v))
-                                    }
-                                    None => {
-                                        self.set_status(format!("{}: no buffer-local override", dn))
-                                    }
-                                }
-                            } else {
-                                self.set_status(format!("Unknown option: {}", name));
-                            }
-                        }
+                        SetAction::Query(name) => self.ex_setlocal_query(&name),
                     }
                 } else {
                     self.set_status("Usage: :setlocal <option> [value]");
@@ -1056,7 +960,7 @@ impl Editor {
                 self.dispatch_path_op(
                     args,
                     "record-save",
-                    |editor, p| editor.event_recorder.save(p),
+                    |editor, p| editor.record_save(p),
                     "Saved",
                     "to",
                 );
@@ -1365,8 +1269,8 @@ impl Editor {
             self.set_status(format!("Usage: :{} <path>", cmd));
             return;
         }
-        let path = Path::new(path_str);
-        match op(self, path) {
+        let path = std::path::PathBuf::from(expand_tilde(path_str));
+        match op(self, &path) {
             Ok(n) => self.set_status(format!(
                 "{} {} entries {} {}",
                 verb,
@@ -1375,6 +1279,77 @@ impl Editor {
                 path.display()
             )),
             Err(e) => self.set_status(e),
+        }
+    }
+}
+
+/// Whether `topic` is one plain file name, safe to join to the help directory.
+pub(super) fn is_topic_name(topic: &str) -> bool {
+    is_topic_name_on(topic, cfg!(windows))
+}
+
+/// [`is_topic_name`] under Windows' file name rules or the others'.
+///
+/// A `:` is an ordinary character, as in the KB id `concept:x`, except where a
+/// file name cannot hold one (Windows, where it names an NTFS stream). A
+/// leading drive spec is refused everywhere: on Windows `join` with `C:x`
+/// discards the base.
+pub(super) fn is_topic_name_on(topic: &str, windows: bool) -> bool {
+    let drive = matches!(topic.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic());
+    let mut parts = std::path::Path::new(topic).components();
+    let one_name = matches!(
+        (parts.next(), parts.next()),
+        (Some(std::path::Component::Normal(name)), None) if name == topic
+    );
+    one_name
+        && !drive
+        && !(windows && topic.contains(':'))
+        && !topic.contains(['/', '\\', '\0'])
+        && !topic.contains("..")
+        && !topic.starts_with('.')
+}
+
+/// `:setlocal <option>!` and `:setlocal <option>?`.
+impl Editor {
+    fn ex_setlocal_toggle(&mut self, name: &str) {
+        let Some((global, def)) = self.get_option(name) else {
+            self.set_status(format!("Unknown option: {}", name));
+            return;
+        };
+        let (def_name, kind) = (def.name.to_string(), def.kind);
+        let local = self.buffers[self.active_buffer_idx()]
+            .local_options
+            .get(&def_name);
+        match local {
+            Some(local) if kind == crate::options::OptionKind::Bool => {
+                let new_val = if local.unwrap_or(global) == "true" {
+                    "false"
+                } else {
+                    "true"
+                };
+                match self.set_local_option(&def_name, new_val) {
+                    Ok(msg) => self.set_status(msg),
+                    Err(e) => self.set_status(e),
+                }
+            }
+            _ => self.set_status(format!(
+                "Option '{}' does not support buffer-local toggle",
+                def_name
+            )),
+        }
+    }
+
+    fn ex_setlocal_query(&mut self, name: &str) {
+        let Some(def_name) = self.option_registry.find(name).map(|d| d.name.to_string()) else {
+            self.set_status(format!("Unknown option: {}", name));
+            return;
+        };
+        let local = self.buffers[self.active_buffer_idx()]
+            .local_options
+            .get(&def_name);
+        match local.flatten() {
+            Some(v) => self.set_status(format!("{} = {} (buffer-local)", def_name, v)),
+            None => self.set_status(format!("{}: no buffer-local override", def_name)),
         }
     }
 }
@@ -1394,7 +1369,7 @@ impl Editor {
             self.set_status("Buffer has no file path");
             return;
         };
-        let new = std::path::PathBuf::from(new_path);
+        let new = std::path::PathBuf::from(expand_tilde(new_path));
         if let Err(e) = self
             .refuse_untrusted_write(&old_path, super::WriteOrigin::Command)
             .and_then(|()| self.refuse_untrusted_write(&new, super::WriteOrigin::Command))
@@ -1419,6 +1394,44 @@ impl Editor {
         }
     }
 
+    /// `:help-edit <topic>`: open `~/.config/mae/help/<topic>.org`, creating
+    /// it first. That creation is a config write, refused to an agent.
+    fn ex_help_edit(&mut self, args: Option<&str>) {
+        let topic = args
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("scratch");
+        // Refused: a topic that could reach a file outside the help directory,
+        // one this command must not create or replace.
+        if !is_topic_name(topic) {
+            self.set_status(format!("help-edit: '{topic}' is not a topic name"));
+            return;
+        }
+        let help_dir = crate::workspace_trust::user_config_dir()
+            .unwrap_or_else(|| std::path::PathBuf::from(".config/mae"))
+            .join("help");
+        let file_path = help_dir.join(format!("{}.org", topic));
+        if !file_path.exists() {
+            if let Err(e) = self.refuse_untrusted_write(&file_path, super::WriteOrigin::Command) {
+                self.set_status(e);
+                return;
+            }
+            let _ = std::fs::create_dir_all(&help_dir);
+            let template =
+                format!(":ID: {topic}\n:END:\n#+title: {topic}\n\nWrite your help content here.\n");
+            // create_new: never replace a file that appeared since the check.
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&file_path)
+            {
+                use std::io::Write as _;
+                let _ = f.write_all(template.as_bytes());
+            }
+        }
+        self.open_file(file_path.display().to_string());
+    }
+
     /// `:copy <new-path>`: copy the active buffer's file and open the copy.
     /// Only the target is written, so only it is refused (#969).
     fn ex_copy(&mut self, args: Option<&str>) {
@@ -1431,7 +1444,7 @@ impl Editor {
             self.set_status("Buffer has no file path");
             return;
         };
-        let new = std::path::PathBuf::from(new_path);
+        let new = std::path::PathBuf::from(expand_tilde(new_path));
         if let Err(e) = self.refuse_untrusted_write(&new, super::WriteOrigin::Command) {
             self.set_status(e);
             return;

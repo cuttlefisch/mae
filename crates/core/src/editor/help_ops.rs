@@ -1427,8 +1427,7 @@ impl Editor {
                 win.cursor_col = 0;
             }
         }
-        self.buffers.remove(help_idx);
-        self.notify_buffer_removed(help_idx);
+        self.remove_buffer(help_idx);
         // Fix indices that were above the removed buffer.
         for win in self.window_mgr.iter_windows_mut() {
             if win.buffer_idx > help_idx {

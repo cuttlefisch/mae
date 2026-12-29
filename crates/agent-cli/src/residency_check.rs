@@ -29,6 +29,9 @@ const SINGLE_TARGET_KB_TOOLS: &[&str] = &[
     "kb_related",
     "kb_shortest_path",
     "kb_neighborhood",
+    "kb_impact",
+    "kb_claim_hash",
+    "kb_suggestions",
 ];
 const FEDERATED_SCAN_KB_TOOLS: &[&str] = &[
     "kb_search",

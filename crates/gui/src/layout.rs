@@ -794,6 +794,26 @@ mod tests {
         }
     }
 
+    /// #575: the TUI caret uses `screen_row_of`; it must agree with the row
+    /// this layout gives the GUI caret.
+    #[test]
+    fn display_row_of_agrees_with_screen_row_of() {
+        let mut e = make_editor(&"line\n".repeat(30));
+        let idx = e.active_buffer_idx();
+        e.buffers[idx].folded_ranges.push((1, 5));
+        e.buffers[idx].folded_ranges.push((8, 14));
+        let buf = &e.buffers[idx];
+        let win = e.window_mgr.focused_window();
+        let layout = compute_layout(&e, buf, win, 0, 0, 80, 40, 16.0, 8.0, None, None);
+        for line in 0..30 {
+            assert_eq!(
+                layout.display_row_of(line),
+                mae_core::render_common::screen_row::screen_row_of(buf, 0, line, |_| 1),
+                "line {line}"
+            );
+        }
+    }
+
     #[test]
     fn layout_display_row_of() {
         let mut e = make_editor("a\nb\nc\nd\ne\nf\ng\nh\n");

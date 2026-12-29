@@ -33,6 +33,12 @@ pub struct ViState {
     pub insert_start_offset: Option<usize>,
     /// The command that initiated the current insert mode session (for dot-repeat).
     pub insert_initiated_by: Option<String>,
+    /// Window the recorded insert session started in.
+    pub insert_window: Option<crate::window::WindowId>,
+    /// The buffer holding the live insert session was removed or replaced.
+    pub insert_session_orphaned: bool,
+    /// Buffer length when the change command's insert session began.
+    pub insert_start_len: usize,
     /// Cursor position (buffer_idx, row, col) at the point insert mode was last exited.
     pub last_insert_pos: Option<(usize, usize, usize)>,
     /// First delimiter captured during a `cs<from><to>` sequence.
@@ -110,6 +116,9 @@ impl ViState {
             insert_mode_oneshot_normal: false,
             insert_start_offset: None,
             insert_initiated_by: None,
+            insert_window: None,
+            insert_session_orphaned: false,
+            insert_start_len: 0,
             last_insert_pos: None,
             pending_surround_from: None,
             pending_surround_range: None,

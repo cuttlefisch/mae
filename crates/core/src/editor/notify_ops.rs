@@ -145,7 +145,7 @@ impl super::Editor {
         let (view, text) = self.build_notif_view();
         let buf_name = "*notifications*";
         let idx = if let Some(i) = self.find_buffer_by_name(buf_name) {
-            self.buffers[i] = crate::buffer::Buffer::new();
+            self.replace_buffer(i, crate::buffer::Buffer::new());
             self.buffers[i].name = buf_name.to_string();
             self.buffers[i].kind = crate::buffer::BufferKind::Notifications;
             i

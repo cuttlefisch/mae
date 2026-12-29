@@ -42,6 +42,21 @@ pub(super) fn dispatch_more(
 ) -> Option<Result<String, String>> {
     match call.name.as_str() {
         "kb_set_property" => Some(execute_kb_set_property(editor, &call.arguments)),
+        // ADR-127 M1 reads.
+        "kb_impact" => Some(crate::tool_impls::execute_kb_impact(
+            editor,
+            &call.arguments,
+            requester_provider,
+        )),
+        "kb_claim_hash" => Some(crate::tool_impls::execute_kb_claim_hash(
+            editor,
+            &call.arguments,
+        )),
+        "kb_suggestions" => Some(crate::tool_impls::execute_kb_suggestions(
+            editor,
+            &call.arguments,
+            requester_provider,
+        )),
         "kb_verify" => Some(crate::tool_impls::execute_kb_verify(
             editor,
             &call.arguments,

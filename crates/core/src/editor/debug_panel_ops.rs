@@ -47,8 +47,7 @@ impl Editor {
         self.switch_to_buffer(target);
 
         // Remove the debug buffer.
-        self.buffers.remove(debug_idx);
-        self.notify_buffer_removed(debug_idx);
+        self.remove_buffer(debug_idx);
 
         // Fix up all window buffer_idx references.
         for win in self.window_mgr.iter_windows_mut() {

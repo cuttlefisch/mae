@@ -15,7 +15,7 @@
 //! - **Requires** — cannot work without a daemon (P2P KB sharing; continuous
 //!   shared-KB sync that prevents offline-edit divergence; mesh membership).
 
-use super::DaemonMode;
+use super::{DaemonMode, Editor};
 
 /// How much a feature depends on a daemon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -343,6 +343,40 @@ impl super::Editor {
                 .to_string()
             }
         }
+    }
+}
+
+impl Editor {
+    /// Say what the deprecated `daemon_enabled` alias did (#1309): once that it
+    /// is deprecated, and once if it disagrees with an explicit `daemon_mode`,
+    /// which wins whichever of the two was set first.
+    pub(crate) fn kb_report_daemon_alias(&mut self) {
+        let Some(enabled) = self.kb.daemon_alias.value else {
+            return;
+        };
+        let mode = self.kb.daemon_mode;
+        let conflict =
+            self.kb.daemon_alias.mode_explicit && DaemonMode::from_alias(enabled) != mode;
+        let msg = if conflict && !self.kb.daemon_alias.conflict_warned {
+            self.kb.daemon_alias.conflict_warned = true;
+            self.kb.daemon_alias.deprecation_warned = true;
+            format!(
+                "daemon_enabled = {enabled} (deprecated) is ignored: daemon_mode = {} was set \
+                 explicitly. Remove daemon_enabled",
+                mode.as_str()
+            )
+        } else if !self.kb.daemon_alias.deprecation_warned {
+            self.kb.daemon_alias.deprecation_warned = true;
+            format!(
+                "daemon_enabled is deprecated; daemon_mode is {}. Set daemon_mode instead",
+                mode.as_str()
+            )
+        } else {
+            return;
+        };
+        tracing::warn!("{msg}");
+        self.message_log
+            .push(crate::messages::MessageLevel::Warn, "daemon", msg);
     }
 }
 

@@ -41,6 +41,7 @@ pub mod adr_parse;
 pub mod backup;
 pub mod capabilities;
 pub mod check;
+pub mod claim;
 pub mod data_dir;
 pub mod drawer_repair;
 pub mod edge_cache;
@@ -63,6 +64,7 @@ pub mod node_property;
 pub mod org;
 pub mod org_ingest;
 pub mod project_identity;
+pub mod propagation;
 #[cfg(test)]
 mod storage_feature_guard_tests;
 /// Test-only count of per-entry work done by `KnowledgeBase::search`,
@@ -107,6 +109,7 @@ pub mod remote_hub;
 // so `mae-core` (which depends on `mae-kb` but deliberately does not depend
 // on `mae-mcp` directly, per `editor::kb_state`) can reach it too via
 // `mae_kb::file_lock` without adding a new Cargo dependency edge.
+pub use mae_mcp::atomic_file;
 pub use mae_mcp::file_lock;
 
 pub use cache::{CachedQueryLayer, NodeCache};

@@ -28,6 +28,24 @@ pub struct HygieneSuggestion {
     pub created_at: i64,
 }
 
+impl HygieneSuggestion {
+    /// The one JSON shape of a suggestion, for every surface that lists them
+    /// (the daemon's `kb/hygiene_report`, the `kb_suggestions` tool): the
+    /// action under `suggested_action`, as the daemon has always sent it.
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "node_id": self.node_id,
+            "suggestion_id": self.suggestion_id,
+            "category": self.category,
+            "message": self.message,
+            "suggested_action": self.suggested_action_json,
+            "confidence": self.confidence,
+            "status": self.status,
+            "created_at": self.created_at,
+        })
+    }
+}
+
 /// Category constants.
 pub const CAT_ORPHAN: &str = "orphan";
 pub const CAT_BROKEN_LINK: &str = "broken_link";

@@ -17,6 +17,14 @@ It has an optional file path, a kind (BufferKind), modification state, and eithe
 ** What buffers do NOT own
 Cursor position lives on [[concept:window?rel=references][Window]], not on the buffer. Two windows can view the same buffer at different points -- the design is deliberately Emacs-shaped here.
 
+** What saving keeps
+Saving a file replaces its content in one step: a failed or interrupted save leaves the old file as it was.
+- *Symlinks* stay links: the file they point to is rewritten. A link to a file that does not exist yet creates it.
+- *Permissions* stay: mode bits, and the owner and group where your user may set them. When a group cannot be kept, the new group gets no more access than everyone else had. On Windows a read-only file is not overwritten.
+- *Hard links* stay too, and on Linux so do *ACLs and extended attributes*: such a file is rewritten in place after the new content is staged beside it. That rewrite is not one step: if it fails part-way, the file may be partly written and the new content is kept beside it under a =.mae-unsaved-= name, which the error names.
+- A link another user made in a shared sticky directory such as =/tmp= is not followed, as the kernel's =fs.protected_symlinks= does; the save fails instead.
+- The directory must be writable, and only regular files are saved.
+
 ** Display Policy
 How a buffer becomes visible is governed by the [[concept:display-policy?rel=references][Display Policy]], which maps each BufferKind to a DisplayAction (replace, avoid conversation, reuse/split, hidden).
 

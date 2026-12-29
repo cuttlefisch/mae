@@ -11,7 +11,6 @@ use ropey::Rope;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -188,6 +187,37 @@ pub struct BufferLocalOptions {
 }
 
 impl BufferLocalOptions {
+    /// The buffer-local override of the option `name` (canonical registry name):
+    /// `None` when the option cannot be set per buffer, `Some(None)` when it
+    /// can but is not overridden here.
+    pub fn get(&self, name: &str) -> Option<Option<String>> {
+        // Destructured so a new field cannot be left out.
+        let Self {
+            word_wrap,
+            line_numbers,
+            relative_line_numbers,
+            break_indent,
+            show_break,
+            heading_scale,
+            link_descriptive,
+            render_markup,
+            inline_images,
+        } = self;
+        let flag = |value: &Option<bool>| value.map(|v| v.to_string());
+        Some(match name {
+            "word_wrap" => flag(word_wrap),
+            "line_numbers" => flag(line_numbers),
+            "relative_line_numbers" => flag(relative_line_numbers),
+            "break_indent" => flag(break_indent),
+            "show_break" => show_break.clone(),
+            "heading_scale" => flag(heading_scale),
+            "link_descriptive" => flag(link_descriptive),
+            "render_markup" => flag(render_markup),
+            "inline_images" => flag(inline_images),
+            _ => return None,
+        })
+    }
+
     /// Merge defaults into this set, only filling in fields that are currently None.
     pub fn apply_defaults(&mut self, defaults: &BufferLocalOptions) {
         if self.word_wrap.is_none() {
@@ -246,6 +276,12 @@ pub struct Buffer {
     /// When non-None, edits accumulate here instead of the undo stack directly.
     /// `end_undo_group()` flushes them as a single `EditAction::Group`.
     undo_group_acc: Option<Vec<EditAction>>,
+    /// How many `begin_undo_group()` calls are not yet ended.
+    undo_group_depth: usize,
+    /// One of those levels belongs to an insert session.
+    insert_group: bool,
+    /// An insert session here lost focus, and resumes if Insert mode returns.
+    pub(crate) insert_suspended: bool,
     /// Undo stack depth at last save. When undo/redo brings the stack back to
     /// this depth, the buffer is considered unmodified (Vim/Emacs behavior).
     /// `None` means never saved (new buffer) — only explicit save clears modified.
@@ -367,19 +403,39 @@ pub struct Buffer {
     /// ~50 bytes each ≈ 500 bytes). A warning fires if this exceeds 1000 entries,
     /// which indicates the drain loop is stalled or disconnected.
     pub pending_sync_updates: Vec<Vec<u8>>,
+    /// Names this buffer's text as a whole: unique across buffers, and
+    /// renewed by every whole-text replacement (not by edits).
+    text_epoch: u64,
+}
+
+fn next_text_epoch() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Context for a babel edit-special buffer (Emacs `C-c '` / `org-edit-special`).
 /// Tracks the source buffer and block location so changes can be written back.
 #[derive(Debug, Clone)]
 pub struct BabelEditContext {
-    /// Buffer index of the source org file.
-    pub source_buffer: usize,
+    /// Buffer index of the source org file; `None` once it has been removed.
+    pub source_buffer: Option<usize>,
     /// Line range of the src block in the source buffer (begin_src..end_src, inclusive).
     pub block_line_range: (usize, usize),
     /// Character range (ropey char-index, not byte offset) of the body
     /// within the source buffer.
     pub body_char_range: (usize, usize),
+    /// The source's [`Buffer::text_epoch`] when the block was opened: a
+    /// different one means the ranges above are stale.
+    pub source_epoch: u64,
+    /// The source's `generation` then: while it is unchanged,
+    /// `body_char_range` is still the block's body.
+    pub source_generation: u64,
+    /// The block's `#+begin_src` line and body then, by which it is found
+    /// again in an edited source.
+    pub header: String,
+    pub body: String,
+    /// Whether no other block had the same line and body then.
+    pub unique: bool,
     /// Block name (for status display).
     pub block_name: Option<String>,
     /// Language (for restoring context).
@@ -409,6 +465,7 @@ impl Default for Buffer {
 impl Buffer {
     pub fn new() -> Self {
         Buffer {
+            text_epoch: next_text_epoch(),
             rope: Rope::new(),
             file_path: None,
             modified: false,
@@ -419,6 +476,9 @@ impl Buffer {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             undo_group_acc: None,
+            undo_group_depth: 0,
+            insert_group: false,
+            insert_suspended: false,
             saved_undo_depth: None,
             saved_content_hash: None,
             file_mtime: None,
@@ -713,34 +773,25 @@ impl Buffer {
     #[must_use = "a failed save silently loses the user's changes if ignored"]
     pub fn save(&mut self) -> std::io::Result<()> {
         if let Some(ref path) = self.file_path {
-            // Atomic save: write to a temp file in the same directory, then
-            // rename. This prevents data loss if the write is interrupted
-            // (disk full, crash, etc.). rename(2) is atomic on POSIX.
-            let parent = path.parent().unwrap_or(Path::new("."));
-            let tmp_path = parent.join(format!(".mae-save-{}.tmp", std::process::id()));
-            let file = fs::File::create(&tmp_path).map_err(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    std::io::Error::other(format!(
-                        "Cannot save: directory '{}' does not exist",
-                        parent.display()
-                    ))
-                } else if e.kind() == std::io::ErrorKind::PermissionDenied {
-                    std::io::Error::other(format!(
-                        "Cannot save: permission denied for '{}'",
-                        path.display()
-                    ))
-                } else {
-                    e
+            // Atomic, and the file keeps what it is: a link stays a link (the
+            // target is rewritten) and the mode and ownership carry over.
+            crate::atomic_file::write_atomic(path, |out| {
+                for chunk in self.rope.chunks() {
+                    out.write_all(chunk.as_bytes())?;
                 }
+                Ok(())
+            })
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => std::io::Error::other(format!(
+                    "Cannot save: the directory for '{}' does not exist",
+                    path.display()
+                )),
+                std::io::ErrorKind::PermissionDenied => std::io::Error::other(format!(
+                    "Cannot save: permission denied for '{}'",
+                    path.display()
+                )),
+                _ => e,
             })?;
-            let mut writer = std::io::BufWriter::new(file);
-            self.rope.write_to(&mut writer)?;
-            writer.flush()?;
-            if let Err(e) = fs::rename(&tmp_path, path) {
-                // Clean up temp file on rename failure.
-                let _ = fs::remove_file(&tmp_path);
-                return Err(e);
-            }
             self.modified = false;
             self.saved_undo_depth = Some(self.undo_stack.len());
             // changed_lines persist across saves — cleared on revert/reload.
@@ -773,13 +824,46 @@ impl Buffer {
     }
 
     /// Replace the entire rope content (used by `:recover` from swap file).
-    pub fn replace_rope(&mut self, rope: Rope) {
+    ///
+    /// Callers go through [`crate::Editor::replace_buffer_rope`].
+    pub(crate) fn replace_rope(&mut self, rope: Rope) {
         self.rope = rope;
+        // The result is not what was loaded or saved, at any undo depth.
+        self.saved_undo_depth = None;
         // Rebuild sync doc and queue broadcast if enabled.
         self.sync_rebuild_from_rope();
-        self.generation += 1;
+        self.bump_generation();
+        self.renew_text_epoch();
+        self.drop_line_ranges();
+        self.drop_undo_history();
+    }
+
+    /// Undo history holds offsets into the text being replaced. An open group
+    /// stays open, empty, so that whoever began it can still end it.
+    fn drop_undo_history(&mut self) {
         self.undo_stack.clear();
         self.redo_stack.clear();
+        if let Some(group) = &mut self.undo_group_acc {
+            group.clear();
+        }
+    }
+
+    /// `Err` when a file's text must not replace this buffer's: the buffer is a
+    /// shared document, whose content is the CRDT and not this client's copy on
+    /// disk (ADR-007).
+    ///
+    /// The message names no way round it on purpose: closing the buffer and
+    /// reopening the file would leave it unshared and lose any update not yet
+    /// sent, which is not a step to suggest in passing.
+    pub fn refuse_disk_text(&self) -> Result<(), String> {
+        if self.sync_doc.is_none() {
+            return Ok(());
+        }
+        Err(format!(
+            "'{}' is shared: its text is the shared document, not the file on disk, so it is not \
+             loaded from disk. Change it by editing the buffer",
+            self.name
+        ))
     }
 
     /// Check whether the backing file has been modified externally since we
@@ -841,11 +925,16 @@ impl Buffer {
     }
 
     /// Reload buffer contents from its backing file. Returns Ok(()) on
-    /// success, Err if file_path is None or the read fails. Clears the
-    /// modified flag and undo/redo history.
+    /// success, Err if file_path is None, the read fails, or the buffer is
+    /// shared ([`Buffer::refuse_disk_text`]). Clears the modified flag and
+    /// undo/redo history.
+    ///
+    /// Callers go through [`crate::Editor::reload_buffer`], which also drops
+    /// the editor state that refers to the old text.
     #[must_use = "ignoring a failed reload silently leaves the buffer's on-screen \
                   content out of sync with what the caller believes is on disk"]
-    pub fn reload_from_disk(&mut self) -> std::io::Result<()> {
+    pub(crate) fn reload_from_disk(&mut self) -> std::io::Result<()> {
+        self.refuse_disk_text().map_err(std::io::Error::other)?;
         let path = self
             .file_path
             .as_ref()
@@ -854,15 +943,14 @@ impl Buffer {
         let content = fs::read_to_string(&path)?;
         self.content_hash = Some(compute_content_hash(&content));
         self.rope = Rope::from_str(&content);
-        // Rebuild sync doc if enabled — keeps yrs in sync with rope.
-        self.sync_rebuild_from_rope();
         self.bump_generation();
+        self.renew_text_epoch();
+        self.drop_line_ranges();
         self.modified = false;
         self.changed_lines.clear();
         self.file_mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
-        self.undo_stack.clear();
+        self.drop_undo_history();
         self.saved_undo_depth = Some(0);
-        self.redo_stack.clear();
         Ok(())
     }
 
@@ -881,8 +969,23 @@ impl Buffer {
         // Rebuild sync doc and queue broadcast if enabled.
         self.sync_rebuild_from_rope();
         self.bump_generation();
-        self.undo_stack.clear();
-        self.redo_stack.clear();
+        self.renew_text_epoch();
+        self.drop_undo_history();
+    }
+
+    /// See the `text_epoch` field.
+    pub fn text_epoch(&self) -> u64 {
+        self.text_epoch
+    }
+
+    fn renew_text_epoch(&mut self) {
+        self.text_epoch = next_text_epoch();
+    }
+
+    /// Folds and narrowing name lines of a text that is gone.
+    fn drop_line_ranges(&mut self) {
+        self.folded_ranges.clear();
+        self.narrowed_range = None;
     }
 
     // --- Text extraction ---
@@ -1290,10 +1393,45 @@ impl Buffer {
 
     /// Begin accumulating edits into a single undo group.
     /// Call `end_undo_group()` to flush as one `EditAction::Group`.
+    ///
+    /// Groups nest: only the end matching the outermost begin flushes.
     pub fn begin_undo_group(&mut self) {
-        self.undo_group_acc = Some(Vec::new());
-        // No-op on CRDT side: yrs groups by capture_timeout (0ms = every txn),
-        // reset() is called in end_undo_group to mark the boundary.
+        if self.undo_group_depth == 0 {
+            // An edit made before this group, by anyone, is not part of it.
+            self.sync_undo_boundary();
+        }
+        self.undo_group_depth += 1;
+        self.undo_group_acc.get_or_insert_with(Vec::new);
+    }
+
+    /// Open the insert session's group level, once however often it is asked.
+    pub(crate) fn begin_insert_group(&mut self) {
+        self.insert_suspended = false;
+        if !self.insert_group {
+            self.begin_undo_group();
+            self.insert_group = true;
+        }
+    }
+
+    /// Close the insert session's level, if this buffer holds one.
+    pub(crate) fn end_insert_group(&mut self) {
+        if std::mem::take(&mut self.insert_group) {
+            self.end_undo_group();
+        }
+    }
+
+    pub fn has_insert_group(&self) -> bool {
+        self.insert_group
+    }
+
+    /// Set the open session's level aside, so that a nested session (a
+    /// dot-repeat inside Insert mode) ends its own level and not this one.
+    pub(crate) fn take_insert_group(&mut self) -> bool {
+        std::mem::take(&mut self.insert_group)
+    }
+
+    pub(crate) fn restore_insert_group(&mut self, held: bool) {
+        self.insert_group = held;
     }
 
     /// Whether we're inside a begin_undo_group/end_undo_group block.
@@ -1311,6 +1449,12 @@ impl Buffer {
 
     /// Flush the accumulated edits as a single undo entry.
     pub fn end_undo_group(&mut self) {
+        if self.undo_group_depth > 0 {
+            self.undo_group_depth -= 1;
+            if self.undo_group_depth > 0 {
+                return;
+            }
+        }
         if let Some(actions) = self.undo_group_acc.take() {
             if actions.len() == 1 {
                 // Unwrap single-action groups for simplicity.
@@ -1362,9 +1506,16 @@ impl Buffer {
         self.pending_sync_updates.clear();
         self.undo_stack.clear();
         self.redo_stack.clear();
+        // An open group refers to the replaced text. Dropping it here also
+        // frees a level a panic left open; a live insert session regroups.
+        self.undo_group_acc = None;
+        self.undo_group_depth = 0;
+        self.insert_suspended |= std::mem::take(&mut self.insert_group);
         self.modified = false;
         self.saved_content_hash = None; // join path, not yet saved locally
         self.bump_generation();
+        self.renew_text_epoch();
+        self.drop_line_ranges();
         Ok(())
     }
 
@@ -1384,6 +1535,16 @@ impl Buffer {
         sync.apply_update(update)?;
         self.rope = sync.rope().clone();
         self.bump_generation();
+        Ok(())
+    }
+
+    /// Merge a peer's full document state (a join of an already shared
+    /// buffer). Unlike an incremental update it stands for a replaced text, so
+    /// what refers to lines or to the old text goes with it.
+    pub fn merge_full_state(&mut self, state: &[u8]) -> Result<(), mae_sync::SyncError> {
+        self.apply_sync_update(state)?;
+        self.renew_text_epoch();
+        self.drop_line_ranges();
         Ok(())
     }
 
@@ -2053,6 +2214,10 @@ impl Buffer {
         self.view.file_tree_mut()
     }
 }
+
+#[cfg(test)]
+#[path = "buffer_save_tests.rs"]
+mod save_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3350,7 +3515,7 @@ mod tests {
     }
 
     #[test]
-    fn reload_from_disk_rebuilds_sync() {
+    fn reload_from_disk_of_a_shared_buffer_is_refused() {
         let tmp = tempfile::TempDir::new().unwrap();
         let file = tmp.path().join("sync_reload.txt");
         std::fs::write(&file, "original").unwrap();
@@ -3359,9 +3524,9 @@ mod tests {
         assert_eq!(buf.sync_doc.as_ref().unwrap().content(), "original");
         // Change file on disk and reload
         std::fs::write(&file, "reloaded content").unwrap();
-        buf.reload_from_disk().unwrap();
-        assert_eq!(buf.text(), "reloaded content");
-        assert_eq!(buf.sync_doc.as_ref().unwrap().content(), "reloaded content");
+        assert!(buf.reload_from_disk().is_err());
+        assert_eq!(buf.text(), "original");
+        assert_eq!(buf.sync_doc.as_ref().unwrap().content(), "original");
     }
 
     #[test]
@@ -3927,13 +4092,23 @@ mod tests {
 
     // --- Reload from disk while sync active ---
 
+    /// A temp file whose name no other live process can generate.
+    ///
+    /// `tempfile` draws names from `fastrand`, seeded from the clock and the
+    /// thread id only, so two test processes started together can draw the
+    /// same one. On Windows a name whose file is deleted but still open
+    /// ("delete pending") fails with ACCESS_DENIED, which `tempfile` does not
+    /// retry as a collision (#962). The process id keeps names apart.
+    fn unique_temp_file() -> tempfile::NamedTempFile {
+        tempfile::Builder::new()
+            .prefix(&format!("mae-test-{}-", std::process::id()))
+            .tempfile()
+            .unwrap()
+    }
+
     #[test]
-    #[cfg_attr(
-        windows,
-        ignore = "quarantined on Windows: tempfile creation flakes with Access denied (#962)"
-    )]
     fn reload_from_disk_preserves_sync() {
-        let tmp = tempfile::NamedTempFile::new().unwrap();
+        let tmp = unique_temp_file();
         std::fs::write(tmp.path(), "initial content").unwrap();
         let mut buf = Buffer::from_file(tmp.path()).unwrap();
         buf.enable_sync(1);

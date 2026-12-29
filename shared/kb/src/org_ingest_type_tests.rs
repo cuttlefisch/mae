@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 fn split_of(text: &str) -> OrgParseResult {
     let (doc, sem) = derive(text);
-    let edits = checked_edits(text, &doc, &sem);
+    let edits = checked_edits(text, &doc, &sem).unwrap_or_default();
     split(text, &sem, &edits)
 }
 

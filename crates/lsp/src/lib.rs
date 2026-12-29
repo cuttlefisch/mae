@@ -12,3 +12,6 @@ pub use client::{path_to_uri, LspClient, LspEvent, LspServerConfig};
 pub use manager::{run_lsp_task, LspCommand, LspManager, LspTaskEvent};
 pub use protocol::*;
 pub use transport::{LspTransport, TransportError};
+
+#[cfg(all(test, unix))]
+mod fake_server_tests;

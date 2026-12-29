@@ -22,19 +22,21 @@ mod tables;
 pub mod tree;
 
 pub use compose::{
-    compose, ComposeError, Composition, DeclClass, NameMatch, NativeType, Replacement, Schema,
-    Sourced, NATIVE_CATALOG, NATIVE_PREFIX,
+    compose, included, ComposeError, Composition, DeclClass, Included, NameMatch, NativeType,
+    Replacement, Schema, Sourced, NATIVE_CATALOG, NATIVE_PREFIX,
 };
 pub use error::{DeclError, DeclErrorKind};
 pub use model::*;
 pub use read::{read, Reading};
 pub use resolve::{key_matches, resolve_value, ValueMatch};
-pub use tables::value_type;
+pub use tables::{value_type, NEVER_CLAIM_KEYS};
 pub use tree::{
     composition_to_tree, from_tree, reading_to_tree, rewrite_keeps_text, to_org, to_tree,
     tree_to_org, type_note_id, Tree, TreeError,
 };
 
+#[cfg(test)]
+mod claim_tests;
 #[cfg(test)]
 mod compose_tests;
 #[cfg(test)]

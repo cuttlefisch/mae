@@ -1,0 +1,4699 @@
+{
+ "scheme": "mae-claim/1",
+ "state_scheme": "mae-state/1",
+ "adr": "docs/adr/127-keeping-related-notes-true.md, D1",
+ "note": "Expected values computed from ADR-127 D1 alone, not by the engine. A vector with a `source` also pins how the org text `source.org` maps to the `input` of node `source.node` (D1, D1a); those were computed by a script written with the change that added them, and await the outside implementation's check. `edge_to_t` says whether that node then has a `references` edge to a node `t` (ADR-127 D1a, the edge table); every link vector with a `source` has it. `kind`, where given, is that node's kind.",
+ "vectors": [
+  {
+   "name": "empty",
+   "why": "every field empty: the frame alone",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c303a2c303a2c",
+   "claim_hash": "c1:02d4279d5ae3b14b0c32d71339b1f35a",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "plain-note",
+   "why": "a title and a body",
+   "input": {
+    "title": "Decision: the loan period",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "Books are lent for 21 days. Renewal is allowed once.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32353a4465636973696f6e3a20746865206c6f616e20706572696f642c303a2c303a2c35323a426f6f6b7320617265206c656e7420666f7220323120646179732e2052656e6577616c20697320616c6c6f776564206f6e63652e2c",
+   "claim_hash": "c1:a72849604bac98609fa0698802fb6d08",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "blanks-and-line-ends",
+   "why": "CR LF and lone CR become LF; blanks at line ends and blank lines at the edges go; inner blank lines are kept with their count; the title is trimmed of TAB, LF, CR and SPACE only",
+   "input": {
+    "title": " \tDecision: the loan period\r\n",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "\n\nBooks are lent for 21 days.  \r\n\r\n\r\nRenewal is allowed once.\t\r\n\n\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32353a4465636973696f6e3a20746865206c6f616e20706572696f642c303a2c303a2c35343a426f6f6b7320617265206c656e7420666f7220323120646179732e0a0a0a52656e6577616c20697320616c6c6f776564206f6e63652e2c",
+   "claim_hash": "c1:0c821db5315719ad28f29d1777aa7b06",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "tags-todo",
+   "why": "tags are a set: trimmed, empty dropped, deduplicated, sorted by code point; the todo state is in the state hash only, trimmed",
+   "input": {
+    "title": "Fines",
+    "todo_state": " TODO ",
+    "tags": [
+     "ref",
+     "Fines",
+     " ref",
+     "",
+     "école"
+    ],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "One coin a day.",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a46696e65732c32333a353a46696e65732c333a7265662c363ac3a9636f6c652c2c303a2c31353a4f6e6520636f696e2061206461792e2c",
+   "claim_hash": "c1:c89e81aeb388e6c0cd7654b5accefc11",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a544f444f2c303a2c",
+   "state_hash": "s1:4dd72e8587ef921403caa202e1ef4e44"
+  },
+  {
+   "name": "tags-done",
+   "why": "tags-todo with the task done: the same claim hash, another state hash",
+   "input": {
+    "title": "Fines",
+    "todo_state": "DONE",
+    "tags": [
+     "école",
+     "ref",
+     "Fines"
+    ],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "One coin a day.",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a46696e65732c32333a353a46696e65732c333a7265662c363ac3a9636f6c652c2c303a2c31353a4f6e6520636f696e2061206461792e2c",
+   "claim_hash": "c1:c89e81aeb388e6c0cd7654b5accefc11",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a444f4e452c303a2c",
+   "state_hash": "s1:7fec0339cec47eb6e28062887ca583ce"
+  },
+  {
+   "name": "state-property",
+   "why": "a kind's :STATE: property is in the state hash, never the claim hash, even when also listed as a claim key",
+   "input": {
+    "title": "Question: the renewal limit",
+    "todo_state": "WAIT",
+    "tags": [],
+    "properties": {
+     "Answer-Status": "asked",
+     "topic": "renewals"
+    },
+    "claim_keys": [
+     "topic",
+     "answer-status"
+    ],
+    "state_key": "ANSWER-STATUS",
+    "body": "Is one renewal enough?",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32373a5175657374696f6e3a207468652072656e6577616c206c696d69742c303a2c31393a353a746f7069632c383a72656e6577616c732c2c32323a4973206f6e652072656e6577616c20656e6f7567683f2c",
+   "claim_hash": "c1:d75fe564566449c7d38a605441d5be62",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a574149542c32353a31333a616e737765722d7374617475732c353a61736b65642c2c",
+   "state_hash": "s1:d81fa5cc851d3e213673784e3b1d3165"
+  },
+  {
+   "name": "state-property-moved",
+   "why": "state-property with the question answered: the same claim hash, another state hash",
+   "input": {
+    "title": "Question: the renewal limit",
+    "todo_state": "WAIT",
+    "tags": [],
+    "properties": {
+     "answer-status": "answered",
+     "TOPIC": "renewals"
+    },
+    "claim_keys": [
+     "topic"
+    ],
+    "state_key": "answer-status",
+    "body": "Is one renewal enough?",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32373a5175657374696f6e3a207468652072656e6577616c206c696d69742c303a2c31393a353a746f7069632c383a72656e6577616c732c2c32323a4973206f6e652072656e6577616c20656e6f7567683f2c",
+   "claim_hash": "c1:d75fe564566449c7d38a605441d5be62",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a574149542c32383a31333a616e737765722d7374617475732c383a616e7377657265642c2c",
+   "state_hash": "s1:3dd47176598061bec9c8ac93d49725d6"
+  },
+  {
+   "name": "claim-properties",
+   "why": "only declared keys count, compared ignoring ASCII case; engine-written keys never count even when declared; empty values are absent; keys lower-cased, pairs sorted",
+   "input": {
+    "title": "Decision: the loan period",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "STATUS": "decided",
+     "owner": " circulation desk ",
+     "LINK-CHECKED": "a=c1:00",
+     "last-accessed": "2026-01-01",
+     "review": ""
+    },
+    "claim_keys": [
+     "status",
+     "Owner",
+     "link-checked",
+     "review"
+    ],
+    "state_key": null,
+    "body": "Books are lent for 21 days.",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32353a4465636973696f6e3a20746865206c6f616e20706572696f642c303a2c34373a353a6f776e65722c31363a63697263756c6174696f6e206465736b2c363a7374617475732c373a646563696465642c2c32373a426f6f6b7320617265206c656e7420666f7220323120646179732e2c",
+   "claim_hash": "c1:6e1f8edba75ee5746621d74148ddda65",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "excluded-properties-only",
+   "why": "same note as claim-properties with every non-claim property removed and the claim ones re-cased: the same hash",
+   "input": {
+    "title": "Decision: the loan period",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "status": "decided",
+     "OWNER": "circulation desk"
+    },
+    "claim_keys": [
+     "STATUS",
+     "owner"
+    ],
+    "state_key": null,
+    "body": "Books are lent for 21 days.",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32353a4465636973696f6e3a20746865206c6f616e20706572696f642c303a2c34373a353a6f776e65722c31363a63697263756c6174696f6e206465736b2c363a7374617475732c373a646563696465642c2c32373a426f6f6b7320617265206c656e7420666f7220323120646179732e2c",
+   "claim_hash": "c1:6e1f8edba75ee5746621d74148ddda65",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "continuation",
+   "why": "body, then continuation, joined with one LF when the body does not end in one: the hash of the folded node (body-continuation-folded) is the same",
+   "input": {
+    "title": "Exemptions",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "Children are exempt.",
+    "continuation": "Text after the nested nodes.\n"
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31303a4578656d7074696f6e732c303a2c303a2c34393a4368696c6472656e20617265206578656d70742e0a5465787420616674657220746865206e6573746564206e6f6465732e2c",
+   "claim_hash": "c1:d496f99b37238a3d62e8e6861a029e23",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "continuation-folded",
+   "why": "the node of the continuation vector after its continuation is folded into its body",
+   "input": {
+    "title": "Exemptions",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "Children are exempt.\nText after the nested nodes.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31303a4578656d7074696f6e732c303a2c303a2c34393a4368696c6472656e20617265206578656d70742e0a5465787420616674657220746865206e6573746564206e6f6465732e2c",
+   "claim_hash": "c1:d496f99b37238a3d62e8e6861a029e23",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "nfc",
+   "why": "U+00E9 in the title (composed)",
+   "input": {
+    "title": "Régimen",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c383a52c3a967696d656e2c303a2c303a2c313a782c",
+   "claim_hash": "c1:a9eda71993b3b743aac78f961d3422f1",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "nfd",
+   "why": "U+0065 U+0301 in the title (decomposed): no Unicode normalisation, so a different hash from nfc",
+   "input": {
+    "title": "Régimen",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c393a5265cc8167696d656e2c303a2c303a2c313a782c",
+   "claim_hash": "c1:943908690994ac7ca14313752188fe7d",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "ascii-case-only",
+   "why": "keys compare ignoring ASCII case only: a declared non-ASCII letter must match as written",
+   "input": {
+    "title": "Ficha",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "ESTADO": "vigente",
+     "NOTA-É": "x"
+    },
+    "claim_keys": [
+     "estado",
+     "nota-é"
+    ],
+    "state_key": null,
+    "body": "y",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a46696368612c303a2c31393a363a65737461646f2c373a766967656e74652c2c313a792c",
+   "claim_hash": "c1:f3a537611efa4123e19c4e03e1d10bb6",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "edge-blank-line-of-blanks",
+   "why": "line ends are trimmed before edge empty lines are dropped, so an edge line of blanks goes too",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  \nfirst\n\t\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c303a2c353a66697273742c",
+   "claim_hash": "c1:c1fc5b282da8a222f276aefed846ed13",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "only-four-blanks-trimmed",
+   "why": "a field is trimmed of TAB, LF, CR and SPACE only: U+001F and FORM FEED stay",
+   "input": {
+    "title": "\u001fTitle\f",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c373a1f5469746c650c2c303a2c303a2c313a782c",
+   "claim_hash": "c1:adf63ae6eb764d7c2bdf0ee8211e94fe",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "only-two-line-end-blanks",
+   "why": "a line end loses TAB and SPACE only: FORM FEED and NO-BREAK SPACE stay",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "line one\f\nline two \n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c303a2c32303a6c696e65206f6e650c0a6c696e652074776fc2a02c",
+   "claim_hash": "c1:66e4ee4484d25bdd190d954d2713f947",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "continuation-after-lf",
+   "why": "no LF is added before the continuation when the body already ends in one: the same hash as lone-cr-is-a-break",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "a\n",
+    "continuation": "b"
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c303a2c333a610a622c",
+   "claim_hash": "c1:04823a8621166e35a5a4e26e8916adfd",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "props-sorted-by-key",
+   "why": "claim properties are sorted by key, then value, not by their framed bytes: aa before b",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "b": "1",
+     "aa": "2"
+    },
+    "claim_keys": [
+     "b",
+     "aa"
+    ],
+    "state_key": null,
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c31373a323a61612c313a322c313a622c313a312c2c313a782c",
+   "claim_hash": "c1:6b40a99487e56bdd97968b979698439e",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "tags-sorted-by-code-point",
+   "why": "tags sort by UTF-8 bytes (code point): U+FF5E before U+1F600, the reverse of UTF-16",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [
+     "～",
+     "😀"
+    ],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c31333a333aefbd9e2c343af09f98802c2c303a2c313a782c",
+   "claim_hash": "c1:62657a1426fad3e3a6fdd2c9d7b3063f",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "crlf-in-a-value",
+   "why": "a value goes through lf: CR LF inside it is one LF",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "owner": "Ana\r\nLuis"
+    },
+    "claim_keys": [
+     "owner"
+    ],
+    "state_key": null,
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c31393a353a6f776e65722c383a416e610a4c7569732c2c313a782c",
+   "claim_hash": "c1:969a0d7e108a76c2829e8b1440e81b38",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "lone-cr-is-a-break",
+   "why": "a lone CR in the text is a line break: the same hash as continuation-after-lf",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "a\rb",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c303a2c333a610a622c",
+   "claim_hash": "c1:04823a8621166e35a5a4e26e8916adfd",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "keys-trimmed",
+   "why": "a property key is trimmed before it is compared and framed",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     " owner ": "Ana"
+    },
+    "claim_keys": [
+     "owner"
+    ],
+    "state_key": null,
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c31343a353a6f776e65722c333a416e612c2c313a782c",
+   "claim_hash": "c1:3fe9e2c62a59ca30c98bd5241b28a543",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "indentation-kept",
+   "why": "leading blanks of a line are content",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "- a\n  - b\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c303a2c393a2d20610a20202d20622c",
+   "claim_hash": "c1:b9bb943ff7f6980006fa3867f7a011cc",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "state-values-distinct",
+   "why": "two values of the state key equal after trimming are one value",
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "state": "open",
+     "STATE": "open "
+    },
+    "claim_keys": [],
+    "state_key": "state",
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c303a2c313a782c",
+   "claim_hash": "c1:32d5581812d2e9394963147f14e5282b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c31353a353a73746174652c343a6f70656e2c2c",
+   "state_hash": "s1:bf4c4d8149e328107676c1d3fcc64240"
+  },
+  {
+   "name": "claim-named-like-a-state",
+   "why": "the rule is per kind: answer-status is a claim on a node whose kind declares it claim: yes and names no state (compare state-property, where it is the kind's state)",
+   "input": {
+    "title": "Question: the renewal limit",
+    "todo_state": "WAIT",
+    "tags": [],
+    "properties": {
+     "answer-status": "asked",
+     "topic": "renewals"
+    },
+    "claim_keys": [
+     "topic",
+     "answer-status"
+    ],
+    "state_key": null,
+    "body": "Is one renewal enough?",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32373a5175657374696f6e3a207468652072656e6577616c206c696d69742c303a2c34343a31333a616e737765722d7374617475732c353a61736b65642c353a746f7069632c383a72656e6577616c732c2c32323a4973206f6e652072656e6577616c20656e6f7567683f2c",
+   "claim_hash": "c1:bd4009661312da399ddfd292b014302e",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a574149542c303a2c",
+   "state_hash": "s1:dcf701a30a32fee55c7c175559cba8dc"
+  },
+  {
+   "name": "framing",
+   "why": "a comma, a colon and digits in fields cannot be mistaken for the frame: compare framing-shifted",
+   "input": {
+    "title": "1:a,",
+    "todo_state": null,
+    "tags": [
+     "b"
+    ],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "2:c,",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a313a612c2c343a313a622c2c303a2c343a323a632c2c",
+   "claim_hash": "c1:5b0c1ca0499fb1ef81845356f0758c80",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "framing-shifted",
+   "why": "the same bytes moved between fields: a different hash",
+   "input": {
+    "title": "1:a,b",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "2:c,",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a313a612c622c303a2c303a2c343a323a632c2c",
+   "claim_hash": "c1:0349ebfd382bc1616fc1b820296d933d",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "comment-leading",
+   "why": "a file node's leading comment lines (before the drawer, between drawer and keywords, after the keywords and a blank line) are not body",
+   "source": {
+    "org": "# before the drawer\n:PROPERTIES:\n:ID: n\n:END:\n# after the drawer\n#+title: Comments\n  # indented, after the title\n\n# after a blank line\n\nThe text.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Comments",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "The text.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c383a436f6d6d656e74732c303a2c303a2c393a54686520746578742e2c",
+   "claim_hash": "c1:c94cba2cbc462b42b1b72868b9be48b2",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "comment-mid-body",
+   "why": "a comment line after the first other element is body, and so is a comment block",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Comments\nThe text.\n# a comment mid-body\n  # indented\n#+begin_comment\nin a comment block\n#+end_comment\n#no space, no comment\nMore.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Comments",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "The text.\n# a comment mid-body\n  # indented\n#+begin_comment\nin a comment block\n#+end_comment\n#no space, no comment\nMore.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c383a436f6d6d656e74732c303a2c303a2c3132303a54686520746578742e0a23206120636f6d6d656e74206d69642d626f64790a20202320696e64656e7465640a232b626567696e5f636f6d6d656e740a696e206120636f6d6d656e7420626c6f636b0a232b656e645f636f6d6d656e740a236e6f2073706163652c206e6f20636f6d6d656e740a4d6f72652e2c",
+   "claim_hash": "c1:8e4f7fadfe5444b36b741ba85a32c1e9",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "comment-block-first",
+   "why": "a comment block ends the leading block: it is body",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Comments\n# leading\n#+begin_comment\nx\n#+end_comment\nThe text.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Comments",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+begin_comment\nx\n#+end_comment\nThe text.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c383a436f6d6d656e74732c303a2c303a2c34313a232b626567696e5f636f6d6d656e740a780a232b656e645f636f6d6d656e740a54686520746578742e2c",
+   "claim_hash": "c1:1192ee8f22d15fe7bdeb6d3a82654919",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "comment-heading-node",
+   "why": "in a heading node every comment line after the drawer is body",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n#+title: File\n* Heading\n:PROPERTIES:\n:ID: h\n:END:\n# right after the drawer\n#+name: kept\nThe text.\n# mid-body\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "Heading",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "# right after the drawer\n#+name: kept\nThe text.\n# mid-body\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c373a48656164696e672c303a2c303a2c35383a2320726967687420616674657220746865206472617765720a232b6e616d653a206b6570740a54686520746578742e0a23206d69642d626f64792c",
+   "claim_hash": "c1:c4b0738093b97eec33e94a5f8156d714",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "link-id",
+   "why": "id links with and without description, ID: in capitals, the store form, a description over a line, markup around a link",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n[[id:t]] [[id:t][D]] [[ID:t][up]] [[id:t|bar]] [[id:t|x][wins]] *[[id:t][bold]]* [[id:t][a *b*\nc]] [[concept:x][C]] [[some name]] [[x|y]] [[foo:bar][u]] [[id:t ][trail]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "[[t]] [[t|D]] [[t|up]] [[t|bar]] [[t|wins]] *[[t|bold]]* [[t|a *b*\nc]] [[concept:x|C]] [[some name]] [[x|y]] [[foo:bar|u]] [[t|trail]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c3133343a5b5b745d5d205b5b747c445d5d205b5b747c75705d5d205b5b747c6261725d5d205b5b747c77696e735d5d202a5b5b747c626f6c645d5d2a205b5b747c61202a622a0a635d5d205b5b636f6e636570743a787c435d5d205b5b736f6d65206e616d655d5d205b5b787c795d5d205b5b666f6f3a6261727c755d5d205b5b747c747261696c5d5d2c",
+   "claim_hash": "c1:1ffdfaa29ef7626aea165a85c377a602",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-anchors",
+   "why": "the ::search of an id link is dropped; #fragment and ?query are kept; a search is only split off an id: link",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n[[id:t::#A][a]] [[id:t::*A heading][b]] [[id:t::some text][c]] [[id:t::#A]] [[id:t#2][d]] [[id:t?rel=rests-on&w=0.5][e]] [[id:t::#A?rel=r][f]] [[id:t?rel=r::x][g]] [[id:t#2::*h][i]] [[t::x][j]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "[[t|a]] [[t|b]] [[t|c]] [[t]] [[t#2|d]] [[t?rel=rests-on&w=0.5|e]] [[t?rel=r|f]] [[t?rel=r::x|g]] [[t#2|i]] [[t::x|j]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c3131383a5b5b747c615d5d205b5b747c625d5d205b5b747c635d5d205b5b745d5d205b5b7423327c645d5d205b5b743f72656c3d72657374732d6f6e26773d302e357c655d5d205b5b743f72656c3d727c665d5d205b5b743f72656c3d723a3a787c675d5d205b5b7423327c695d5d205b5b743a3a787c6a5d5d2c",
+   "claim_hash": "c1:c1e993065847fe910a482cdb01c67262",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-table",
+   "why": "no link in a table is rewritten; the same link outside one is",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n| a | [[id:t][in a table]] | [[id:t::#A][x]] | [[https://example.org][web]] |\n|---+---+---+---|\n  | [[id:t]] |\n\n[[id:t::#A][after]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "| a | [[id:t][in a table]] | [[id:t::#A][x]] | [[https://example.org][web]] |\n|---+---+---+---|\n  | [[id:t]] |\n\n[[t|after]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c3132333a7c2061207c205b5b69643a745d5b696e2061207461626c655d5d207c205b5b69643a743a3a23415d5b785d5d207c205b5b68747470733a2f2f6578616d706c652e6f72675d5b7765625d5d207c0a7c2d2d2d2b2d2d2d2b2d2d2d2b2d2d2d7c0a20207c205b5b69643a745d5d207c0a0a5b5b747c61667465725d5d2c",
+   "claim_hash": "c1:4f46ebcf770dc097be7dc5c1c555eeb9",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-not-kb",
+   "why": "bracket links that are no KB link become DESCRIPTION (PATH) or (PATH); plain and angle links stay",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n[[https://example.org][web]] [[https://example.org]] [[mailto:a@example.org][m]] [[file:a/b.png]] [[./c.png][pic]] [[*A heading][h]] [[#custom]] [[(ref)]] [[attachment:f.pdf][att]] [[roam:T]] <https://example.org> https://example.org id:t <id:t>\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "web (https://example.org) (https://example.org) m (mailto:a@example.org) (file:a/b.png) pic (./c.png) h (*A heading) (#custom) ((ref)) att (attachment:f.pdf) (roam:T) <https://example.org> https://example.org id:t <id:t>\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c3232303a776562202868747470733a2f2f6578616d706c652e6f726729202868747470733a2f2f6578616d706c652e6f726729206d20286d61696c746f3a61406578616d706c652e6f726729202866696c653a612f622e706e67292070696320282e2f632e706e6729206820282a412068656164696e6729202823637573746f6d2920282872656629292061747420286174746163686d656e743a662e706466292028726f616d3a5429203c68747470733a2f2f6578616d706c652e6f72673e2068747470733a2f2f6578616d706c652e6f72672069643a74203c69643a743e2c",
+   "claim_hash": "c1:691946af02ecbe1739aa3caa951214f5",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-abbreviation",
+   "why": "a #+LINK abbreviation that expands to a web link is flattened with the path as written",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n#+LINK: ex https://example.org/%s\n[[ex:p][abbr]] [[id:t][k]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "abbr (ex:p) [[t|k]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c31393a61626272202865783a7029205b5b747c6b5d5d2c",
+   "claim_hash": "c1:609cf3cadceb21d8c00e36353e485fdd",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-unread",
+   "why": "a link MAE does not read (verbatim, code, src, example, comment, drawer, some keywords) stays as written; one in a quote block, a list, a footnote or a caption is rewritten",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n=[[id:t][verbatim]]= ~[[id:t][code]]~\n: [[id:t][fixed width]]\n# [[id:t][comment line]]\n#+begin_src text\n[[id:t][src]]\n#+end_src\n#+begin_example\n[[id:t][example]]\n#+end_example\n#+begin_comment\n[[id:t][comment block]]\n#+end_comment\n#+name: [[id:t][name]]\n#+transclude: [[id:t][trans]]\nx\n\n:LOGBOOK:\n[[id:t][drawer]]\n:END:\n#+begin_quote\n[[id:t][q]]\n#+end_quote\n- item [[id:t][l]]\n#+caption: [[id:t][cap]]\n[[file:x.png]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "=[[id:t][verbatim]]= ~[[id:t][code]]~\n: [[id:t][fixed width]]\n# [[id:t][comment line]]\n#+begin_src text\n[[id:t][src]]\n#+end_src\n#+begin_example\n[[id:t][example]]\n#+end_example\n#+begin_comment\n[[id:t][comment block]]\n#+end_comment\n#+name: [[id:t][name]]\n#+transclude: [[id:t][trans]]\nx\n\n:LOGBOOK:\n[[id:t][drawer]]\n:END:\n#+begin_quote\n[[t|q]]\n#+end_quote\n- item [[t|l]]\n#+caption: [[t|cap]]\n(file:x.png)\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c3430313a3d5b5b69643a745d5b766572626174696d5d5d3d207e5b5b69643a745d5b636f64655d5d7e0a3a205b5b69643a745d5b66697865642077696474685d5d0a23205b5b69643a745d5b636f6d6d656e74206c696e655d5d0a232b626567696e5f73726320746578740a5b5b69643a745d5b7372635d5d0a232b656e645f7372630a232b626567696e5f6578616d706c650a5b5b69643a745d5b6578616d706c655d5d0a232b656e645f6578616d706c650a232b626567696e5f636f6d6d656e740a5b5b69643a745d5b636f6d6d656e7420626c6f636b5d5d0a232b656e645f636f6d6d656e740a232b6e616d653a205b5b69643a745d5b6e616d655d5d0a232b7472616e73636c7564653a205b5b69643a745d5b7472616e735d5d0a780a0a3a4c4f47424f4f4b3a0a5b5b69643a745d5b6472617765725d5d0a3a454e443a0a232b626567696e5f71756f74650a5b5b747c715d5d0a232b656e645f71756f74650a2d206974656d205b5b747c6c5d5d0a232b63617074696f6e3a205b5b747c6361705d5d0a2866696c653a782e706e67292c",
+   "claim_hash": "c1:66fbf8c91f96b64fc9352c3d0cd141a0",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-kept",
+   "why": "a link whose store form would not read back as the same edge stays as written",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n[[id:t][a [ b]] [[id:t][x ] y]] [[id:a\\]b][esc]] [[id:#f][no id]] [[id:t][]] [[::x]]\n[[id:t][a|b?c]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "[[id:t][a [ b]] [[id:t][x ] y]] [[id:a\\]b][esc]] [[id:#f][no id]] [[id:t][]] [[::x]]\n[[t|a|b?c]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c39363a5b5b69643a745d5b61205b20625d5d205b5b69643a745d5b78205d20795d5d205b5b69643a615c5d625d5b6573635d5d205b5b69643a23665d5b6e6f2069645d5d205b5b69643a745d5b5d5d205b5b3a3a785d5d0a5b5b747c617c623f635d5d2c",
+   "claim_hash": "c1:41387087bd350bb2999ee4e05444d471",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "noexport-subtree",
+   "why": "a :noexport: subtree is the node's text, hashed as written: its links are not read",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nSee [[id:t][seen]].\n* Evidence :noexport:\n- rests on [[id:t][the rule]] and [[https://example.org][web]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "See [[t|seen]].\n* Evidence :noexport:\n- rests on [[id:t][the rule]] and [[https://example.org][web]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c3130303a536565205b5b747c7365656e5d5d2e0a2a2045766964656e6365203a6e6f6578706f72743a0a2d207265737473206f6e205b5b69643a745d5b7468652072756c655d5d20616e64205b5b68747470733a2f2f6578616d706c652e6f72675d5b7765625d5d2c",
+   "claim_hash": "c1:ad7c47e50369eeab743d2a39c69d0230",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "heading-title-planning-continuation",
+   "why": "a heading node: title without todo keyword, priority and tags, a link in it replaced by its description; the file's tags and its own, not its parent's; planning line and drawer are not body; :ID: is not a property, other keys are lower-cased; text after a nested node is the continuation",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n#+title: File\n#+filetags: :ft:\n* Parent :parent:\n** WAIT [#B] Ask [[id:t][the desk]] :own:\nSCHEDULED: <2026-01-05 Mon>\n:PROPERTIES:\n:ID: h\n:Owner: desk\n:END:\nThe body.\n*** Child\n:PROPERTIES:\n:ID: c\n:END:\nThe child.\n*** Not a node\nAfter [[id:t][the child]].\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "Ask the desk",
+    "todo_state": "WAIT",
+    "tags": [
+     "ft",
+     "own"
+    ],
+    "properties": {
+     "owner": "desk"
+    },
+    "claim_keys": [],
+    "state_key": null,
+    "body": "The body.\n",
+    "continuation": "*** Not a node\nAfter [[t|the child]].\n"
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31323a41736b20746865206465736b2c31313a323a66742c333a6f776e2c2c303a2c34373a54686520626f64792e0a2a2a2a204e6f742061206e6f64650a4166746572205b5b747c746865206368696c645d5d2e2c",
+   "claim_hash": "c1:470ee6914c9ab6989f27fe79e76b2d4e",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a574149542c303a2c",
+   "state_hash": "s1:dcf701a30a32fee55c7c175559cba8dc"
+  },
+  {
+   "name": "todo-declared-by-the-file",
+   "why": "the file's #+TODO line replaces the default keywords, so TODO is then a word of the title",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n#+TODO: OPEN | SHUT\n* TODO list\n:PROPERTIES:\n:ID: h\n:END:\nx\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "TODO list",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c393a544f444f206c6973742c303a2c303a2c313a782c",
+   "claim_hash": "c1:91b9b88c56fe802b9d573fca7c13a5de",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "todo-from-the-file-line",
+   "why": "a keyword of the file's #+TODO line is the todo state, not title",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n#+TODO: OPEN | SHUT\n* SHUT The desk\n:PROPERTIES:\n:ID: h\n:END:\nx\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "The desk",
+    "todo_state": "SHUT",
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c383a546865206465736b2c303a2c303a2c313a782c",
+   "claim_hash": "c1:c0c90050bc3b1d95bb9081bbc8d1aa30",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a534855542c303a2c",
+   "state_hash": "s1:1d6535c28d6a54788b81ab13ec6ca4d8"
+  },
+  {
+   "name": "todo-default-keywords",
+   "why": "with no #+TODO line the keywords are TODO NEXT WAIT DONE CANCELLED DEFERRED; another capital word is title",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n* LATER the desk\n:PROPERTIES:\n:ID: h\n:END:\nx\n* DEFERRED the desk\n:PROPERTIES:\n:ID: g\n:END:\ny\n",
+    "node": "g"
+   },
+   "input": {
+    "title": "the desk",
+    "todo_state": "DEFERRED",
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c383a746865206465736b2c303a2c303a2c313a792c",
+   "claim_hash": "c1:a2647f5c841a12862c1b3bbc368dc09b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c383a44454645525245442c303a2c",
+   "state_hash": "s1:8de94128e3700f3f8991e6d5c1ca0b7b"
+  },
+  {
+   "name": "todo-unknown-word",
+   "why": "a capital word that is no keyword is part of the title",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n* LATER the desk\n:PROPERTIES:\n:ID: h\n:END:\nx\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "LATER the desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31343a4c4154455220746865206465736b2c303a2c303a2c313a782c",
+   "claim_hash": "c1:ab09bbef8699eb47ac03d1b81e92935e",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "file-tags-todo-properties",
+   "why": "a file node: #+filetags are its tags, #+todo_state its todo state; ID, KIND and ALIASES are not properties",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:KIND: decision\n:ALIASES: other\n:Owner: desk\n:END:\n#+title: File\n#+filetags: :a:b:\n#+todo_state: NEXT\nThe text.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "File",
+    "todo_state": "NEXT",
+    "tags": [
+     "a",
+     "b"
+    ],
+    "properties": {
+     "owner": "desk"
+    },
+    "claim_keys": [],
+    "state_key": null,
+    "body": "The text.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a46696c652c383a313a612c313a622c2c303a2c393a54686520746578742e2c",
+   "claim_hash": "c1:ff81113eb271e1cb6e931403ec4db1c2",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a4e4558542c303a2c",
+   "state_hash": "s1:7c7201991da2ed2cae90901cc566fc32"
+  },
+  {
+   "name": "file-body-stops-at-the-first-node",
+   "why": "the file node's body ends where the first nested node starts; a later heading that is no node is its continuation",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: File\nBefore.\n* A node\n:PROPERTIES:\n:ID: h\n:END:\nInside.\n* No node\nAfter.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "File",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "Before.\n",
+    "continuation": "* No node\nAfter.\n"
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a46696c652c303a2c303a2c32343a4265666f72652e0a2a204e6f206e6f64650a41667465722e2c",
+   "claim_hash": "c1:168d21d99c1ca8256e3fc14a52ff86f5",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "affiliated-name",
+   "why": "#+name: attached to the element under it is body",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: File\n#+name: rules\nThe text.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "File",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+name: rules\nThe text.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a46696c652c303a2c303a2c32333a232b6e616d653a2072756c65730a54686520746578742e2c",
+   "claim_hash": "c1:ba32aca287a24d8ca999a6c53cda62d0",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "affiliated-caption",
+   "why": "#+caption: attached to the element under it is body",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: File\n#+caption: The rules\n| a |\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "File",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+caption: The rules\n| a |\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a46696c652c303a2c303a2c32363a232b63617074696f6e3a205468652072756c65730a7c2061207c2c",
+   "claim_hash": "c1:13bece9e5173269ed4864369b2acb265",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "affiliated-attr",
+   "why": "#+attr_…: attached to the element under it is body",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: File\n#+attr_html: :width 1\nThe text.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "File",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+attr_html: :width 1\nThe text.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a46696c652c303a2c303a2c33313a232b617474725f68746d6c3a203a776964746820310a54686520746578742e2c",
+   "claim_hash": "c1:f07e3be2bff3a28553570762ba64d196",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "affiliated-results",
+   "why": "#+results: is an affiliated keyword",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: File\n#+results: r\nThe text.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "File",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+results: r\nThe text.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a46696c652c303a2c303a2c32323a232b726573756c74733a20720a54686520746578742e2c",
+   "claim_hash": "c1:bc0e9b0a5788ec5de20b3be7c21d9f43",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "affiliated-header",
+   "why": "#+header: is an affiliated keyword",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: File\n#+header: :var x=1\n#+begin_src sh\n#+end_src\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "File",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+header: :var x=1\n#+begin_src sh\n#+end_src\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a46696c652c303a2c303a2c34333a232b6865616465723a203a76617220783d310a232b626567696e5f7372632073680a232b656e645f7372632c",
+   "claim_hash": "c1:0ccc844257a8c12b1dd7e32e1ee1cfe1",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "affiliated-plot",
+   "why": "#+plot: is an affiliated keyword",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: File\n#+plot: title:x\n| 1 |\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "File",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+plot: title:x\n| 1 |\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a46696c652c303a2c303a2c32313a232b706c6f743a207469746c653a780a7c2031207c2c",
+   "claim_hash": "c1:872e2be42c41f52524f9bfb750c17c7d",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "affiliated-before-a-blank-line",
+   "why": "an affiliated keyword with no element right under it is a plain keyword, part of the leading block",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: File\n#+name: alone\n\nThe text.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "File",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "The text.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a46696c652c303a2c303a2c393a54686520746578742e2c",
+   "claim_hash": "c1:e608e916f8f9772b318cf2793e4b26b5",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-node",
+   "why": "a list item with its own drawer is a node: its title is the item's first paragraph, its body follows the drawer",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- The desk\n  :PROPERTIES:\n  :ID: li\n  :END:\n  Opens at nine.\n- next\n",
+    "node": "li"
+   },
+   "input": {
+    "title": "The desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  Opens at nine.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c383a546865206465736b2c303a2c303a2c31363a20204f70656e73206174206e696e652e2c",
+   "claim_hash": "c1:e71756fabf51fe3b07932ea86083cdb2",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "link-export-and-back-end",
+   "why": "no link in an export block or in the value of an export back-end keyword is rewritten",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n#+begin_export html\n[[id:t][block]]\n#+end_export\n#+html: [[id:t][html]]\n#+latex: [[id:t][latex]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n#+begin_export html\n[[id:t][block]]\n#+end_export\n#+html: [[id:t][html]]\n#+latex: [[id:t][latex]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c39383a780a232b626567696e5f6578706f72742068746d6c0a5b5b69643a745d5b626c6f636b5d5d0a232b656e645f6578706f72740a232b68746d6c3a205b5b69643a745d5b68746d6c5d5d0a232b6c617465783a205b5b69643a745d5b6c617465785d5d2c",
+   "claim_hash": "c1:5fa9ade7862c50268e2b3e492820b505",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-affiliated-values",
+   "why": "of the affiliated keywords' values only #+caption's is read",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n\n#+results: [[id:t][results]]\n: y\n\n#+header: [[id:t][header]]\n#+begin_src sh\n#+end_src\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n\n#+results: [[id:t][results]]\n: y\n\n#+header: [[id:t][header]]\n#+begin_src sh\n#+end_src\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c38383a780a0a232b726573756c74733a205b5b69643a745d5b726573756c74735d5d0a3a20790a0a232b6865616465723a205b5b69643a745d5b6865616465725d5d0a232b626567696e5f7372632073680a232b656e645f7372632c",
+   "claim_hash": "c1:674405a2c49170ec5619fe2cced95a44",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-inline-objects",
+   "why": "no link in an export snippet, an inline source block, a macro call or a LaTeX fragment is rewritten",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n@@html:[[id:t][snippet]]@@\nsrc_sh{echo [[id:t][inline]]}\n{{{m([[id:t][macro]])}}}\n$[[id:t][latex]]$\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "@@html:[[id:t][snippet]]@@\nsrc_sh{echo [[id:t][inline]]}\n{{{m([[id:t][macro]])}}}\n$[[id:t][latex]]$\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c39393a404068746d6c3a5b5b69643a745d5b736e69707065745d5d40400a7372635f73687b6563686f205b5b69643a745d5b696e6c696e655d5d7d0a7b7b7b6d285b5b69643a745d5b6d6163726f5d5d297d7d7d0a245b5b69643a745d5b6c617465785d5d242c",
+   "claim_hash": "c1:cc87ebcea06f85d68cd28599564138f2",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-comment-subtree",
+   "why": "no link in a COMMENT subtree is rewritten",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n* COMMENT Old\n[[id:t][old]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n* COMMENT Old\n[[id:t][old]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32393a780a2a20434f4d4d454e54204f6c640a5b5b69643a745d5b6f6c645d5d2c",
+   "claim_hash": "c1:f450084f1b27250604f6e2f997f06e90",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-exclude-tags",
+   "why": "#+EXCLUDE_TAGS replaces noexport for the whole-file pass, so its noexport link is rewritten; the body read alone does not see the line, so the pass over it rewrites the other",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n#+EXCLUDE_TAGS: private\nx\n* A :noexport:\n[[id:t][one]]\n* B :private:\n[[id:t][two]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n* A :noexport:\n[[t|one]]\n* B :private:\n[[t|two]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c35303a780a2a2041203a6e6f6578706f72743a0a5b5b747c6f6e655d5d0a2a2042203a707269766174653a0a5b5b747c74776f5d5d2c",
+   "claim_hash": "c1:8caf886e392d8eed64745c185065527e",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-footnotes",
+   "why": "a footnote definition is read when its label is referenced, and kept as written when nothing references it",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nSee[fn:used].\n\n[fn:used] [[id:t][used]]\n\n\n[fn:unused] [[id:t][unused]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "See[fn:used].\n\n[fn:used] [[t|used]]\n\n\n[fn:unused] [[id:t][unused]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c36363a5365655b666e3a757365645d2e0a0a5b666e3a757365645d205b5b747c757365645d5d0a0a0a5b666e3a756e757365645d205b5b69643a745d5b756e757365645d5d2c",
+   "claim_hash": "c1:6382b991928fb01697874c19fdef9fd4",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-blocks-and-drawers",
+   "why": "a link in a verse or center block, or in the property drawer of a heading that is no node, is rewritten",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n#+begin_verse\n[[id:t][verse]]\n#+end_verse\n#+begin_center\n[[id:t][center]]\n#+end_center\n* No node\n:PROPERTIES:\n:REL: [[id:t][drawer]]\n:END:\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+begin_verse\n[[t|verse]]\n#+end_verse\n#+begin_center\n[[t|center]]\n#+end_center\n* No node\n:PROPERTIES:\n:REL: [[t|drawer]]\n:END:\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c3132363a232b626567696e5f76657273650a5b5b747c76657273655d5d0a232b656e645f76657273650a232b626567696e5f63656e7465720a5b5b747c63656e7465725d5d0a232b656e645f63656e7465720a2a204e6f206e6f64650a3a50524f504552544945533a0a3a52454c3a205b5b747c6472617765725d5d0a3a454e443a2c",
+   "claim_hash": "c1:cf471a86b7e26efc7ade4a46f8753482",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-path-reading",
+   "why": "a line break in PATH with the blanks around it is one space; backslashes before the end of PATH are halved; an empty fragment is none; an empty query is kept",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n[[some  \n  name][a]] [[id:x\\\\][b]] [[id:t#][c]] [[id:t?][d]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "[[some name|a]] [[x\\|b]] [[t|c]] [[t?|d]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c34313a5b5b736f6d65206e616d657c615d5d205b5b785c7c625d5d205b5b747c635d5d205b5b743f7c645d5d2c",
+   "claim_hash": "c1:d6a131edbb0e3e5215bae6b619c5c42f",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-schemes",
+   "why": "every scheme of the closed list, in any letter case, and every file name is no KB link",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n[[eww:v]] [[rmail:v]] [[mhe:v]] [[irc:v]] [[info:v]] [[gnus:v]] [[docview:v]] [[bibtex:v]] [[bbdb:v]] [[w3m:v]] [[doi:v]] [[file+sys:v]] [[file+emacs:v]] [[shell:v]] [[news:v]] [[ftp:v]] [[help:v]] [[file:v]] [[elisp:v]] [[ftps:v]] [[attachment:v]] [[man:v]] [[cite:v]] [[zotero:v]] [[roam:v]] [[MAILTO:a@example.org]] [[HTTPS://example.org]] [[~/f]] [[/abs/f]] [[../up]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "(eww:v) (rmail:v) (mhe:v) (irc:v) (info:v) (gnus:v) (docview:v) (bibtex:v) (bbdb:v) (w3m:v) (doi:v) (file+sys:v) (file+emacs:v) (shell:v) (news:v) (ftp:v) (help:v) (file:v) (elisp:v) (ftps:v) (attachment:v) (man:v) (cite:v) (zotero:v) (roam:v) (MAILTO:a@example.org) (HTTPS://example.org) (~/f) (/abs/f) (../up)\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c3331313a286577773a76292028726d61696c3a762920286d68653a762920286972633a76292028696e666f3a76292028676e75733a76292028646f63766965773a762920286269627465783a76292028626264623a7629202877336d3a76292028646f693a7629202866696c652b7379733a7629202866696c652b656d6163733a762920287368656c6c3a762920286e6577733a762920286674703a7629202868656c703a7629202866696c653a76292028656c6973703a76292028667470733a762920286174746163686d656e743a762920286d616e3a76292028636974653a762920287a6f7465726f3a76292028726f616d3a762920284d41494c544f3a61406578616d706c652e6f726729202848545450533a2f2f6578616d706c652e6f72672920287e2f662920282f6162732f662920282e2e2f7570292c",
+   "claim_hash": "c1:807800415591590c7e727c8ce6663e84",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-read-back-all-or-nothing",
+   "why": "when the rewritten whole would not give the same edges, the text keeps all its links",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n[[ [[https://example.org]] ]] [[id:t][kept]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "[[ [[https://example.org]] ]] [[id:t][kept]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c34343a5b5b205b5b68747470733a2f2f6578616d706c652e6f72675d5d205d5d205b5b69643a745d5b6b6570745d5d2c",
+   "claim_hash": "c1:53ab3eedf76b143d06a6698f2501e28e",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "heading-tags-file-and-own",
+   "why": "a heading node is tagged with the file's #+filetags and its own tags, each once; file only or own only would hash otherwise",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n#+filetags: :area:shared:\n* Desk :own:shared:\n:PROPERTIES:\n:ID: h\n:END:\nx\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "Desk",
+    "todo_state": null,
+    "tags": [
+     "area",
+     "shared",
+     "own"
+    ],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a4465736b2c32323a343a617265612c333a6f776e2c363a7368617265642c2c303a2c313a782c",
+   "claim_hash": "c1:7366a834f6d35f673a2f32472a7bcfc7",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-fields",
+   "why": "a list item node: title is its tag, ' :: ' and its first paragraph; tags are the file's; drawer keys are properties, :ID: is not",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n#+filetags: :area:\n- desk :: the front one\n  :PROPERTIES:\n  :ID: li\n  :Owner: ann\n  :END:\n  Opens at nine.\n",
+    "node": "li"
+   },
+   "input": {
+    "title": "desk :: the front one",
+    "todo_state": null,
+    "tags": [
+     "area"
+    ],
+    "properties": {
+     "owner": "ann"
+    },
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  Opens at nine.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32313a6465736b203a3a207468652066726f6e74206f6e652c373a343a617265612c2c303a2c31363a20204f70656e73206174206e696e652e2c",
+   "claim_hash": "c1:f534099349bd60ceef850c296a13d4aa",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "link-verbatim-over-lines",
+   "why": "=verbatim= and ~code~ may run over line ends within their paragraph, and a link inside is kept",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n=one [[id:t][a]]\ntwo= and ~three\n[[id:t][b]]\nfour~\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "=one [[id:t][a]]\ntwo= and ~three\n[[id:t][b]]\nfour~\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c35303a3d6f6e65205b5b69643a745d5b615d5d0a74776f3d20616e64207e74687265650a5b5b69643a745d5b625d5d0a666f75727e2c",
+   "claim_hash": "c1:99a55bc3bd1d9ba44dcb518b08733310",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-blocks-in-a-list-item",
+   "why": "an indented block in a list item is a block, also with a line at column zero; only a bare #+end_src line closes it",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n- item\n  #+begin_src text\n  #+end_src not the end\n[[id:t][one]]\n  #+end_src\n  [[id:t][two]]\n  #+begin_example\n  [[id:t][three]]\n  #+end_example\n  [[id:t][four]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "- item\n  #+begin_src text\n  #+end_src not the end\n[[id:t][one]]\n  #+end_src\n  [[t|two]]\n  #+begin_example\n  [[id:t][three]]\n  #+end_example\n  [[t|four]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c3135323a2d206974656d0a2020232b626567696e5f73726320746578740a2020232b656e645f737263206e6f742074686520656e640a5b5b69643a745d5b6f6e655d5d0a2020232b656e645f7372630a20205b5b747c74776f5d5d0a2020232b626567696e5f6578616d706c650a20205b5b69643a745d5b74687265655d5d0a2020232b656e645f6578616d706c650a20205b5b747c666f75725d5d2c",
+   "claim_hash": "c1:5af50ece51d4c2d2dd99aa8cf605b1c6",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-inside-a-web-address",
+   "why": "brackets with no blank inside are part of the web address: one plain link, no bracket link",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nhttps://[[id:t][host.name]]/path\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "https://[[id:t][host.name]]/path\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c33323a68747470733a2f2f5b5b69643a745d5b686f73742e6e616d655d5d2f706174682c",
+   "claim_hash": "c1:b08af94b9001c17417dec53a9c1c17fb",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-after-a-web-address",
+   "why": "a blank inside the brackets ends the plain link at https://, and the bracket link after it is one",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nhttps://[[id:t][two words]]/x\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "https://[[t|two words]]/x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32353a68747470733a2f2f5b5b747c74776f20776f7264735d5d2f782c",
+   "claim_hash": "c1:88d9cd6a92bf9339a9c94146112596b8",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-inside-an-angle-link",
+   "why": "an angle link runs to its >, blanks and brackets included",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n<https://a.example/[[id:t][two words]]> x\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "<https://a.example/[[id:t][two words]]> x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c34313a3c68747470733a2f2f612e6578616d706c652f5b5b69643a745d5b74776f20776f7264735d5d3e20782c",
+   "claim_hash": "c1:0e574936ae08e145950366b6722616f7",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-after-a-word-that-is-no-link-type",
+   "why": "x:// starts no plain link, so the bracket link after it is one",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx://[[id:t][y]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x://[[t|y]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c31313a783a2f2f5b5b747c795d5d2c",
+   "claim_hash": "c1:262686e15b4c4d68e7c1f2a8333836d8",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-unterminated-block",
+   "why": "a heading line at column 0 cannot be inside a block, so the block before it is none and its links are read; an indented star is text",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n#+begin_example\n[[id:t][one]]\n* word\n#+end_example\n  #+begin_example\n  * word\n  [[id:t][two]]\n  #+end_example\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+begin_example\n[[t|one]]\n* word\n#+end_example\n  #+begin_example\n  * word\n  [[id:t][two]]\n  #+end_example\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c3130353a232b626567696e5f6578616d706c650a5b5b747c6f6e655d5d0a2a20776f72640a232b656e645f6578616d706c650a2020232b626567696e5f6578616d706c650a20202a20776f72640a20205b5b69643a745d5b74776f5d5d0a2020232b656e645f6578616d706c652c",
+   "claim_hash": "c1:0ea4f9f34ec85e824761903ff8725da8",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-verbatim-ends-at-a-blank-line",
+   "why": "=verbatim= does not reach past its paragraph",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n=open [[id:t][a]]\n\nclose= [[id:t][b]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "=open [[t|a]]\n\nclose= [[t|b]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32393a3d6f70656e205b5b747c615d5d0a0a636c6f73653d205b5b747c625d5d2c",
+   "claim_hash": "c1:705c27c059784a536317c09412524cf8",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "title-emphasis",
+   "why": "a title loses the marks of all six kinds of emphasis and keeps their contents, a link reads as its description, everything else is as written, blanks collapse to one space",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n* *b*  /i/ _u_ +s+ =v= ~c~ [[id:t][l]] \\alpha x^2\n:PROPERTIES:\n:ID: h\n:END:\ny\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "b i u s v c l \\alpha x^2",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c32343a6220692075207320762063206c205c616c70686120785e322c303a2c303a2c313a792c",
+   "claim_hash": "c1:0e4b8bc6915d8bfbb8fa6cd50e3133fd",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "file-around-list-item-nodes",
+   "why": "a list item node is a nested node: the file's body ends before the first one, and what lies between and after them is its continuation",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: File\nBefore.\n\n- a\n  :PROPERTIES:\n  :ID: ia\n  :END:\n  in a\n- plain between\n- b\n  :PROPERTIES:\n  :ID: ib\n  :END:\n  in b\n- after\n\nPara.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "File",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "Before.\n\n",
+    "continuation": "- plain between\n- after\n\nPara.\n"
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a46696c652c303a2c303a2c33393a4265666f72652e0a0a2d20706c61696e206265747765656e0a2d2061667465720a0a506172612e2c",
+   "claim_hash": "c1:dece5e3ac87cce41c3ca2e22df0b9c1c",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "link-edge-table-row",
+   "why": "a table row: kept, an edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n| a | [[id:t][a]] |\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n| a | [[id:t][a]] |\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32313a780a7c2061207c205b5b69643a745d5b615d5d207c2c",
+   "claim_hash": "c1:b9bb42796ee62397fcb6ceb50689494e",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-edge-plain-link",
+   "why": "a plain link: an edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\nSee id:t::x now.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\nSee id:t::x now.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c31383a780a5365652069643a743a3a78206e6f772e2c",
+   "claim_hash": "c1:c2d4b9a01286fdbfbd3c1a82fa597813",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-edge-plain-link-of-one-character",
+   "why": "a plain link needs two characters of path: id:t is text",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\nSee id:t now.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\nSee id:t now.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c31353a780a5365652069643a74206e6f772e2c",
+   "claim_hash": "c1:2ab1d231587248a05826d7102fc97326",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-angle-link",
+   "why": "an angle link: an edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\nSee <id:t::x> now.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\nSee <id:t::x> now.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32303a780a536565203c69643a743a3a783e206e6f772e2c",
+   "claim_hash": "c1:46f51c759e7e33dcafa98de98317bf78",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-edge-noexport",
+   "why": "a :noexport: subtree: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n* A :noexport:\n[[id:t][a]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n* A :noexport:\n[[id:t][a]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32383a780a2a2041203a6e6f6578706f72743a0a5b5b69643a745d5b615d5d2c",
+   "claim_hash": "c1:548b9734ab805fa1dab78a3adefb724f",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-comment-subtree-alone",
+   "why": "a COMMENT subtree: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n* COMMENT A\n[[id:t][a]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n* COMMENT A\n[[id:t][a]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32353a780a2a20434f4d4d454e5420410a5b5b69643a745d5b615d5d2c",
+   "claim_hash": "c1:5006ed6e72b361352bf4092aafaa0665",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-comment-line",
+   "why": "a comment line: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n# [[id:t][a]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n# [[id:t][a]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c31353a780a23205b5b69643a745d5b615d5d2c",
+   "claim_hash": "c1:b139ea8cf836204e32ef0990d2eb9754",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-comment-block",
+   "why": "a comment block: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n#+begin_comment\n[[id:t][a]]\n#+end_comment\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n#+begin_comment\n[[id:t][a]]\n#+end_comment\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c34333a780a232b626567696e5f636f6d6d656e740a5b5b69643a745d5b615d5d0a232b656e645f636f6d6d656e742c",
+   "claim_hash": "c1:8417423fe999d94db251a9378edb1763",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-export-block",
+   "why": "an export block: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n#+begin_export html\n[[id:t][a]]\n#+end_export\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n#+begin_export html\n[[id:t][a]]\n#+end_export\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c34363a780a232b626567696e5f6578706f72742068746d6c0a5b5b69643a745d5b615d5d0a232b656e645f6578706f72742c",
+   "claim_hash": "c1:2f6d028a550927dac3faa9f61eb727c0",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-src-block",
+   "why": "a src block: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n#+begin_src text\n[[id:t][a]]\n#+end_src\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n#+begin_src text\n[[id:t][a]]\n#+end_src\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c34303a780a232b626567696e5f73726320746578740a5b5b69643a745d5b615d5d0a232b656e645f7372632c",
+   "claim_hash": "c1:ba9be8678f90cd1067619b04966ed826",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-example-block",
+   "why": "an example block: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n#+begin_example\n[[id:t][a]]\n#+end_example\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n#+begin_example\n[[id:t][a]]\n#+end_example\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c34333a780a232b626567696e5f6578616d706c650a5b5b69643a745d5b615d5d0a232b656e645f6578616d706c652c",
+   "claim_hash": "c1:82cbd98fbb53698c8dacb602538d2eeb",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-fixed-width",
+   "why": "a fixed-width line: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n: [[id:t][a]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n: [[id:t][a]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c31353a780a3a205b5b69643a745d5b615d5d2c",
+   "claim_hash": "c1:b58ff495e2d1de787e95e826923da275",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-verbatim",
+   "why": "=verbatim=: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\nx =[[id:t][a]]= y\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\nx =[[id:t][a]]= y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c31393a780a78203d5b5b69643a745d5b615d5d3d20792c",
+   "claim_hash": "c1:70e2bcec4f303dc0da82ff8af5b90be8",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-code",
+   "why": "~code~: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\nx ~[[id:t][a]]~ y\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\nx ~[[id:t][a]]~ y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c31393a780a78207e5b5b69643a745d5b615d5d7e20792c",
+   "claim_hash": "c1:a9dde3220a4465780c1fe6c60bb51994",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-export-snippet",
+   "why": "an export snippet: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\nx @@html:[[id:t][a]]@@\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\nx @@html:[[id:t][a]]@@\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32343a780a7820404068746d6c3a5b5b69643a745d5b615d5d40402c",
+   "claim_hash": "c1:8f6a9b7bd9cf34c20e2dd14dbfe5a032",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-inline-source",
+   "why": "an inline source block: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\nx src_sh{echo [[id:t][a]]}\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\nx src_sh{echo [[id:t][a]]}\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32383a780a78207372635f73687b6563686f205b5b69643a745d5b615d5d7d2c",
+   "claim_hash": "c1:4132f5317b7d9630271d24d4bc9b0b34",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-macro",
+   "why": "a macro call: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\nx {{{m([[id:t][a]])}}}\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\nx {{{m([[id:t][a]])}}}\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32343a780a78207b7b7b6d285b5b69643a745d5b615d5d297d7d7d2c",
+   "claim_hash": "c1:857db13baa93bfb8b8fdba3821f530d2",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-latex",
+   "why": "a LaTeX fragment: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\nx $[[id:t][a]]$\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\nx $[[id:t][a]]$\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c31373a780a7820245b5b69643a745d5b615d5d242c",
+   "claim_hash": "c1:0b2e3d1eaa697fab98144a9c00f19262",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-drawer",
+   "why": "a drawer that is no property drawer: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n:LOGBOOK:\n[[id:t][a]]\n:END:\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n:LOGBOOK:\n[[id:t][a]]\n:END:\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32393a780a3a4c4f47424f4f4b3a0a5b5b69643a745d5b615d5d0a3a454e443a2c",
+   "claim_hash": "c1:f4f754a9340be08d1d4c4602aefe08f1",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-unreferenced-footnote",
+   "why": "a footnote definition nothing references: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n\n[fn:u] [[id:t][a]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n\n[fn:u] [[id:t][a]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32313a780a0a5b666e3a755d205b5b69643a745d5b615d5d2c",
+   "claim_hash": "c1:51595502c91fca5a54852d81ad69a6ae",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-name-value",
+   "why": "the value of #+name:: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n\n#+name: [[id:t][a]]\ny\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n\n#+name: [[id:t][a]]\ny\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32343a780a0a232b6e616d653a205b5b69643a745d5b615d5d0a792c",
+   "claim_hash": "c1:deb07114bfd9c09d6dbabe43e569a31f",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-html-keyword",
+   "why": "the value of an export back-end keyword: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n#+html: [[id:t][a]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n#+html: [[id:t][a]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32313a780a232b68746d6c3a205b5b69643a745d5b615d5d2c",
+   "claim_hash": "c1:e39eb2624ea785a51271f955a96b38f4",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-transclude-value",
+   "why": "the value of #+transclude:: no link edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n#+transclude: [[id:t][a]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n#+transclude: [[id:t][a]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32373a780a232b7472616e73636c7564653a205b5b69643a745d5b615d5d2c",
+   "claim_hash": "c1:e8dc5f6e7c723c1f692b63a175001629",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-link-keyword-value",
+   "why": "the value of #+link:: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n#+link: k [[id:t][a]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n#+link: k [[id:t][a]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32333a780a232b6c696e6b3a206b205b5b69643a745d5b615d5d2c",
+   "claim_hash": "c1:544e72e514e75689fe4b208c85d2ef28",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-own-drawer",
+   "why": "the node's own property drawer: an edge of the key's relation, none of references",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:REL: [[id:t][a]]\n:END:\n#+title: Links\nx\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "rel": "[[id:t][a]]"
+    },
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c313a782c",
+   "claim_hash": "c1:07a871a5432357c2814f4a7f6afe2ffa",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-heading-drawer",
+   "why": "the drawer of a heading that is no node is rewritten and, being in the body, also gives a references edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n* No node\n:PROPERTIES:\n:REL: [[id:t][a]]\n:END:\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n* No node\n:PROPERTIES:\n:REL: [[t|a]]\n:END:\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c34343a780a2a204e6f206e6f64650a3a50524f504552544945533a0a3a52454c3a205b5b747c615d5d0a3a454e443a2c",
+   "claim_hash": "c1:eee70ba9787b363714429029bd99b861",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-archive",
+   "why": "the contents of an :ARCHIVE: heading: no node there, links kept, no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n* Old :ARCHIVE:\n[[id:t][a]]\n** Sub\n:PROPERTIES:\n:ID: s\n:END:\n[[id:t][a]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n* Old :ARCHIVE:\n[[id:t][a]]\n** Sub\n:PROPERTIES:\n:ID: s\n:END:\n[[id:t][a]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c37343a780a2a204f6c64203a415243484956453a0a5b5b69643a745d5b615d5d0a2a2a205375620a3a50524f504552544945533a0a3a49443a20730a3a454e443a0a5b5b69643a745d5b615d5d2c",
+   "claim_hash": "c1:69a86b7ac3c6480c40144d18df9cf6a2",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-archive-title",
+   "why": "an :ARCHIVE: heading's own line is read",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n* Old [[id:t][a]] :ARCHIVE:\ny\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n* Old [[t|a]] :ARCHIVE:\ny\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32373a780a2a204f6c64205b5b747c615d5d203a415243484956453a0a792c",
+   "claim_hash": "c1:dc0c222560eb2afa94409de543c5df46",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-select-tags-in-the-body",
+   "why": "#+SELECT_TAGS in the body: unselected headings and the zeroth section are unread",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n#+SELECT_TAGS: keep\n[[id:t][a]]\n* Out\n[[id:t][a]]\n* In :keep:\n[[id:e][k]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n#+SELECT_TAGS: keep\n[[id:t][a]]\n* Out\n[[id:t][a]]\n* In :keep:\n[[e|k]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c37313a780a232b53454c4543545f544147533a206b6565700a5b5b69643a745d5b615d5d0a2a204f75740a5b5b69643a745d5b615d5d0a2a20496e203a6b6565703a0a5b5b657c6b5d5d2c",
+   "claim_hash": "c1:52aaa201fa79aea614de29f5fb6c2a6c",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-select-tags-outside-the-body",
+   "why": "#+SELECT_TAGS in the leading block: the body read alone does not see it, so the pass over it rewrites",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n#+SELECT_TAGS: keep\nx [[id:t][a]]\n* Out\n[[id:t][a]]\n* In :keep:\nin\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x [[t|a]]\n* Out\n[[t|a]]\n* In :keep:\nin\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c33383a78205b5b747c615d5d0a2a204f75740a5b5b747c615d5d0a2a20496e203a6b6565703a0a696e2c",
+   "claim_hash": "c1:ba90903988063498dc83ae84b6b50fbf",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-roam-refs",
+   "why": "ROAM_REFS values are never read: kept as written, no edge, KEY+ too",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n* No node\n:PROPERTIES:\n:ROAM_REFS: [[id:t][a]]\n:ROAM_REFS+: [[id:t][a]]\n:END:\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n* No node\n:PROPERTIES:\n:ROAM_REFS: [[id:t][a]]\n:ROAM_REFS+: [[id:t][a]]\n:END:\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c37393a780a2a204e6f206e6f64650a3a50524f504552544945533a0a3a524f414d5f524546533a205b5b69643a745d5b615d5d0a3a524f414d5f524546532b3a205b5b69643a745d5b615d5d0a3a454e443a2c",
+   "claim_hash": "c1:e01a4513a41a1934948f4e9bada8212b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-roam-refs-own-drawer",
+   "why": "the node's own ROAM_REFS: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:ROAM_REFS: [[id:t][a]]\n:END:\n#+title: Links\nx\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "roam_refs": "[[id:t][a]]"
+    },
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c313a782c",
+   "claim_hash": "c1:07a871a5432357c2814f4a7f6afe2ffa",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-footnote-overridden",
+   "why": "of two definitions of a label Org uses the last; the other is unread",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\nSee[fn:d].\n\n[fn:d] [[id:t][a]]\n\n\n[fn:d] [[id:e][two]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\nSee[fn:d].\n\n[fn:d] [[id:t][a]]\n\n\n[fn:d] [[e|two]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c35313a780a5365655b666e3a645d2e0a0a5b666e3a645d205b5b69643a745d5b615d5d0a0a0a5b666e3a645d205b5b657c74776f5d5d2c",
+   "claim_hash": "c1:8bbab70f015abee2b644d06f6e27c165",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-verbatim-not-closed-before-an-ellipsis",
+   "why": "U+2026 cannot follow a closing mark, so =b= stays open over the line end to the = after c, the link inside it",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=a= =b=…\n[[id:t][a]] and =c= d.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=a= =b=…\n[[id:t][a]] and =c= d.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c33353a780a3d613d203d623de280a60a5b5b69643a745d5b615d5d20616e64203d633d20642e2c",
+   "claim_hash": "c1:007f13b0d01dc57600517757b7713adf",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "property-key-reading",
+   "why": "keys are case-folded (not only ASCII); a repeated key keeps its last value, then each KEY+ in order; a value nil is none",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n* h\n:PROPERTIES:\n:ID: h\n:NÚMERO: 7\n:K: a\n:K: b\n:K+: c\n:N: nil\n:M: nil\n:M+: kept\n:END:\ny\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "h",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "número": "7",
+     "k": "b c",
+     "m": "kept"
+    },
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a682c303a2c303a2c313a792c",
+   "claim_hash": "c1:fa69f77fb740f032f4f9974493a44e1b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "non-ascii-claim-key",
+   "why": "a claim key with a non-ASCII letter matches the stored key when written in lower case",
+   "input": {
+    "title": "K",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "número": "7"
+    },
+    "claim_keys": [
+     "número"
+    ],
+    "state_key": null,
+    "body": "x",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a4b2c303a2c31343a373a6ec3ba6d65726f2c313a372c2c313a782c",
+   "claim_hash": "c1:af1feb41cfe588d7320bab96ed47f200",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-sample-in-a-src-block",
+   "why": "a #+title line inside a block is the block's content, not the title",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: T\n#+begin_src org\n#+title: Sample\n#+end_src\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "T",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+begin_src org\n#+title: Sample\n#+end_src\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a542c303a2c303a2c34313a232b626567696e5f737263206f72670a232b7469746c653a2053616d706c650a232b656e645f7372632c",
+   "claim_hash": "c1:0284056541acf8cff63139d7eda1cc1d",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-every-keyword",
+   "why": "every #+title keyword joined by one space, one under a heading too; not one in a block",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: A\nx\n* H\n#+title: B\n#+begin_example\n#+title: C\n#+end_example\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "A B",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n* H\n#+title: B\n#+begin_example\n#+title: C\n#+end_example\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c333a4120422c303a2c303a2c35373a780a2a20480a232b7469746c653a20420a232b626567696e5f6578616d706c650a232b7469746c653a20430a232b656e645f6578616d706c652c",
+   "claim_hash": "c1:4653f16e8e0b77e02ce4e507324be7a0",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-absent",
+   "why": "a file node without #+title takes its id",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\nx\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "n",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a6e2c303a2c303a2c313a782c",
+   "claim_hash": "c1:78b7381654e711aca411aadb77afd361",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-empty",
+   "why": "an empty #+title is none: the id",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title:\nx\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "n",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a6e2c303a2c303a2c313a782c",
+   "claim_hash": "c1:78b7381654e711aca411aadb77afd361",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-empty-heading",
+   "why": "a heading without a title has the empty title",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n* \n:PROPERTIES:\n:ID: h\n:END:\ny\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c303a2c303a2c303a2c313a792c",
+   "claim_hash": "c1:97bce7f83d58326bd2aa10696fad38cd",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "call-ends-the-leading-block",
+   "why": "#+call: is a babel call, an element, so the body starts at it",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: C\n#+call: f()\n#+options: toc:nil\nx\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "C",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+call: f()\n#+options: toc:nil\nx\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a432c303a2c303a2c33323a232b63616c6c3a206628290a232b6f7074696f6e733a20746f633a6e696c0a782c",
+   "claim_hash": "c1:e0c97615a70b453714936ad086a0ea7d",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "file-keywords",
+   "why": "#+filetags, #+todo_state and #+kind count in the zeroth section only; filetags accumulate, split on blanks and colons; of the others the last wins, and #+kind overrides :KIND:",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:KIND: drawer\n:END:\n#+filetags: :a:b: c\n#+filetags: d:a\n#+todo_state: TODO\n#+todo_state: NEXT\n#+kind: x\n#+kind: y\nx\n* No node\n#+filetags: no\n#+todo_state: NO\n#+kind: no\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "n",
+    "todo_state": "NEXT",
+    "tags": [
+     "a",
+     "b",
+     "c",
+     "d"
+    ],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n* No node\n#+filetags: no\n#+todo_state: NO\n#+kind: no\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a6e2c31363a313a612c313a622c313a632c313a642c2c303a2c35343a780a2a204e6f206e6f64650a232b66696c65746167733a206e6f0a232b746f646f5f73746174653a204e4f0a232b6b696e643a206e6f2c",
+   "claim_hash": "c1:12381030a9fad09707ff2b5d01402701",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a4e4558542c303a2c",
+   "state_hash": "s1:7c7201991da2ed2cae90901cc566fc32",
+   "kind": "y"
+  },
+  {
+   "name": "file-keywords-empty-last",
+   "why": "an empty last #+todo_state or #+kind leaves none: the kind is note, not the drawer's",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:KIND: drawer\n:END:\n#+todo_state: A\n#+todo_state:\n#+kind: x\n#+kind:\nx\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "n",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a6e2c303a2c303a2c313a782c",
+   "claim_hash": "c1:78b7381654e711aca411aadb77afd361",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "kind": "note"
+  },
+  {
+   "name": "todo-cancelled",
+   "why": "CANCELLED is in the fixed set",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n* CANCELLED a\n:PROPERTIES:\n:ID: h\n:END:\ny\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "a",
+    "todo_state": "CANCELLED",
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a612c303a2c303a2c313a792c",
+   "claim_hash": "c1:624c3338673c98a2e6ef58498bd276e5",
+   "state_payload_hex": "31313a6d61652d73746174652f312c393a43414e43454c4c45442c303a2c",
+   "state_hash": "s1:5d3a09ba2fc767a147381de37fbd3356"
+  },
+  {
+   "name": "todo-done",
+   "why": "DONE is in the fixed set",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n* DONE a\n:PROPERTIES:\n:ID: h\n:END:\ny\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "a",
+    "todo_state": "DONE",
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a612c303a2c303a2c313a792c",
+   "claim_hash": "c1:624c3338673c98a2e6ef58498bd276e5",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a444f4e452c303a2c",
+   "state_hash": "s1:7fec0339cec47eb6e28062887ca583ce"
+  },
+  {
+   "name": "todo-seq-and-typ",
+   "why": "#+SEQ_TODO and #+TYP_TODO declare keywords",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n#+SEQ_TODO: AA | BB\n#+TYP_TODO: CC\n* CC a\n:PROPERTIES:\n:ID: h\n:END:\ny\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "a",
+    "todo_state": "CC",
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a612c303a2c303a2c313a792c",
+   "claim_hash": "c1:624c3338673c98a2e6ef58498bd276e5",
+   "state_payload_hex": "31313a6d61652d73746174652f312c323a43432c303a2c",
+   "state_hash": "s1:dd761a2e19f75ab29e738c79180246b2"
+  },
+  {
+   "name": "todo-declared-replaces-the-set",
+   "why": "with a declaring line the fixed set is gone",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n#+SEQ_TODO: AA | BB\n* TODO a\n:PROPERTIES:\n:ID: h\n:END:\ny\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "TODO a",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c363a544f444f20612c303a2c303a2c313a792c",
+   "claim_hash": "c1:04c3ba02ef1c9b1ec161987e933e603b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "todo-empty-line",
+   "why": "an empty #+TODO: declares no keywords, and replaces the fixed set",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n#+TODO:\n* TODO a\n:PROPERTIES:\n:ID: h\n:END:\ny\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "TODO a",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c363a544f444f20612c303a2c303a2c313a792c",
+   "claim_hash": "c1:04c3ba02ef1c9b1ec161987e933e603b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "link-edge-paragraph",
+   "why": "a paragraph: rewritten, an edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\nUses [[id:t][a]] here.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\nUses [[t|a]] here.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32303a780a55736573205b5b747c615d5d20686572652e2c",
+   "claim_hash": "c1:118d50a0ff8c90d8078475bff2589c77",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-edge-list-item",
+   "why": "a list item under an ordinary heading: rewritten, an edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n* H\n- item [[id:t][a]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n* H\n- item [[t|a]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32303a780a2a20480a2d206974656d205b5b747c615d5d2c",
+   "claim_hash": "c1:d8c9b3ce30aa795dd7c3632ee3dcae96",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-edge-footnote",
+   "why": "a footnote definition something references: rewritten, an edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\ny[fn:d]\n\n[fn:d] [[id:t][a]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\ny[fn:d]\n\n[fn:d] [[t|a]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32353a780a795b666e3a645d0a0a5b666e3a645d205b5b747c615d5d2c",
+   "claim_hash": "c1:1277e0c737d53ccebb526e088cef9ee9",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-edge-keyword-line",
+   "why": "a keyword line in the body: rewritten, an edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n#+USES: [[id:t][a]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n#+USES: [[t|a]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c31373a780a232b555345533a205b5b747c615d5d2c",
+   "claim_hash": "c1:edf18b2c81a117952f343d6104ff4d3e",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-edge-custom-drawer",
+   "why": "a drawer of any name but PROPERTIES: not read (ADR-112 D2), no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n:USES:\n[[id:t][a]]\n:END:\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n:USES:\n[[id:t][a]]\n:END:\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32363a780a3a555345533a0a5b5b69643a745d5b615d5d0a3a454e443a2c",
+   "claim_hash": "c1:bf02806b11da95b854c434c5300f6973",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-edge-leading-keyword-line",
+   "why": "a keyword line in the leading block is not in the stored text: no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n#+USES: [[id:t][a]]\nx\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c313a782c",
+   "claim_hash": "c1:07a871a5432357c2814f4a7f6afe2ffa",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-verbatim-stops-at-a-list-item",
+   "why": "a mark that has not closed where its element ends, at a list item, is no verbatim: the link after it is read",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=open\n- [[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=open\n- [[t|a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32363a780a3d6f70656e0a2d205b5b747c615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:a6532d00cff0635128023d2ff7e14e22",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-verbatim-stops-at-a-table-row",
+   "why": "a mark that has not closed where its element ends, at a table row, is no verbatim: the link after it is read",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=open\n| c |\n[[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=open\n| c |\n[[t|a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c33303a780a3d6f70656e0a7c2063207c0a5b5b747c615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:9637f7dbe16e2a6ab1b6e1df3e601c4d",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-verbatim-stops-at-a-keyword-line",
+   "why": "a mark that has not closed where its element ends, at a keyword line, is no verbatim: the link after it is read",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=open\n#+k: v\n[[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=open\n#+k: v\n[[t|a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c33313a780a3d6f70656e0a232b6b3a20760a5b5b747c615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:600f6c0d3806fe81c83a502300835c23",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-verbatim-stops-at-a-drawer",
+   "why": "a mark that has not closed where its element ends, at a drawer, is no verbatim: the link after it is read",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=open\n:D:\n:END:\n[[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=open\n:D:\n:END:\n[[t|a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c33343a780a3d6f70656e0a3a443a0a3a454e443a0a5b5b747c615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:713c40ca21b1758e957edcc578245bde",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "list-item-checkbox",
+   "why": "an empty checkbox is not title",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- [ ] Open the desk\n  :PROPERTIES:\n  :ID: i0\n  :END:\n  x\n- [X] Open the desk\n  :PROPERTIES:\n  :ID: i1\n  :END:\n  x\n- [x] Open the desk\n  :PROPERTIES:\n  :ID: i2\n  :END:\n  x\n- [-] Open the desk\n  :PROPERTIES:\n  :ID: i3\n  :END:\n  x\n- [ ]\n  :PROPERTIES:\n  :ID: i4\n  :END:\n  x\n- [ ]desk\n  :PROPERTIES:\n  :ID: i5\n  :END:\n  x\n- [y] desk\n  :PROPERTIES:\n  :ID: i6\n  :END:\n  x\n- [@3] Open the desk\n  :PROPERTIES:\n  :ID: i7\n  :END:\n  x\n- [@start:3] Open the desk\n  :PROPERTIES:\n  :ID: i8\n  :END:\n  x\n- [@a] Open the desk\n  :PROPERTIES:\n  :ID: i9\n  :END:\n  x\n- [@3]desk\n  :PROPERTIES:\n  :ID: i10\n  :END:\n  x\n- [@3] [ ] Open the desk\n  :PROPERTIES:\n  :ID: i11\n  :END:\n  x\n- [ ] [@3] desk\n  :PROPERTIES:\n  :ID: i12\n  :END:\n  x\n- [ ] desk ::\n  :PROPERTIES:\n  :ID: i13\n  :END:\n  x\n",
+    "node": "i0"
+   },
+   "input": {
+    "title": "Open the desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31333a4f70656e20746865206465736b2c303a2c303a2c333a2020782c",
+   "claim_hash": "c1:f12d8a0b9de72fbc0e31e8a7cc2f6850",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-checkbox-done",
+   "why": "a checked box is not title",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- [ ] Open the desk\n  :PROPERTIES:\n  :ID: i0\n  :END:\n  x\n- [X] Open the desk\n  :PROPERTIES:\n  :ID: i1\n  :END:\n  x\n- [x] Open the desk\n  :PROPERTIES:\n  :ID: i2\n  :END:\n  x\n- [-] Open the desk\n  :PROPERTIES:\n  :ID: i3\n  :END:\n  x\n- [ ]\n  :PROPERTIES:\n  :ID: i4\n  :END:\n  x\n- [ ]desk\n  :PROPERTIES:\n  :ID: i5\n  :END:\n  x\n- [y] desk\n  :PROPERTIES:\n  :ID: i6\n  :END:\n  x\n- [@3] Open the desk\n  :PROPERTIES:\n  :ID: i7\n  :END:\n  x\n- [@start:3] Open the desk\n  :PROPERTIES:\n  :ID: i8\n  :END:\n  x\n- [@a] Open the desk\n  :PROPERTIES:\n  :ID: i9\n  :END:\n  x\n- [@3]desk\n  :PROPERTIES:\n  :ID: i10\n  :END:\n  x\n- [@3] [ ] Open the desk\n  :PROPERTIES:\n  :ID: i11\n  :END:\n  x\n- [ ] [@3] desk\n  :PROPERTIES:\n  :ID: i12\n  :END:\n  x\n- [ ] desk ::\n  :PROPERTIES:\n  :ID: i13\n  :END:\n  x\n",
+    "node": "i1"
+   },
+   "input": {
+    "title": "Open the desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31333a4f70656e20746865206465736b2c303a2c303a2c333a2020782c",
+   "claim_hash": "c1:f12d8a0b9de72fbc0e31e8a7cc2f6850",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-checkbox-lower-x",
+   "why": "[x] is a checkbox too",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- [ ] Open the desk\n  :PROPERTIES:\n  :ID: i0\n  :END:\n  x\n- [X] Open the desk\n  :PROPERTIES:\n  :ID: i1\n  :END:\n  x\n- [x] Open the desk\n  :PROPERTIES:\n  :ID: i2\n  :END:\n  x\n- [-] Open the desk\n  :PROPERTIES:\n  :ID: i3\n  :END:\n  x\n- [ ]\n  :PROPERTIES:\n  :ID: i4\n  :END:\n  x\n- [ ]desk\n  :PROPERTIES:\n  :ID: i5\n  :END:\n  x\n- [y] desk\n  :PROPERTIES:\n  :ID: i6\n  :END:\n  x\n- [@3] Open the desk\n  :PROPERTIES:\n  :ID: i7\n  :END:\n  x\n- [@start:3] Open the desk\n  :PROPERTIES:\n  :ID: i8\n  :END:\n  x\n- [@a] Open the desk\n  :PROPERTIES:\n  :ID: i9\n  :END:\n  x\n- [@3]desk\n  :PROPERTIES:\n  :ID: i10\n  :END:\n  x\n- [@3] [ ] Open the desk\n  :PROPERTIES:\n  :ID: i11\n  :END:\n  x\n- [ ] [@3] desk\n  :PROPERTIES:\n  :ID: i12\n  :END:\n  x\n- [ ] desk ::\n  :PROPERTIES:\n  :ID: i13\n  :END:\n  x\n",
+    "node": "i2"
+   },
+   "input": {
+    "title": "Open the desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31333a4f70656e20746865206465736b2c303a2c303a2c333a2020782c",
+   "claim_hash": "c1:f12d8a0b9de72fbc0e31e8a7cc2f6850",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-checkbox-partial",
+   "why": "a partial box is not title",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- [ ] Open the desk\n  :PROPERTIES:\n  :ID: i0\n  :END:\n  x\n- [X] Open the desk\n  :PROPERTIES:\n  :ID: i1\n  :END:\n  x\n- [x] Open the desk\n  :PROPERTIES:\n  :ID: i2\n  :END:\n  x\n- [-] Open the desk\n  :PROPERTIES:\n  :ID: i3\n  :END:\n  x\n- [ ]\n  :PROPERTIES:\n  :ID: i4\n  :END:\n  x\n- [ ]desk\n  :PROPERTIES:\n  :ID: i5\n  :END:\n  x\n- [y] desk\n  :PROPERTIES:\n  :ID: i6\n  :END:\n  x\n- [@3] Open the desk\n  :PROPERTIES:\n  :ID: i7\n  :END:\n  x\n- [@start:3] Open the desk\n  :PROPERTIES:\n  :ID: i8\n  :END:\n  x\n- [@a] Open the desk\n  :PROPERTIES:\n  :ID: i9\n  :END:\n  x\n- [@3]desk\n  :PROPERTIES:\n  :ID: i10\n  :END:\n  x\n- [@3] [ ] Open the desk\n  :PROPERTIES:\n  :ID: i11\n  :END:\n  x\n- [ ] [@3] desk\n  :PROPERTIES:\n  :ID: i12\n  :END:\n  x\n- [ ] desk ::\n  :PROPERTIES:\n  :ID: i13\n  :END:\n  x\n",
+    "node": "i3"
+   },
+   "input": {
+    "title": "Open the desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31333a4f70656e20746865206465736b2c303a2c303a2c333a2020782c",
+   "claim_hash": "c1:f12d8a0b9de72fbc0e31e8a7cc2f6850",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-checkbox-alone",
+   "why": "a checkbox with no text leaves no title: the id",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- [ ] Open the desk\n  :PROPERTIES:\n  :ID: i0\n  :END:\n  x\n- [X] Open the desk\n  :PROPERTIES:\n  :ID: i1\n  :END:\n  x\n- [x] Open the desk\n  :PROPERTIES:\n  :ID: i2\n  :END:\n  x\n- [-] Open the desk\n  :PROPERTIES:\n  :ID: i3\n  :END:\n  x\n- [ ]\n  :PROPERTIES:\n  :ID: i4\n  :END:\n  x\n- [ ]desk\n  :PROPERTIES:\n  :ID: i5\n  :END:\n  x\n- [y] desk\n  :PROPERTIES:\n  :ID: i6\n  :END:\n  x\n- [@3] Open the desk\n  :PROPERTIES:\n  :ID: i7\n  :END:\n  x\n- [@start:3] Open the desk\n  :PROPERTIES:\n  :ID: i8\n  :END:\n  x\n- [@a] Open the desk\n  :PROPERTIES:\n  :ID: i9\n  :END:\n  x\n- [@3]desk\n  :PROPERTIES:\n  :ID: i10\n  :END:\n  x\n- [@3] [ ] Open the desk\n  :PROPERTIES:\n  :ID: i11\n  :END:\n  x\n- [ ] [@3] desk\n  :PROPERTIES:\n  :ID: i12\n  :END:\n  x\n- [ ] desk ::\n  :PROPERTIES:\n  :ID: i13\n  :END:\n  x\n",
+    "node": "i4"
+   },
+   "input": {
+    "title": "i4",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c323a69342c303a2c303a2c333a2020782c",
+   "claim_hash": "c1:c048f29ea58fad95ea113011f84ff75a",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-checkbox-without-a-blank",
+   "why": "with no blank after it, it is text",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- [ ] Open the desk\n  :PROPERTIES:\n  :ID: i0\n  :END:\n  x\n- [X] Open the desk\n  :PROPERTIES:\n  :ID: i1\n  :END:\n  x\n- [x] Open the desk\n  :PROPERTIES:\n  :ID: i2\n  :END:\n  x\n- [-] Open the desk\n  :PROPERTIES:\n  :ID: i3\n  :END:\n  x\n- [ ]\n  :PROPERTIES:\n  :ID: i4\n  :END:\n  x\n- [ ]desk\n  :PROPERTIES:\n  :ID: i5\n  :END:\n  x\n- [y] desk\n  :PROPERTIES:\n  :ID: i6\n  :END:\n  x\n- [@3] Open the desk\n  :PROPERTIES:\n  :ID: i7\n  :END:\n  x\n- [@start:3] Open the desk\n  :PROPERTIES:\n  :ID: i8\n  :END:\n  x\n- [@a] Open the desk\n  :PROPERTIES:\n  :ID: i9\n  :END:\n  x\n- [@3]desk\n  :PROPERTIES:\n  :ID: i10\n  :END:\n  x\n- [@3] [ ] Open the desk\n  :PROPERTIES:\n  :ID: i11\n  :END:\n  x\n- [ ] [@3] desk\n  :PROPERTIES:\n  :ID: i12\n  :END:\n  x\n- [ ] desk ::\n  :PROPERTIES:\n  :ID: i13\n  :END:\n  x\n",
+    "node": "i5"
+   },
+   "input": {
+    "title": "[ ]desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c373a5b205d6465736b2c303a2c303a2c333a2020782c",
+   "claim_hash": "c1:4db392ad63250e6390f1b330b45219fb",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-checkbox-other-mark",
+   "why": "[y] is no checkbox",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- [ ] Open the desk\n  :PROPERTIES:\n  :ID: i0\n  :END:\n  x\n- [X] Open the desk\n  :PROPERTIES:\n  :ID: i1\n  :END:\n  x\n- [x] Open the desk\n  :PROPERTIES:\n  :ID: i2\n  :END:\n  x\n- [-] Open the desk\n  :PROPERTIES:\n  :ID: i3\n  :END:\n  x\n- [ ]\n  :PROPERTIES:\n  :ID: i4\n  :END:\n  x\n- [ ]desk\n  :PROPERTIES:\n  :ID: i5\n  :END:\n  x\n- [y] desk\n  :PROPERTIES:\n  :ID: i6\n  :END:\n  x\n- [@3] Open the desk\n  :PROPERTIES:\n  :ID: i7\n  :END:\n  x\n- [@start:3] Open the desk\n  :PROPERTIES:\n  :ID: i8\n  :END:\n  x\n- [@a] Open the desk\n  :PROPERTIES:\n  :ID: i9\n  :END:\n  x\n- [@3]desk\n  :PROPERTIES:\n  :ID: i10\n  :END:\n  x\n- [@3] [ ] Open the desk\n  :PROPERTIES:\n  :ID: i11\n  :END:\n  x\n- [ ] [@3] desk\n  :PROPERTIES:\n  :ID: i12\n  :END:\n  x\n- [ ] desk ::\n  :PROPERTIES:\n  :ID: i13\n  :END:\n  x\n",
+    "node": "i6"
+   },
+   "input": {
+    "title": "[y] desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c383a5b795d206465736b2c303a2c303a2c333a2020782c",
+   "claim_hash": "c1:983f3283eede35d188e7b83439e30704",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-counter",
+   "why": "a counter cookie is not title",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- [ ] Open the desk\n  :PROPERTIES:\n  :ID: i0\n  :END:\n  x\n- [X] Open the desk\n  :PROPERTIES:\n  :ID: i1\n  :END:\n  x\n- [x] Open the desk\n  :PROPERTIES:\n  :ID: i2\n  :END:\n  x\n- [-] Open the desk\n  :PROPERTIES:\n  :ID: i3\n  :END:\n  x\n- [ ]\n  :PROPERTIES:\n  :ID: i4\n  :END:\n  x\n- [ ]desk\n  :PROPERTIES:\n  :ID: i5\n  :END:\n  x\n- [y] desk\n  :PROPERTIES:\n  :ID: i6\n  :END:\n  x\n- [@3] Open the desk\n  :PROPERTIES:\n  :ID: i7\n  :END:\n  x\n- [@start:3] Open the desk\n  :PROPERTIES:\n  :ID: i8\n  :END:\n  x\n- [@a] Open the desk\n  :PROPERTIES:\n  :ID: i9\n  :END:\n  x\n- [@3]desk\n  :PROPERTIES:\n  :ID: i10\n  :END:\n  x\n- [@3] [ ] Open the desk\n  :PROPERTIES:\n  :ID: i11\n  :END:\n  x\n- [ ] [@3] desk\n  :PROPERTIES:\n  :ID: i12\n  :END:\n  x\n- [ ] desk ::\n  :PROPERTIES:\n  :ID: i13\n  :END:\n  x\n",
+    "node": "i7"
+   },
+   "input": {
+    "title": "Open the desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31333a4f70656e20746865206465736b2c303a2c303a2c333a2020782c",
+   "claim_hash": "c1:f12d8a0b9de72fbc0e31e8a7cc2f6850",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-counter-start",
+   "why": "the [@start:N] form",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- [ ] Open the desk\n  :PROPERTIES:\n  :ID: i0\n  :END:\n  x\n- [X] Open the desk\n  :PROPERTIES:\n  :ID: i1\n  :END:\n  x\n- [x] Open the desk\n  :PROPERTIES:\n  :ID: i2\n  :END:\n  x\n- [-] Open the desk\n  :PROPERTIES:\n  :ID: i3\n  :END:\n  x\n- [ ]\n  :PROPERTIES:\n  :ID: i4\n  :END:\n  x\n- [ ]desk\n  :PROPERTIES:\n  :ID: i5\n  :END:\n  x\n- [y] desk\n  :PROPERTIES:\n  :ID: i6\n  :END:\n  x\n- [@3] Open the desk\n  :PROPERTIES:\n  :ID: i7\n  :END:\n  x\n- [@start:3] Open the desk\n  :PROPERTIES:\n  :ID: i8\n  :END:\n  x\n- [@a] Open the desk\n  :PROPERTIES:\n  :ID: i9\n  :END:\n  x\n- [@3]desk\n  :PROPERTIES:\n  :ID: i10\n  :END:\n  x\n- [@3] [ ] Open the desk\n  :PROPERTIES:\n  :ID: i11\n  :END:\n  x\n- [ ] [@3] desk\n  :PROPERTIES:\n  :ID: i12\n  :END:\n  x\n- [ ] desk ::\n  :PROPERTIES:\n  :ID: i13\n  :END:\n  x\n",
+    "node": "i8"
+   },
+   "input": {
+    "title": "Open the desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31333a4f70656e20746865206465736b2c303a2c303a2c333a2020782c",
+   "claim_hash": "c1:f12d8a0b9de72fbc0e31e8a7cc2f6850",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-counter-letter",
+   "why": "a one-letter counter",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- [ ] Open the desk\n  :PROPERTIES:\n  :ID: i0\n  :END:\n  x\n- [X] Open the desk\n  :PROPERTIES:\n  :ID: i1\n  :END:\n  x\n- [x] Open the desk\n  :PROPERTIES:\n  :ID: i2\n  :END:\n  x\n- [-] Open the desk\n  :PROPERTIES:\n  :ID: i3\n  :END:\n  x\n- [ ]\n  :PROPERTIES:\n  :ID: i4\n  :END:\n  x\n- [ ]desk\n  :PROPERTIES:\n  :ID: i5\n  :END:\n  x\n- [y] desk\n  :PROPERTIES:\n  :ID: i6\n  :END:\n  x\n- [@3] Open the desk\n  :PROPERTIES:\n  :ID: i7\n  :END:\n  x\n- [@start:3] Open the desk\n  :PROPERTIES:\n  :ID: i8\n  :END:\n  x\n- [@a] Open the desk\n  :PROPERTIES:\n  :ID: i9\n  :END:\n  x\n- [@3]desk\n  :PROPERTIES:\n  :ID: i10\n  :END:\n  x\n- [@3] [ ] Open the desk\n  :PROPERTIES:\n  :ID: i11\n  :END:\n  x\n- [ ] [@3] desk\n  :PROPERTIES:\n  :ID: i12\n  :END:\n  x\n- [ ] desk ::\n  :PROPERTIES:\n  :ID: i13\n  :END:\n  x\n",
+    "node": "i9"
+   },
+   "input": {
+    "title": "Open the desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31333a4f70656e20746865206465736b2c303a2c303a2c333a2020782c",
+   "claim_hash": "c1:f12d8a0b9de72fbc0e31e8a7cc2f6850",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-counter-without-a-blank",
+   "why": "a counter needs no blank after it",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- [ ] Open the desk\n  :PROPERTIES:\n  :ID: i0\n  :END:\n  x\n- [X] Open the desk\n  :PROPERTIES:\n  :ID: i1\n  :END:\n  x\n- [x] Open the desk\n  :PROPERTIES:\n  :ID: i2\n  :END:\n  x\n- [-] Open the desk\n  :PROPERTIES:\n  :ID: i3\n  :END:\n  x\n- [ ]\n  :PROPERTIES:\n  :ID: i4\n  :END:\n  x\n- [ ]desk\n  :PROPERTIES:\n  :ID: i5\n  :END:\n  x\n- [y] desk\n  :PROPERTIES:\n  :ID: i6\n  :END:\n  x\n- [@3] Open the desk\n  :PROPERTIES:\n  :ID: i7\n  :END:\n  x\n- [@start:3] Open the desk\n  :PROPERTIES:\n  :ID: i8\n  :END:\n  x\n- [@a] Open the desk\n  :PROPERTIES:\n  :ID: i9\n  :END:\n  x\n- [@3]desk\n  :PROPERTIES:\n  :ID: i10\n  :END:\n  x\n- [@3] [ ] Open the desk\n  :PROPERTIES:\n  :ID: i11\n  :END:\n  x\n- [ ] [@3] desk\n  :PROPERTIES:\n  :ID: i12\n  :END:\n  x\n- [ ] desk ::\n  :PROPERTIES:\n  :ID: i13\n  :END:\n  x\n",
+    "node": "i10"
+   },
+   "input": {
+    "title": "desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a6465736b2c303a2c303a2c333a2020782c",
+   "claim_hash": "c1:52159980a6a0c53a4785d81435f14510",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-counter-and-checkbox",
+   "why": "counter, then checkbox: neither is title",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- [ ] Open the desk\n  :PROPERTIES:\n  :ID: i0\n  :END:\n  x\n- [X] Open the desk\n  :PROPERTIES:\n  :ID: i1\n  :END:\n  x\n- [x] Open the desk\n  :PROPERTIES:\n  :ID: i2\n  :END:\n  x\n- [-] Open the desk\n  :PROPERTIES:\n  :ID: i3\n  :END:\n  x\n- [ ]\n  :PROPERTIES:\n  :ID: i4\n  :END:\n  x\n- [ ]desk\n  :PROPERTIES:\n  :ID: i5\n  :END:\n  x\n- [y] desk\n  :PROPERTIES:\n  :ID: i6\n  :END:\n  x\n- [@3] Open the desk\n  :PROPERTIES:\n  :ID: i7\n  :END:\n  x\n- [@start:3] Open the desk\n  :PROPERTIES:\n  :ID: i8\n  :END:\n  x\n- [@a] Open the desk\n  :PROPERTIES:\n  :ID: i9\n  :END:\n  x\n- [@3]desk\n  :PROPERTIES:\n  :ID: i10\n  :END:\n  x\n- [@3] [ ] Open the desk\n  :PROPERTIES:\n  :ID: i11\n  :END:\n  x\n- [ ] [@3] desk\n  :PROPERTIES:\n  :ID: i12\n  :END:\n  x\n- [ ] desk ::\n  :PROPERTIES:\n  :ID: i13\n  :END:\n  x\n",
+    "node": "i11"
+   },
+   "input": {
+    "title": "Open the desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31333a4f70656e20746865206465736b2c303a2c303a2c333a2020782c",
+   "claim_hash": "c1:f12d8a0b9de72fbc0e31e8a7cc2f6850",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-counter-after-checkbox",
+   "why": "the other order: the counter is text",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- [ ] Open the desk\n  :PROPERTIES:\n  :ID: i0\n  :END:\n  x\n- [X] Open the desk\n  :PROPERTIES:\n  :ID: i1\n  :END:\n  x\n- [x] Open the desk\n  :PROPERTIES:\n  :ID: i2\n  :END:\n  x\n- [-] Open the desk\n  :PROPERTIES:\n  :ID: i3\n  :END:\n  x\n- [ ]\n  :PROPERTIES:\n  :ID: i4\n  :END:\n  x\n- [ ]desk\n  :PROPERTIES:\n  :ID: i5\n  :END:\n  x\n- [y] desk\n  :PROPERTIES:\n  :ID: i6\n  :END:\n  x\n- [@3] Open the desk\n  :PROPERTIES:\n  :ID: i7\n  :END:\n  x\n- [@start:3] Open the desk\n  :PROPERTIES:\n  :ID: i8\n  :END:\n  x\n- [@a] Open the desk\n  :PROPERTIES:\n  :ID: i9\n  :END:\n  x\n- [@3]desk\n  :PROPERTIES:\n  :ID: i10\n  :END:\n  x\n- [@3] [ ] Open the desk\n  :PROPERTIES:\n  :ID: i11\n  :END:\n  x\n- [ ] [@3] desk\n  :PROPERTIES:\n  :ID: i12\n  :END:\n  x\n- [ ] desk ::\n  :PROPERTIES:\n  :ID: i13\n  :END:\n  x\n",
+    "node": "i12"
+   },
+   "input": {
+    "title": "[@3] desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c393a5b40335d206465736b2c303a2c303a2c333a2020782c",
+   "claim_hash": "c1:68aa40bcf1e4f61146edac926443a9ee",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-checkbox-and-empty-tag",
+   "why": "an unordered item's tag, after its checkbox",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- [ ] Open the desk\n  :PROPERTIES:\n  :ID: i0\n  :END:\n  x\n- [X] Open the desk\n  :PROPERTIES:\n  :ID: i1\n  :END:\n  x\n- [x] Open the desk\n  :PROPERTIES:\n  :ID: i2\n  :END:\n  x\n- [-] Open the desk\n  :PROPERTIES:\n  :ID: i3\n  :END:\n  x\n- [ ]\n  :PROPERTIES:\n  :ID: i4\n  :END:\n  x\n- [ ]desk\n  :PROPERTIES:\n  :ID: i5\n  :END:\n  x\n- [y] desk\n  :PROPERTIES:\n  :ID: i6\n  :END:\n  x\n- [@3] Open the desk\n  :PROPERTIES:\n  :ID: i7\n  :END:\n  x\n- [@start:3] Open the desk\n  :PROPERTIES:\n  :ID: i8\n  :END:\n  x\n- [@a] Open the desk\n  :PROPERTIES:\n  :ID: i9\n  :END:\n  x\n- [@3]desk\n  :PROPERTIES:\n  :ID: i10\n  :END:\n  x\n- [@3] [ ] Open the desk\n  :PROPERTIES:\n  :ID: i11\n  :END:\n  x\n- [ ] [@3] desk\n  :PROPERTIES:\n  :ID: i12\n  :END:\n  x\n- [ ] desk ::\n  :PROPERTIES:\n  :ID: i13\n  :END:\n  x\n",
+    "node": "i13"
+   },
+   "input": {
+    "title": "desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a6465736b2c303a2c303a2c333a2020782c",
+   "claim_hash": "c1:52159980a6a0c53a4785d81435f14510",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "list-item-checkbox-ordered",
+   "why": "an ordered item has a checkbox and no tag: `::` stays",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n1. [X] desk ::\n   :PROPERTIES:\n   :ID: i0\n   :END:\n   x\n",
+    "node": "i0"
+   },
+   "input": {
+    "title": "desk ::",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "   x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c373a6465736b203a3a2c303a2c303a2c343a202020782c",
+   "claim_hash": "c1:4105e64ed9c0db44fc8214a0711dc62b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-link-without-description",
+   "why": "a title's link with no description reads as its path: id: kept, angle brackets dropped, an abbreviation not expanded, backslashes halved",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: [[id:x]] <https://example.org> [[ex:foo]] [[a\\]b]]\n#+LINK: ex https://example.org/%s\ny\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "id:x https://example.org ex:foo a]b",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c33353a69643a782068747470733a2f2f6578616d706c652e6f72672065783a666f6f20615d622c303a2c303a2c313a792c",
+   "claim_hash": "c1:bbccb7b383e764f068af84cd022ee9fb",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-link-paths",
+   "why": "search and query stay; the store form's description only for a KB link and only when not empty; a blank description is none",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: [[id:x::*h]] [[x#f?rel=r]] [[x|y]] [[x|]] [[x][ ]] [[https://example.org|z]]\ny\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "id:x::*h x#f?rel=r y x| x https://example.org|z",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c34373a69643a783a3a2a68207823663f72656c3d72207920787c20782068747470733a2f2f6578616d706c652e6f72677c7a2c303a2c303a2c313a792c",
+   "claim_hash": "c1:39ea4cc4f4e4f6239ff5a07cc044542e",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-link-over-two-lines",
+   "why": "a line break in a path is one space in a title",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- see [[some\n  name]]\n  :PROPERTIES:\n  :ID: li\n  :END:\n  x\n",
+    "node": "li"
+   },
+   "input": {
+    "title": "see some name",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31333a73656520736f6d65206e616d652c303a2c303a2c333a2020782c",
+   "claim_hash": "c1:ad29d63af65a19cf63f38719bc46d2a6",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "property-empty-value",
+   "why": "a key written with no value is kept, empty",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n* h\n:PROPERTIES:\n:ID: h\n:K:\n:S:   \n:END:\ny\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "h",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "k": "",
+     "s": ""
+    },
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a682c303a2c303a2c313a792c",
+   "claim_hash": "c1:fa69f77fb740f032f4f9974493a44e1b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "heading-node-keeps-kind-and-aliases",
+   "why": "a heading node keeps kind and aliases among its properties",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n* h\n:PROPERTIES:\n:ID: h\n:KIND: decision\n:ALIASES: a b\n:END:\ny\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "h",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "kind": "decision",
+     "aliases": "a b"
+    },
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a682c303a2c303a2c313a792c",
+   "claim_hash": "c1:fa69f77fb740f032f4f9974493a44e1b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "kind": "decision"
+  },
+  {
+   "name": "todo-next-is-default",
+   "why": "NEXT is one of the fixed keywords",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n* NEXT a\n:PROPERTIES:\n:ID: h\n:END:\ny\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "a",
+    "todo_state": "NEXT",
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a612c303a2c303a2c313a792c",
+   "claim_hash": "c1:624c3338673c98a2e6ef58498bd276e5",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a4e4558542c303a2c",
+   "state_hash": "s1:7c7201991da2ed2cae90901cc566fc32"
+  },
+  {
+   "name": "todo-declared-suffix",
+   "why": "a (…) suffix in #+TODO: is not part of the keyword",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n#+TODO: OPEN(o) | SHUT(s@/!)\n* SHUT a\n:PROPERTIES:\n:ID: h\n:END:\ny\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "a",
+    "todo_state": "SHUT",
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a612c303a2c303a2c313a792c",
+   "claim_hash": "c1:624c3338673c98a2e6ef58498bd276e5",
+   "state_payload_hex": "31313a6d61652d73746174652f312c343a534855542c303a2c",
+   "state_hash": "s1:1d6535c28d6a54788b81ab13ec6ca4d8"
+  },
+  {
+   "name": "title-keyword-in-a-verse-block",
+   "why": "a keyword-looking line in a verse block is the block's content",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Real\n#+begin_verse\n#+title: Sample\n#+end_verse\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Real",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+begin_verse\n#+title: Sample\n#+end_verse\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a5265616c2c303a2c303a2c34313a232b626567696e5f76657273650a232b7469746c653a2053616d706c650a232b656e645f76657273652c",
+   "claim_hash": "c1:aa339f8abdbd0768f850ad1920e711c6",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-key-runs-to-the-last-colon",
+   "why": "#+title:x: y is the keyword title:x, so there is no title",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title:x: y\nThe text.\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "n",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "The text.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a6e2c303a2c303a2c393a54686520746578742e2c",
+   "claim_hash": "c1:dde81cc1d5701f5eb599737594f3e27c",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "comment-heading-is-no-node",
+   "why": "a COMMENT heading with an ID is text of its holder",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: T\ny\n* COMMENT hidden\n:PROPERTIES:\n:ID: h\n:END:\nz\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "T",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n* COMMENT hidden\n:PROPERTIES:\n:ID: h\n:END:\nz\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a542c303a2c303a2c34363a790a2a20434f4d4d454e542068696464656e0a3a50524f504552544945533a0a3a49443a20680a3a454e443a0a7a2c",
+   "claim_hash": "c1:89847451d60c4bb3c6b845ff3c4b52ae",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "archive-heading-is-no-node",
+   "why": "an :ARCHIVE: heading with an ID is text of its holder",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: T\ny\n* old :ARCHIVE:\n:PROPERTIES:\n:ID: h\n:END:\nz\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "T",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n* old :ARCHIVE:\n:PROPERTIES:\n:ID: h\n:END:\nz\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a542c303a2c303a2c34353a790a2a206f6c64203a415243484956453a0a3a50524f504552544945533a0a3a49443a20680a3a454e443a0a7a2c",
+   "claim_hash": "c1:88fe6355ac9e51310343fbeb96c4c829",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "type-note-is-one-node",
+   "why": "a kb-type note is one node: a heading with an ID stays in its body",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:KIND: kb-type\n:TYPE_VERSION: 1\n:MAP: tied\n:TIES_TO: type:elsewhere@1\n:END:\n#+title: T\n* Kind loan\n:PROPERTIES:\n:ID: h\n:DECL: kind\n:NAME: loan\n:END:\nz\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "T",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "type_version": "1",
+     "map": "tied",
+     "ties_to": "type:elsewhere@1"
+    },
+    "claim_keys": [],
+    "state_key": null,
+    "body": "* Kind loan\n:PROPERTIES:\n:ID: h\n:DECL: kind\n:NAME: loan\n:END:\nz\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a542c303a2c303a2c36333a2a204b696e64206c6f616e0a3a50524f504552544945533a0a3a49443a20680a3a4445434c3a206b696e640a3a4e414d453a206c6f616e0a3a454e443a0a7a2c",
+   "claim_hash": "c1:83d17ea4e70fe26648d3b921ae6af873",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "kind": "kb-type"
+  },
+  {
+   "name": "link-exclude-tags-accumulate",
+   "why": "the words of every #+EXCLUDE_TAGS: line exclude, and replace noexport: a and b are no nodes, the noexport heading is one",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n#+EXCLUDE_TAGS: a\n#+EXCLUDE_TAGS: b\n* A :a:\n:PROPERTIES:\n:ID: a1\n:END:\n[[id:t]]\n* B :b:\n:PROPERTIES:\n:ID: b1\n:END:\n* C :noexport:\n:PROPERTIES:\n:ID: c1\n:END:\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "* A :a:\n:PROPERTIES:\n:ID: a1\n:END:\n[[t]]\n* B :b:\n:PROPERTIES:\n:ID: b1\n:END:\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c37353a2a2041203a613a0a3a50524f504552544945533a0a3a49443a2061310a3a454e443a0a5b5b745d5d0a2a2042203a623a0a3a50524f504552544945533a0a3a49443a2062310a3a454e443a2c",
+   "claim_hash": "c1:8983c0affd02939319714287d7b80f47",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-select-tags-accumulate",
+   "why": "the words of every #+SELECT_TAGS: line select: A and B are nodes, C is not",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n#+SELECT_TAGS: a\n#+SELECT_TAGS: b\nzz\n* A :a:\n:PROPERTIES:\n:ID: a1\n:END:\n* B :b:\n:PROPERTIES:\n:ID: b1\n:END:\n* C\n:PROPERTIES:\n:ID: c1\n:END:\n[[id:t]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "zz\n",
+    "continuation": "* C\n:PROPERTIES:\n:ID: c1\n:END:\n[[t]]\n"
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c33393a7a7a0a2a20430a3a50524f504552544945533a0a3a49443a2063310a3a454e443a0a5b5b745d5d2c",
+   "claim_hash": "c1:b8f41c889059147f60103d35b6e3a09f",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-select-tags-ancestors",
+   "why": "a heading above a selected one is read, so it is a node",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n#+SELECT_TAGS: pick\n* P\n:PROPERTIES:\n:ID: p\n:END:\n[[id:t]]\n** C :pick:\n:PROPERTIES:\n:ID: c\n:END:\n",
+    "node": "p"
+   },
+   "input": {
+    "title": "P",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "[[t]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a502c303a2c303a2c353a5b5b745d5d2c",
+   "claim_hash": "c1:e43f8ee5cd075016f593072c9161bda5",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-exclude-tag-group",
+   "why": "a group tag of #+TAGS: stands for its members: :private: is excluded with noexport",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n#+TAGS: [ noexport : private ]\n* A :private:\n:PROPERTIES:\n:ID: a1\n:END:\n[[id:t]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "* A :private:\n:PROPERTIES:\n:ID: a1\n:END:\n[[t]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c34363a2a2041203a707269766174653a0a3a50524f504552544945533a0a3a49443a2061310a3a454e443a0a5b5b745d5d2c",
+   "claim_hash": "c1:4911c293392061aca6187459b3a3039b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-excluded-file-tag",
+   "why": "an excluded file tag: no heading is a node, and the file node's links are still edges",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n#+filetags: :noexport:\n* A\n:PROPERTIES:\n:ID: a1\n:END:\n[[id:t][h]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [
+     "noexport"
+    ],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "* A\n:PROPERTIES:\n:ID: a1\n:END:\n[[t|h]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c31313a383a6e6f6578706f72742c2c303a2c33383a2a20410a3a50524f504552544945533a0a3a49443a2061310a3a454e443a0a5b5b747c685d5d2c",
+   "claim_hash": "c1:6dd653d040078e16e4767e0435a419bf",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-path-as-written",
+   "why": "target and fragment come from the path as read; query, the description after | and a non-KB link's path as written",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n[[id:t|a\nc]] [[some\nname]] [[some\nname][D]] [[id:t?rel=r\nq|d]] [[t|a\nc]] [[https://example.org/a\nb][D]] [[file:a\\]b]] [[id:t|x\\]y]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "[[t|a\nc]] [[some name]] [[some name|D]] [[t?rel=r\nq|d]] [[t|a\nc]] D (https://example.org/a\nb) (file:a\\]b) [[t|x\\]y]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c3131363a5b5b747c610a635d5d205b5b736f6d65206e616d655d5d205b5b736f6d65206e616d657c445d5d205b5b743f72656c3d720a717c645d5d205b5b747c610a635d5d2044202868747470733a2f2f6578616d706c652e6f72672f610a6229202866696c653a615c5d6229205b5b747c785c5d795d5d2c",
+   "claim_hash": "c1:4ff1fa2db82f57bcb849a5039fb36279",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-plain-types",
+   "why": "a bracket pair inside a plain link is no link, after a registered type only; ftps, attachment and #+LINK abbreviations are none, and one group alone is no path",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n#+LINK: ex https://example.org/%s\nftps://[[id:t][a]]/p attachment:[[id:t][b]] ex://[[id:t][c]] elisp:[[id:t][d]] https://[[id:t][e]]/p ftp://[[id:t][f]]/p HTTP://[[id:t][g]]/p\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "ftps://[[t|a]]/p attachment:[[t|b]] ex://[[t|c]] elisp:[[t|d]] https://[[id:t][e]]/p ftp://[[id:t][f]]/p HTTP://[[id:t][g]]/p\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c3132353a667470733a2f2f5b5b747c615d5d2f70206174746163686d656e743a5b5b747c625d5d2065783a2f2f5b5b747c635d5d20656c6973703a5b5b747c645d5d2068747470733a2f2f5b5b69643a745d5b655d5d2f70206674703a2f2f5b5b69643a745d5b665d5d2f7020485454503a2f2f5b5b69643a745d5b675d5d2f702c",
+   "claim_hash": "c1:d7d8a803da9d136a20be8b4146b2dbc9",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-verbatim-stops-at-the-end-of-a-list-item",
+   "why": "a line indented no deeper than the bullet ends the item and an open mark; a deeper one does not",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n- one =open\nout= [[id:t][a]] z\n\n- two =open\n  in [[id:t][b]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "- one =open\nout= [[t|a]] z\n\n- two =open\n  in [[id:t][b]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c36353a2d206f6e65203d6f70656e0a6f75743d205b5b747c615d5d207a0a0a2d2074776f203d6f70656e0a2020696e205b5b69643a745d5b625d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:1884430f24363898bcab505d71f0f4e5",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-verbatim-opens-after",
+   "why": "a mark opens at a line start, after a blank or one of - ( ' \" { and nowhere else",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\na=[[id:t][a]]= (=[[id:t][b]]= -=[[id:t][c]]= '=[[id:t][d]]= \"=[[id:t][e]]= {=[[id:t][f]]= )=[[id:t][g]]=\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "a=[[t|a]]= (=[[id:t][b]]= -=[[id:t][c]]= '=[[id:t][d]]= \"=[[id:t][e]]= {=[[id:t][f]]= )=[[t|g]]=\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c39363a613d5b5b747c615d5d3d20283d5b5b69643a745d5b625d5d3d202d3d5b5b69643a745d5b635d5d3d20273d5b5b69643a745d5b645d5d3d20223d5b5b69643a745d5b655d5d3d207b3d5b5b69643a745d5b665d5d3d20293d5b5b747c675d5d3d2c",
+   "claim_hash": "c1:0a83b91281a545f733eced9b77c66b73",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-affiliated-over-nothing",
+   "why": "an affiliated keyword with nothing under it is a plain keyword: its link is rewritten",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\ntext\n\n#+name: [[id:t][n]]\n\nmore\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "text\n\n#+name: [[t|n]]\n\nmore\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c32373a746578740a0a232b6e616d653a205b5b747c6e5d5d0a0a6d6f72652c",
+   "claim_hash": "c1:bb23707af4668a62f31dcb0d356118c4",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "excluded-file-tag-keeps-a-zeroth-item",
+   "why": "under an excluded file tag a list item before the first heading is still a node; no heading is",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: T\n#+filetags: :noexport:\n- it\n  :PROPERTIES:\n  :ID: li\n  :END:\n  x\n",
+    "node": "li"
+   },
+   "input": {
+    "title": "it",
+    "todo_state": null,
+    "tags": [
+     "noexport"
+    ],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c323a69742c31313a383a6e6f6578706f72742c2c303a2c333a2020782c",
+   "claim_hash": "c1:137d89805ecb528dafb3a8a90c64cbf3",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-blanks-tab-and-form-feed",
+   "why": "TAB and FF are title blanks: a run is one space, none at an end",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: a\t\tb\fc\f\nx\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "a b c",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a61206220632c303a2c303a2c313a782c",
+   "claim_hash": "c1:24cda77d4a165369dc208457ce73d942",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-blanks-no-break-space-kept",
+   "why": "U+00A0 is no title blank: kept inside and at the ends",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: \u00a0a\u00a0\u00a0b\u00a0\nx\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "\u00a0a\u00a0\u00a0b\u00a0",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c31303ac2a061c2a0c2a062c2a02c303a2c303a2c313a782c",
+   "claim_hash": "c1:bedaa5082e03aee1856493a36897dacc",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-blanks-mixed-run",
+   "why": "a mixed run: the SPACE, TAB and FF on each side of a U+00A0 are one space, the U+00A0 stays",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: a \t\f \u00a0\f\t b\nx\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "a \u00a0 b",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c363a6120c2a020622c303a2c303a2c313a782c",
+   "claim_hash": "c1:d307188da8d5a90a476a2d122ee4d86b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-keyword-in-quote-and-center-blocks",
+   "why": "a #+title in a quote or a center block counts",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: A\n#+begin_quote\n#+title: Q\n#+end_quote\n#+begin_center\n#+title: C\n#+end_center\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "A Q C",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+begin_quote\n#+title: Q\n#+end_quote\n#+begin_center\n#+title: C\n#+end_center\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a41205120432c303a2c303a2c37353a232b626567696e5f71756f74650a232b7469746c653a20510a232b656e645f71756f74650a232b626567696e5f63656e7465720a232b7469746c653a20430a232b656e645f63656e7465722c",
+   "claim_hash": "c1:255a3ece1b3d5caae5d3842f5dc9a39b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-keyword-in-a-drawer",
+   "why": "a #+title in a drawer counts",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: A\n:LOGBOOK:\n#+title: D\n:END:\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "A D",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": ":LOGBOOK:\n#+title: D\n:END:\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c333a4120442c303a2c303a2c32363a3a4c4f47424f4f4b3a0a232b7469746c653a20440a3a454e443a2c",
+   "claim_hash": "c1:1a40bee26951c2fd0851bd99899cb2b6",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-keyword-in-a-comment-subtree",
+   "why": "a #+title in a COMMENT subtree counts",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: A\n* COMMENT h\n#+title: K\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "A K",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "* COMMENT h\n#+title: K\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c333a41204b2c303a2c303a2c32323a2a20434f4d4d454e5420680a232b7469746c653a204b2c",
+   "claim_hash": "c1:74659619baae41dc1465b388d3044eb8",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-sample-in-an-export-block",
+   "why": "a #+title line in an export block is the block's text",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: A\n#+begin_export html\n#+title: E\n#+end_export\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "A",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+begin_export html\n#+title: E\n#+end_export\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a412c303a2c303a2c34333a232b626567696e5f6578706f72742068746d6c0a232b7469746c653a20450a232b656e645f6578706f72742c",
+   "claim_hash": "c1:2f4b596a732fb5fbdd96cf3ba4130839",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "title-sample-in-a-comment-block",
+   "why": "a #+title line in a comment block is the block's text",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: A\n#+begin_comment\n#+title: M\n#+end_comment\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "A",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "#+begin_comment\n#+title: M\n#+end_comment\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a412c303a2c303a2c34303a232b626567696e5f636f6d6d656e740a232b7469746c653a204d0a232b656e645f636f6d6d656e742c",
+   "claim_hash": "c1:8dcaa72e84b7dc3d613f412494d920cd",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "link-verbatim-over-a-flush-line-of-a-block-in-a-list-item",
+   "why": "a line at column zero of an indented block does not end the list item: the mark runs on over it and keeps the link",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\n- item\n  #+begin_quote\n  x =open\n[[id:t][one]] close= y\n  #+end_quote\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "- item\n  #+begin_quote\n  x =open\n[[id:t][one]] close= y\n  #+end_quote\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c36393a2d206974656d0a2020232b626567696e5f71756f74650a202078203d6f70656e0a5b5b69643a745d5b6f6e655d5d20636c6f73653d20790a2020232b656e645f71756f74652c",
+   "claim_hash": "c1:a52185b3dea962954c90ed67d8ff4cd3",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-verbatim-stops-at-a-table-row-in-a-list-item",
+   "why": "a table row ends the paragraph of a list item too",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n- =open\n  | c |\n  [[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n- =open\n  | c |\n  [[t|a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c33363a780a2d203d6f70656e0a20207c2063207c0a20205b5b747c615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:3210f81186e8f55cec5935ce286e66b6",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-verbatim-over-a-stray-block-end",
+   "why": "an #+end_ line with no block open ends no paragraph",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=open\n#+end_src\n[[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=open\n#+end_src\n[[id:t][a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c33383a780a3d6f70656e0a232b656e645f7372630a5b5b69643a745d5b615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:2493ba74dc5c96726abae44dced4c162",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-verbatim-over-an-unclosed-drawer",
+   "why": "a drawer opener with no :END: ends no paragraph",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=open\n:D:\n[[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=open\n:D:\n[[id:t][a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c33323a780a3d6f70656e0a3a443a0a5b5b69643a745d5b615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:40b224dcb3b8b0a7ce4dfc117e96cab4",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-verbatim-stops-at-a-horizontal-rule",
+   "why": "five dashes end a paragraph",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=open\n-----\n[[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=open\n-----\n[[t|a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c33303a780a3d6f70656e0a2d2d2d2d2d0a5b5b747c615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:3cbbcfead4d73725a4c662c1e047b96d",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-verbatim-stops-at-a-clock-line",
+   "why": "a CLOCK line with a timestamp ends a paragraph",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=open\nCLOCK: [2026-01-05 Mon 10:00]\n[[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=open\nCLOCK: [2026-01-05 Mon 10:00]\n[[t|a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c35343a780a3d6f70656e0a434c4f434b3a205b323032362d30312d3035204d6f6e2031303a30305d0a5b5b747c615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:1616b9e3d21a132644a525c6d7ff03ec",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-verbatim-stops-at-a-clock-duration",
+   "why": "a CLOCK line with a duration alone ends a paragraph",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=open\nCLOCK: => 1:00\n[[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=open\nCLOCK: => 1:00\n[[t|a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c33393a780a3d6f70656e0a434c4f434b3a203d3e20313a30300a5b5b747c615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:0bc16e7b0b629b6493fdce856bfc5466",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-verbatim-over-a-duration-after-one-timestamp",
+   "why": "a duration after a single timestamp is not the clock shape",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=open\nCLOCK: [2026-01-05 Mon 10:00] => 1:00\n[[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=open\nCLOCK: [2026-01-05 Mon 10:00] => 1:00\n[[id:t][a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c36363a780a3d6f70656e0a434c4f434b3a205b323032362d30312d3035204d6f6e2031303a30305d203d3e20313a30300a5b5b69643a745d5b615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:b1e12e7e2fc9b3a714f26c066c03c297",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-verbatim-over-a-bracketed-name-keyword",
+   "why": "#+name[x]: ends no paragraph: only caption and results do with a [ after the name",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=open\n#+name[x]: y\n[[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=open\n#+name[x]: y\n[[id:t][a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c34313a780a3d6f70656e0a232b6e616d655b785d3a20790a5b5b69643a745d5b615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:0cc257991b335f561ce4d621af552410",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-verbatim-stops-at-a-bracketed-caption",
+   "why": "#+caption[x]: ends a paragraph",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=open\n#+caption[x]: y\n[[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=open\n#+caption[x]: y\n[[t|a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c34303a780a3d6f70656e0a232b63617074696f6e5b785d3a20790a5b5b747c615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:e3cc3b2051028d81fa8074af0b4b0532",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-verbatim-stops-at-a-latex-environment",
+   "why": "a \\begin{} line whose \\end{} follows ends a paragraph",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=open\n\\begin{x}\n\\end{x}\n[[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=open\n\\begin{x}\n\\end{x}\n[[t|a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c34323a780a3d6f70656e0a5c626567696e7b787d0a5c656e647b787d0a5b5b747c615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:95e1944589c028623ce9c69bab356257",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-verbatim-over-an-unclosed-latex-begin",
+   "why": "a \\begin{} line with no \\end{} ends no paragraph",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=open\n\\begin{x}\n[[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=open\n\\begin{x}\n[[id:t][a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c33383a780a3d6f70656e0a5c626567696e7b787d0a5b5b69643a745d5b615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:3c36f2a21db4bc8ad8606f4517e2365d",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-verbatim-over-a-no-break-space-line",
+   "why": "a line holding only U+00A0 is not blank",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n=open\n \n[[id:t][a]] close= z\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n=open\n \n[[id:t][a]] close= z\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c33313a780a3d6f70656e0ac2a00a5b5b69643a745d5b615d5d20636c6f73653d207a2c",
+   "claim_hash": "c1:b883a529597bdb688fc3a4771d137ad0",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-kept-bracket-in-a-description",
+   "why": "a description holding an unescaped bracket: the store form would not read back, so the link stays; the edge is there",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n[[id:t][a [b] c]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n[[id:t][a [b] c]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c31393a780a5b5b69643a745d5b61205b625d20635d5d2c",
+   "claim_hash": "c1:d5097207c03a15665e1d50c3cf22db03",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-kept-bracket-in-a-target",
+   "why": "a target holding an escaped bracket stays as written; it names a]b, not t",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n[[id:a\\]b][D]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n[[id:a\\]b][D]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c31363a780a5b5b69643a615c5d625d5b445d5d2c",
+   "claim_hash": "c1:cb6f33cda7c96080ecfe8c6543e2606f",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-table-bar-inside-a-link",
+   "why": "in a table row | ends the cell inside brackets too, so this is no link",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n| [[id:t|a]] |\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n| [[id:t|a]] |\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c31363a780a7c205b5b69643a747c615d5d207c2c",
+   "claim_hash": "c1:3826510e545f38731a30e24e12e16ecd",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-exclude-tags-empty-line",
+   "why": "an empty #+EXCLUDE_TAGS: line still replaces noexport: nothing is excluded",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: n\n:END:\n#+title: Links\nx\n#+EXCLUDE_TAGS:\n* C :noexport:\n[[id:t]]\n",
+    "node": "n"
+   },
+   "input": {
+    "title": "Links",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "x\n#+EXCLUDE_TAGS:\n* C :noexport:\n[[t]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c353a4c696e6b732c303a2c303a2c33383a780a232b4558434c5544455f544147533a0a2a2043203a6e6f6578706f72743a0a5b5b745d5d2c",
+   "claim_hash": "c1:fe11f6582073576d4bdafea9613c7ce9",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-list-item-ends-at-two-blank-lines",
+   "why": "two blank lines end a list item: the link after them is not its",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- desk\n  :PROPERTIES:\n  :ID: li\n  :END:\n  in.\n\n\n  [[id:t]] out.\n",
+    "node": "li"
+   },
+   "input": {
+    "title": "desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  in.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a6465736b2c303a2c303a2c353a2020696e2e2c",
+   "claim_hash": "c1:e1336b0bf9eedf4a09113a260fb80a83",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-list-item-tab-deeper-than-seven",
+   "why": "a TAB counts 8 columns: deeper than a bullet at column 7",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n       - desk\n         :PROPERTIES:\n         :ID: li\n         :END:\n\t[[id:t]]\n",
+    "node": "li"
+   },
+   "input": {
+    "title": "desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "\t[[t]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a6465736b2c303a2c303a2c363a095b5b745d5d2c",
+   "claim_hash": "c1:0fba16c3bf9c00342e242f5551bf3b47",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "link-list-item-tab-not-deeper-than-eight",
+   "why": "a TAB counts 8 columns: no deeper than a bullet at column 8",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n        - desk\n          :PROPERTIES:\n          :ID: li\n          :END:\n\t[[id:t]]\n",
+    "node": "li"
+   },
+   "input": {
+    "title": "desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a6465736b2c303a2c303a2c303a2c",
+   "claim_hash": "c1:86693cea0eecfadf76fadc2bc77c1c56",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  },
+  {
+   "name": "link-list-item-tab-after-blanks",
+   "why": "a TAB counts 8 columns wherever it stands: two SPACEs and a TAB are 10",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n        - desk\n          :PROPERTIES:\n          :ID: li\n          :END:\n  \t[[id:t]]\n",
+    "node": "li"
+   },
+   "input": {
+    "title": "desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  \t[[t]]\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a6465736b2c303a2c303a2c383a2020095b5b745d5d2c",
+   "claim_hash": "c1:9b3d6eb9bc368e00d7f9c6e15153b4c8",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": true
+  },
+  {
+   "name": "list-item-tag-without-text",
+   "why": "a tag and no paragraph before the drawer: the title is the tag",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n- desk ::\n  :PROPERTIES:\n  :ID: li\n  :END:\n  Opens.\n",
+    "node": "li"
+   },
+   "input": {
+    "title": "desk",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "  Opens.\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c343a6465736b2c303a2c303a2c383a20204f70656e732e2c",
+   "claim_hash": "c1:8b3a2ec8fb7a73c2da560102ce7acf7c",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "property-nil-last",
+   "why": "nil last removes the earlier values of the key; KEY+ values after it still count",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n* h\n:PROPERTIES:\n:ID: h\n:K: a\n:K: nil\n:M: a\n:M: nil\n:M+: b\n:END:\ny\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "h",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "m": "b"
+    },
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a682c303a2c303a2c313a792c",
+   "claim_hash": "c1:fa69f77fb740f032f4f9974493a44e1b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "two-id-lines",
+   "why": "of two :ID: lines the last names the node",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n* h\n:PROPERTIES:\n:ID: first\n:ID: h\n:END:\ny\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "h",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a682c303a2c303a2c313a792c",
+   "claim_hash": "c1:fa69f77fb740f032f4f9974493a44e1b",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "blanks-outside-titles",
+   "why": "outside titles FORM FEED and U+00A0 are text, at a line end and in a property value",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n* h\n:PROPERTIES:\n:ID: h\n:K: v \n:END:\ny \nz\f\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "h",
+    "todo_state": null,
+    "tags": [],
+    "properties": {
+     "k": "v "
+    },
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y \nz\f\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a682c303a2c303a2c363a79c2a00a7a0c2c",
+   "claim_hash": "c1:66671b1318ceba38f160af1cbe367291",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1"
+  },
+  {
+   "name": "link-misplaced-property-drawer",
+   "why": "a :PROPERTIES: drawer after text is a drawer like any other: no property, no edge",
+   "source": {
+    "org": ":PROPERTIES:\n:ID: f\n:END:\n* h\n:PROPERTIES:\n:ID: h\n:END:\ny\n:PROPERTIES:\n:K: [[id:t]]\n:END:\n",
+    "node": "h"
+   },
+   "input": {
+    "title": "h",
+    "todo_state": null,
+    "tags": [],
+    "properties": {},
+    "claim_keys": [],
+    "state_key": null,
+    "body": "y\n:PROPERTIES:\n:K: [[id:t]]\n:END:\n",
+    "continuation": ""
+   },
+   "payload_hex": "31313a6d61652d636c61696d2f312c313a682c303a2c303a2c33333a790a3a50524f504552544945533a0a3a4b3a205b5b69643a745d5d0a3a454e443a2c",
+   "claim_hash": "c1:1edb42435848271b7f59effd2ab0d90e",
+   "state_payload_hex": "31313a6d61652d73746174652f312c303a2c303a2c",
+   "state_hash": "s1:a2f229abffc24aca07e0b3932f0d85e1",
+   "edge_to_t": false
+  }
+ ]
+}

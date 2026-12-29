@@ -536,9 +536,14 @@ pub async fn run_lsp_task(
                         manager.clients.remove(&language_id);
                         LspTaskEvent::ServerExited { language_id }
                     }
-                    LspEvent::Error(e) => LspTaskEvent::Error {
-                        message: format!("{}: {}", language_id, e),
-                    },
+                    LspEvent::Error(e) => {
+                        // The reader has stopped, so this client is dead too:
+                        // drop it (which kills the server) so it restarts.
+                        manager.clients.remove(&language_id);
+                        let message = format!("{}: {}", language_id, e);
+                        let _ = event_tx.send(LspTaskEvent::Error { message }).await;
+                        LspTaskEvent::ServerExited { language_id }
+                    }
                     LspEvent::Response(_) => continue,
                     LspEvent::ServerRequest(_) => continue,
                 };

@@ -1,0 +1,559 @@
+# #577: a save must not change what the file is: mode, ownership, link-ness.
+# `shared/mcp/src/atomic_file.rs` is the one writer; each mutant removes one of
+# its guards, or one caller's use of it, and the named test must catch it.
+
+[[mutant]]
+id = "buffer-save/links-not-followed"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(save_through_a_symlink_writes_the_target_and_keeps_the_link)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''    let target = follow_links(path)?;'''
+replace = '''    let target = path.to_path_buf();'''
+
+[[mutant]]
+id = "buffer-save/relative-link-read-lexically"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(follow_links_reads_a_relative_target_from_the_links_real_directory)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''                    link_dir(&current)?.join(to)'''
+replace = '''                    let mut at = parent_of(&current).to_path_buf();
+                    for part in to.components() {
+                        match part {
+                            std::path::Component::ParentDir => {
+                                at.pop();
+                            }
+                            other => at.push(other),
+                        }
+                    }
+                    at'''
+
+[[mutant]]
+id = "buffer-save/mode-not-carried"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(save_keeps_the_files_mode_bits)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''    file.set_permissions(fs::Permissions::from_mode(mode))'''
+replace = '''    let _ = (mode, fs::Permissions::from_mode(0));
+    Ok(())'''
+
+[[mutant]]
+id = "buffer-save/group-not-carried"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(save_keeps_the_files_group)"
+ref = "caught only where the user has a second group"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''    if fchown(file, Some(old.uid()), Some(old.gid())).is_err() {
+        let _ = fchown(file, None, Some(old.gid()));
+    }'''
+replace = '''    let _ = fchown(file, None, None);'''
+
+[[mutant]]
+id = "buffer-save/other-group-keeps-group-bits"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(carried_mode_never_widens_access)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''        mode &= !0o2070;
+        mode |= others << 3;'''
+replace = '''        let _ = others;'''
+
+[[mutant]]
+id = "buffer-save/temporary-created-at-default-mode"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(the_temporary_is_owner_only_while_being_written)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''        options.mode(if private || existing.is_some() {'''
+replace = '''        options.mode(if false {'''
+
+[[mutant]]
+id = "buffer-save/temporary-left-behind"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(a_failed_rename_leaves_the_original_and_no_temporary)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''        let _ = fs::remove_file(&tmp);
+        return staged;
+    }
+    match existing {
+        // Removes the temporary itself, and only while that is safe.
+        #[cfg(unix)]
+        Some(meta) if in_place => copy_into(&tmp, target, meta, disk)?,
+        _ => {
+            if let Err(e) = disk.rename(&tmp, target) {
+                let _ = fs::remove_file(&tmp);'''
+replace = '''        return staged;
+    }
+    match existing {
+        // Removes the temporary itself, and only while that is safe.
+        #[cfg(unix)]
+        Some(meta) if in_place => copy_into(&tmp, target, meta, disk)?,
+        _ => {
+            if let Err(e) = disk.rename(&tmp, target) {'''
+
+[[mutant]]
+id = "buffer-save/special-file-replaced"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(save_refuses_a_target_that_is_not_a_regular_file)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''        Ok(meta) if !meta.is_file() => {'''
+replace = '''        Ok(meta) if meta.is_dir() => {'''
+
+[[mutant]]
+id = "buffer-save/replace-follows-link-metadata"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(replace_never_writes_through_a_link)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''    let existing = fs::symlink_metadata(path).ok().filter(|m| m.is_file());'''
+replace = '''    let existing = fs::symlink_metadata(path).ok();'''
+
+[[mutant]]
+id = "buffer-save/swap-not-private"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(swap_file_is_private)"
+[[mutant.edit]]
+file = "crates/core/src/swap.rs"
+find = '''    crate::atomic_file::replace_private_atomic(&swap, |out| {'''
+replace = '''    crate::atomic_file::replace_atomic(&swap, |out| {'''
+
+[[mutant]]
+id = "buffer-save/lock-beside-the-link"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_linked_file_is_locked_beside_its_target)"
+[[mutant.edit]]
+file = "crates/core/src/editor/file_ops.rs"
+find = '''    crate::atomic_file::follow_links(path).unwrap_or_else(|_| path.to_path_buf())'''
+replace = '''    path.to_path_buf()'''
+
+[[mutant]]
+id = "buffer-save/dangling-link-unprotected"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_dangling_link_into_project_config_is_protected)"
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''    Some([named, try_resolve(&target)?])'''
+replace = '''    let _ = target;
+    Some([named.clone(), named])'''
+
+# Review B1: the guard judges a link by the name written through as well as
+# by where the write lands, and protects what a config directory links to.
+
+[[mutant]]
+id = "buffer-save/config-link-name-not-checked"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_nested_config_link_is_protected_by_its_name)"
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''    Some([named, try_resolve(&target)?])'''
+replace = '''    let _ = named;
+    Some([resolve(&target), resolve(&target)])'''
+
+[[mutant]]
+id = "buffer-save/dot-mae-entry-links-not-scanned"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_project_config_link_pointing_out_of_dot_mae_is_protected)"
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''            Ok(m) if m.is_dir() => reached_through_a_link_in(&dot, resolved),'''
+replace = '''            Ok(m) if m.is_dir() => false,'''
+
+[[mutant]]
+id = "buffer-save/dot-mae-link-target-unprotected"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_dot_mae_directory_link_protects_what_it_points_at)"
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''            Ok(m) if m.file_type().is_symlink() => resolved.starts_with(resolve(&dot)),'''
+replace = '''            Ok(m) if m.file_type().is_symlink() => false,'''
+
+[[mutant]]
+id = "buffer-save/user-config-links-not-scanned"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_user_config_file_linked_to_dotfiles_is_protected)"
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''        if resolved.starts_with(cfg) || reached_through_a_link_in(cfg, resolved) {'''
+replace = '''        if resolved.starts_with(cfg) {'''
+
+# The branch's regression itself: only the followed target judged.
+[[mutant]]
+id = "buffer-save/trust-list-link-unprotected"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_dangling_trust_list_link_is_protected)"
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''    Some([named, try_resolve(&target)?])'''
+replace = '''    let _ = named;
+    Some([resolve(&target), resolve(&target)])'''
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''        if resolved.starts_with(cfg) || reached_through_a_link_in(cfg, resolved) {'''
+replace = '''        if resolved.starts_with(cfg) {'''
+
+[[mutant]]
+id = "buffer-save/ai-save-through-config-link"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_ai_save_through_a_config_link_out_of_dot_mae_writes_nothing)"
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''    Some([named, try_resolve(&target)?])'''
+replace = '''    let _ = named;
+    Some([resolve(&target), resolve(&target)])'''
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''            Ok(m) if m.is_dir() => reached_through_a_link_in(&dot, resolved),'''
+replace = '''            Ok(m) if m.is_dir() => false,'''
+
+[[mutant]]
+id = "buffer-save/create-file-through-config-link"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(create_file_through_a_config_link_out_of_dot_mae_is_refused)"
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''    Some([named, try_resolve(&target)?])'''
+replace = '''    let _ = named;
+    Some([resolve(&target), resolve(&target)])'''
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''            Ok(m) if m.is_dir() => reached_through_a_link_in(&dot, resolved),'''
+replace = '''            Ok(m) if m.is_dir() => false,'''
+
+# Review B2: the kernel's protected_symlinks rule.
+
+[[mutant]]
+id = "buffer-save/protected-symlinks-sticky-only"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(may_follow_matches_the_kernels_protected_symlinks_rule)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''    const STICKY_AND_WORLD_WRITABLE: u32 = 0o1002;'''
+replace = '''    const STICKY_AND_WORLD_WRITABLE: u32 = 0o1000;'''
+
+[[mutant]]
+id = "buffer-save/protected-symlinks-not-checked"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(a_foreign_link_in_a_sticky_world_writable_directory_is_not_followed)"
+ref = "caught only where /tmp is a sticky world-writable directory of another user"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''                refuse_a_protected_link(&current, &meta, follower)?;'''
+replace = '''                let _ = (&meta, follower);'''
+
+[[mutant]]
+id = "buffer-save/protected-symlinks-directory-owner"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(a_link_in_a_sticky_world_writable_directory_is_followed_when_allowed)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''        || link_uid == dir_uid'''
+replace = '''        || false'''
+
+# Review B3: keep the inode when a new one would lose links or attributes.
+
+[[mutant]]
+id = "buffer-save/hard-links-split"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(a_hard_linked_file_is_written_in_place)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''    meta.nlink() > 1 || has_extended_attributes(target)'''
+replace = '''    has_extended_attributes(target)'''
+
+[[mutant]]
+id = "buffer-save/extended-attributes-dropped"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(a_file_with_an_acl_or_extended_attributes_is_written_in_place)"
+ref = "caught only where the temp filesystem supports user xattrs or ACLs"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''    attributes_any(path, |attr| attr != b"security.selinux")'''
+replace = '''    attributes_any(path, |_| false)'''
+
+[[mutant]]
+id = "buffer-save/always-in-place"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(a_plain_file_is_still_replaced_by_rename)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''        Some(meta) if must_keep_inode(&target, meta) => Way::InPlace,'''
+replace = '''        Some(_) => Way::InPlace,'''
+
+[[mutant]]
+id = "buffer-save/replace-writes-through-a-hard-link"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(replace_never_writes_through_a_hard_link)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''        Some(_) if has_acl(path) => Way::RenameNarrowingGroup,'''
+replace = '''        Some(meta) if must_keep_inode(path, meta) => Way::InPlace,'''
+
+[[mutant]]
+id = "buffer-save/replace-carries-an-acl-mask"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(replace_gives_an_acl_files_group_no_more_than_others)"
+ref = "caught only where setfacl works on the temp filesystem"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''    let same_group = new.gid() == old.gid() && !narrow_group;'''
+replace = '''    let same_group = new.gid() == old.gid() || narrow_group;'''
+
+# Review B4: a lock is released where it was taken.
+
+[[mutant]]
+id = "buffer-save/lock-released-at-new-target"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_lock_is_released_where_it_was_taken_after_the_link_moves)"
+[[mutant.edit]]
+file = "crates/core/src/editor/file_ops.rs"
+find = '''        let Some(target) = self.locked_files.remove(path) else {
+            return;
+        };'''
+replace = '''        let target = lock_target(path);
+        self.locked_files.remove(path);'''
+
+# The other writers keep a link too.
+
+[[mutant]]
+id = "buffer-save/registry-replaces-link"
+runner = "editor"
+targets = ["-p", "mae-kb", "--lib"]
+filter = "test(saving_the_registry_keeps_a_symlinked_registry_file)"
+[[mutant.edit]]
+file = "shared/kb/src/federation.rs"
+find = '''        mae_mcp::atomic_file::write_atomic(&path, |out| out.write_all(content.as_bytes()))'''
+replace = '''        mae_mcp::atomic_file::replace_atomic(&path, |out| out.write_all(content.as_bytes()))'''
+
+[[mutant]]
+id = "buffer-save/activity-replaces-link"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(saving_the_activity_table_keeps_a_symlink)"
+[[mutant.edit]]
+file = "crates/core/src/editor/kb_ops/activity.rs"
+find = '''        match crate::atomic_file::write_atomic(&path, |out| out.write_all(json.as_bytes())) {'''
+replace = '''        match crate::atomic_file::replace_atomic(&path, |out| out.write_all(json.as_bytes())) {'''
+
+# Review round 2: `..` over missing directories, commands that write a path,
+# and what an in-place save may delete.
+
+[[mutant]]
+id = "buffer-save/detour-dot-dot-dropped"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(dot_dot_over_a_missing_directory_is_judged_where_it_lands)"
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''            Component::ParentDir => {
+                out.pop();
+            }'''
+replace = '''            Component::ParentDir => {}'''
+
+[[mutant]]
+id = "buffer-save/detour-spliced"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(no_spliced_detour_hides_a_config_path)"
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''            Component::ParentDir => {
+                out.pop();
+            }'''
+replace = '''            Component::ParentDir => {}'''
+
+[[mutant]]
+id = "buffer-save/detour-create-file"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(create_file_with_a_detour_into_config_writes_nothing)"
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''            Component::ParentDir => {
+                out.pop();
+            }'''
+replace = '''            Component::ParentDir => {}'''
+
+[[mutant]]
+id = "buffer-save/detour-ai-buffer-save"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_ai_save_with_a_detour_into_config_is_refused)"
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''            Component::ParentDir => {
+                out.pop();
+            }'''
+replace = '''            Component::ParentDir => {}'''
+
+[[mutant]]
+id = "buffer-save/detour-dangling-link-not-expanded"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_link_after_a_missing_directory_is_still_followed)"
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''                            for c in to.components().rev() {
+                                todo.push_front(owned(c));
+                            }'''
+replace = '''                            let _ = &to;'''
+
+[[mutant]]
+id = "buffer-save/unresolvable-allowed"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_path_that_cannot_be_resolved_is_protected)"
+[[mutant.edit]]
+file = "crates/core/src/workspace_trust.rs"
+find = '''        None => true,'''
+replace = '''        None => false,'''
+
+[[mutant]]
+id = "buffer-save/ai-save-unguarded"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_agent_cannot_write_config_with_ai_save_or_record_save)"
+[[mutant.edit]]
+file = "crates/core/src/editor/file_ops.rs"
+find = '''        // `:ai-save` is a command an agent can dispatch with any path.
+        self.refuse_untrusted_write(path, WriteOrigin::Command)?;'''
+replace = ''''''
+
+[[mutant]]
+id = "buffer-save/record-save-unguarded"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_agent_cannot_write_config_with_ai_save_or_record_save)"
+[[mutant.edit]]
+file = "crates/core/src/editor/file_ops.rs"
+find = '''        self.refuse_untrusted_write(path, WriteOrigin::Command)?;
+        self.event_recorder.save(path)'''
+replace = '''        self.event_recorder.save(path)'''
+
+[[mutant]]
+id = "buffer-save/tool-save-commands-unguarded"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(save_commands_dispatched_as_tools_cannot_write_config)"
+[[mutant.edit]]
+file = "crates/core/src/editor/file_ops.rs"
+find = '''        // `:ai-save` is a command an agent can dispatch with any path.
+        self.refuse_untrusted_write(path, WriteOrigin::Command)?;'''
+replace = ''''''
+[[mutant.edit]]
+file = "crates/core/src/editor/file_ops.rs"
+find = '''        self.refuse_untrusted_write(path, WriteOrigin::Command)?;
+        self.event_recorder.save(path)'''
+replace = '''        self.event_recorder.save(path)'''
+
+[[mutant]]
+id = "buffer-save/help-edit-unguarded"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_agent_cannot_create_config_with_help_edit)"
+[[mutant.edit]]
+file = "crates/core/src/editor/command.rs"
+find = '''            if let Err(e) = self.refuse_untrusted_write(&file_path, super::WriteOrigin::Command) {'''
+replace = '''            if let Err(e) = Ok::<(), String>(()) {'''
+
+[[mutant]]
+id = "buffer-save/help-edit-takes-a-path"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(help_edit_takes_a_topic_name_never_a_path)"
+ref = "a help-edit topic is one file name, never a path out of the help directory"
+[[mutant.edit]]
+file = "crates/core/src/editor/command.rs"
+find = '''        if !is_topic_name(topic) {'''
+replace = '''        if false {'''
+
+[[mutant]]
+id = "buffer-save/partial-copy-temporary-removed"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(a_partial_copy_never_loses_the_new_content)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''            Err(_) => tmp,
+        };'''
+replace = '''            Err(_) => {
+                let _ = fs::remove_file(tmp);
+                tmp
+            }
+        };'''
+
+[[mutant]]
+id = "buffer-save/directory-not-flushed-before-copy"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(the_directory_is_flushed_before_the_copy_begins)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''    // The temporary's own name must survive a power loss during the copy.
+    disk.sync_dir(parent_of(target));'''
+replace = ''''''
+
+[[mutant]]
+id = "buffer-save/swapped-file-written"
+runner = "editor"
+targets = ["-p", "mae-mcp", "--lib"]
+filter = "test(a_file_swapped_in_during_the_save_is_not_written)"
+[[mutant.edit]]
+file = "shared/mcp/src/atomic_file.rs"
+find = '''        if (now.dev(), now.ino()) != (expected.dev(), expected.ino()) {'''
+replace = '''        if false && (now.dev(), now.ino()) != (expected.dev(), expected.ino()) {'''
+
+[[mutant]]
+id = "buffer-save/create-file-discards-unsaved-changes"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(create_file_over_a_buffer_with_unsaved_changes_is_refused)"
+ref = "an agent's create_file never replaces a file whose open buffer has unsaved changes"
+[[mutant.edit]]
+file = "crates/ai/src/tool_impls/file.rs"
+find = '''.find(|&i| editor.buffers[i].modified);'''
+replace = '''.find(|_| false);'''
+
+[[mutant]]
+id = "buffer-save/create-file-reloads-by-name"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(create_file_leaves_a_same_named_buffer_of_another_directory_alone)"
+ref = "create_file reloads the buffer visiting that path, not one of the same name"
+[[mutant.edit]]
+file = "crates/ai/src/tool_impls/file.rs"
+find = '''    for existing in editor.buffers_visiting(file_path).collect::<Vec<_>>() {'''
+replace = '''    if let Some(existing) = editor.find_buffer_by_name(file_path.file_name().and_then(|n| n.to_str()).unwrap_or(path)) {'''
+

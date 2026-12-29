@@ -100,18 +100,17 @@ pub fn crossterm_to_keypress(key: &KeyEvent) -> Option<KeyPress> {
         _ => return None,
     };
 
-    // For character keys, shift is already encoded in the char itself ('G' vs 'g').
-    // Normalize to false so keymap lookups match (parse_key_seq("G") stores shift=false).
-    let shift = match mae_key {
-        Key::Char(_) => false,
-        _ => key.modifiers.contains(KeyModifiers::SHIFT),
-    };
-    Some(KeyPress {
-        key: mae_key,
-        ctrl,
-        alt,
-        shift,
-    })
+    // Canonical form, so keymap lookups match: terminals report Shift+Tab as
+    // `BackTab` with SHIFT set, and 'G' with or without it.
+    Some(
+        KeyPress {
+            key: mae_key,
+            ctrl,
+            alt,
+            shift: key.modifiers.contains(KeyModifiers::SHIFT),
+        }
+        .canonical(),
+    )
 }
 
 /// Check if the splash screen is currently visible.

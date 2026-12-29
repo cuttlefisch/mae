@@ -41,7 +41,13 @@ Disable with ~:set heading_scale false~.
 - Automatically enters insert mode with cursor after the heading prefix.
 
 *** 7. Task Management
-- ~S-Left~ / ~S-Right~: Cycle TODO states (~TODO~ -> ~DONE~ -> ~None~).
+- ~S-Left~ / ~S-Right~: Cycle TODO states: none, then each state of the file's
+  ~#+TODO:~ sequence, then none again. Without ~#+TODO:~ the sequence is the
+  ~org_todo_keywords~ option, ~TODO | DONE~ by default, written the same way
+  (~:set-save org_todo_keywords TODO NEXT | DONE CANCELLED~). The option
+  governs the editing commands, not how a knowledge base reads a file.
+  A ~NEXT~ or ~WAIT~ heading outside the sequence cycles to its first done
+  state, and a ~CANCELLED~ or ~DEFERRED~ one to none.
 - ~S-Up~ / ~S-Down~: Cycle priorities (~[#A]~ -> ~[#B]~ -> ~[#C]~).
 
 *** 8. Links

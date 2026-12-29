@@ -61,8 +61,7 @@ impl Editor {
             i -= 1;
             if !snapshot.buffer_names.contains(&self.buffers[i].name) {
                 closed.push(self.buffers[i].name.clone());
-                self.buffers.remove(i);
-                self.notify_buffer_removed(i);
+                self.remove_buffer(i);
             }
         }
 

@@ -1302,6 +1302,27 @@ pub(crate) const SCHEME_API_FUNCTIONS: &[(&str, &str, &str, &str, &str)] = &[
 
         // KB graph (read-only queries)
         (
+            "kb-claim-hash",
+            "(kb-claim-hash ID)",
+            "Return the claim hash and the state hash of KB node ID as an alist (ADR-127). The claim hash moves when the title, tags, text or a claim property changes, and not for timestamps or access stamps; the state hash covers the todo state apart. A missing node is an error.",
+            "(cdr (assoc \"claim_hash\" (kb-claim-hash \"concept:buffer\")))",
+            "kb-graph",
+        ),
+        (
+            "kb-impact",
+            "(kb-impact ID SPEC [MAX-NODES])",
+            "Return which nodes rest on KB node ID, following the relations SPEC names (`over REL {, REL} [inverse] [depth N]`), as an alist: `reached` is a vector of alists with `id` and `hops`, and `truncated` says whether a bound was hit. A missing node or a bad SPEC is an error.",
+            "(kb-impact \"concept:buffer\" \"over references depth 2\")",
+            "kb-graph",
+        ),
+        (
+            "kb-suggestions",
+            "(kb-suggestions [CATEGORY [STATUS [LIMIT]]])",
+            "Return the primary KB's suggestion queue as an alist, read-only. STATUS defaults to pending and LIMIT to 100 (at most 1000); #f skips an argument. `total` counts the whole queue that matches.",
+            "(kb-suggestions #f \"pending\" 20)",
+            "kb-graph",
+        ),
+        (
             "kb-links-from",
             "(kb-links-from ID)",
             "Return outgoing typed links from KB node ID as a list of (target-id rel-type display-label).",
@@ -2239,6 +2260,14 @@ mod tests {
         (
             "scheme/runtime/kb_primitives.rs",
             include_str!("../../../scheme/src/runtime/kb_primitives.rs"),
+        ),
+        (
+            "scheme/runtime/kb_propagation.rs",
+            include_str!("../../../scheme/src/runtime/kb_propagation.rs"),
+        ),
+        (
+            "scheme/runtime/kb_propagation_tests.rs",
+            include_str!("../../../scheme/src/runtime/kb_propagation_tests.rs"),
         ),
         (
             "scheme/runtime/kb_queries.rs",

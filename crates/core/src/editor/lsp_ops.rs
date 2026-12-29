@@ -312,7 +312,11 @@ impl Editor {
     /// Queue a `textDocument/didChange` notification for the active buffer.
     /// Full-text sync (matches the client's current sync kind handling).
     pub fn lsp_notify_did_change(&mut self) {
-        let buf = self.active_buffer();
+        self.lsp_notify_did_change_for_buffer(self.active_buffer_idx());
+    }
+
+    pub(crate) fn lsp_notify_did_change_for_buffer(&mut self, idx: usize) {
+        let buf = &self.buffers[idx];
         let Some(path) = buf.file_path() else {
             return;
         };

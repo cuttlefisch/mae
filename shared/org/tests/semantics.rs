@@ -343,8 +343,8 @@ fn file_keywords_last_wins_and_an_empty_value_clears() {
         (Some("lesson"), vec!["k1".to_string(), "k2".to_string()])
     );
     let n = file("#+todo_state: TODO\n#+todo_state:\n#+priority: B\n#+priority:\n#+kind: lesson\n#+kind:\n#+aliases: k1\n#+aliases:\n#+title: T\n#+title:\n");
-    // MAE's keywords clear; the title is Org's (`org-get-title`): an empty
-    // `#+title:` adds nothing and clears nothing.
+    // MAE's keywords clear; the title is Org's (every `#+title` keyword): an
+    // empty `#+title:` adds nothing and clears nothing.
     assert_eq!(
         (n.todo, n.priority, n.kind, n.title.as_deref()),
         (None, None, None, Some("T"))
@@ -921,30 +921,37 @@ fn a_plain_link_ending_in_a_content_cr_keeps_it_in_its_span() {
     );
 }
 
-/// Review F9. A file's title is `org-get-title`'s (Emacs 30.2): every line
-/// starting `#+TITLE:` — in any context: a COMMENT subtree, a src block —
-/// the values joined with a space and trimmed, read as plain text. Emacs on
-/// this text: "First Second  InComment InBlock" (an empty value adds its
-/// space, a value never clears the title).
+/// A file's title is every `#+title` KEYWORD, joined with a space and
+/// trimmed, read as plain text: `org-collect-keywords`'s reading (Org 9.7.11,
+/// as Org's export and org-roam use it). A line that is no keyword element —
+/// inside a src, example, comment or verse block — is that block's content,
+/// not a title (ADR-112 D5: the tree is org-element's). `org-get-title` is a
+/// regexp scan that does count them; it is not followed.
 #[test]
-fn the_file_title_is_org_get_title() {
-    let text = ":PROPERTIES:\n:ID: f\n:END:\n#+title: First\n#+title: Second\n#+title:\n\n* COMMENT c\n#+title: InComment\n* b\n#+begin_src text\n#+title: InBlock\n#+end_src\n";
+fn the_file_title_is_every_real_title_keyword() {
+    let text = ":PROPERTIES:\n:ID: f\n:END:\n#+title: First\n#+title: Second\n#+title:\n\n* COMMENT c\n#+title: InComment\n* b\n#+begin_src text\n#+title: InSrc\n#+end_src\n#+begin_example\n#+title: InExample\n#+end_example\n#+begin_comment\n#+title: InCommentBlock\n#+end_comment\n#+begin_verse\n#+title: InVerse\n#+end_verse\n#+begin_quote\n#+title: InQuote\n#+end_quote\n:LOGBOOK:\n#+title: InDrawer\n:END:\n";
     assert_eq!(
         sem(text).nodes[0].title.as_deref(),
-        Some("First Second InComment InBlock")
+        Some("First Second InComment InQuote InDrawer")
     );
     let title = |t: &str| {
         sem(&format!(":PROPERTIES:\n:ID: f\n:END:\n{t}")).nodes[0]
             .title
             .clone()
     };
+    // A sample in a src block does not change the title.
+    assert_eq!(
+        title("#+title: T\n#+begin_src org\n#+title: Sample\n#+end_src\n").as_deref(),
+        Some("T")
+    );
     // Markup spanning two values reads as one: Org joins before parsing.
     assert_eq!(title("#+title: *a\n#+title: b*\n").as_deref(), Some("a b"));
-    // Only empty values: no title; a key runs to the last colon of its word.
+    // Only empty values: no title; a key runs to the last colon of its word,
+    // so `#+title:z:w` is the keyword `title:z`, no title.
     assert_eq!(title("#+title:\n#+TITLE:  \n"), None);
     assert_eq!(
         title("  #+Title: x:y\n#+title:z:w\n").as_deref(),
-        Some("x:y w")
+        Some("x:y")
     );
     // `#+titles:` is another keyword.
     assert_eq!(title("#+titles: no\n"), None);

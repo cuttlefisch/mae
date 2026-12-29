@@ -5,17 +5,35 @@
 //! code with unique marker outputs and read between the sentinels.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::hash::{BuildHasher, Hasher};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use crate::bounded::{isolate, kill_group};
+
+/// Longest start of a single output line kept; the last [`LINE_TAIL`] bytes are
+/// kept too, so an end marker printed after unterminated output is still found.
+const MAX_LINE_BYTES: usize = 256 * 1024;
+const LINE_TAIL: usize = 256;
+/// Lines buffered ahead of the consumer before the REPL's pipes back up.
+const LINE_QUEUE: usize = 64;
+const TRUNCATED: &str = "... (output truncated)";
+
+/// A line of REPL output, tagged with its stream.
+enum Line {
+    Out(String),
+    Err(String),
+}
 
 /// A persistent REPL session.
 pub struct Session {
     child: Child,
-    stdout_rx: mpsc::Receiver<String>,
-    stderr_rx: mpsc::Receiver<String>,
+    lines: mpsc::Receiver<Line>,
+    /// Set once a run timed out or the process ended; the manager replaces it.
+    dead: bool,
     language: String,
     name: String,
     _dir: PathBuf,
@@ -52,6 +70,9 @@ impl SessionManager {
         dir: &Path,
     ) -> Result<&mut Session, String> {
         let key = (language.to_string(), name.to_string());
+        if self.sessions.get_mut(&key).is_some_and(|s| !s.is_alive()) {
+            self.sessions.remove(&key);
+        }
         if !self.sessions.contains_key(&key) {
             let session = Session::new(language, name, dir, self.shell_env_enabled)?;
             self.sessions.insert(key.clone(), session);
@@ -101,55 +122,20 @@ impl Session {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         crate::shell_env::apply_to(&mut command, shell_env_enabled);
+        command.env("MAE_BABEL_SESSION", "1");
+        isolate(&mut command);
         let mut child = command
-            .env("MAE_BABEL_SESSION", "1")
             .spawn()
             .map_err(|e| format!("Failed to spawn {} REPL: {}", language, e))?;
 
-        // Set up a reader thread for stdout.
+        // Both streams feed one queue, so neither can fill its pipe unread
+        // while the other is awaited. stderr matters: a REPL's uncaught
+        // exceptions go there, not to stdout.
+        let (tx, lines) = mpsc::sync_channel(LINE_QUEUE);
         let stdout = child.stdout.take().ok_or("Failed to capture stdout")?;
-        let (tx, rx) = mpsc::channel();
-
-        std::thread::spawn(move || {
-            let reader = BufReader::new(stdout);
-            for line in reader.lines() {
-                match line {
-                    Ok(l) => {
-                        if tx.send(l).is_err() {
-                            break;
-                        }
-                    }
-                    Err(_) => break,
-                }
-            }
-        });
-
-        // Set up a reader thread for stderr too — a persistent interactive
-        // REPL's uncaught-exception tracebacks go to stderr, not stdout
-        // (confirmed empirically for `python3 -i`), and every downstream
-        // statement in the same block silently fails afterward. Without
-        // this, that error is discarded entirely (the OS pipe still fills,
-        // just never drained) and `execute()` looks like it "succeeded"
-        // with empty output — indistinguishable from a genuinely empty
-        // result. Mirrors the one-shot execution path's existing stdout+
-        // stderr capture (`execute.rs`), which never had this gap since it
-        // runs the process to completion and joins both reader threads.
+        read_lines(stdout, Line::Out, tx.clone());
         let stderr = child.stderr.take().ok_or("Failed to capture stderr")?;
-        let (stderr_tx, stderr_rx) = mpsc::channel();
-
-        std::thread::spawn(move || {
-            let reader = BufReader::new(stderr);
-            for line in reader.lines() {
-                match line {
-                    Ok(l) => {
-                        if stderr_tx.send(l).is_err() {
-                            break;
-                        }
-                    }
-                    Err(_) => break,
-                }
-            }
-        });
+        read_lines(stderr, Line::Err, tx);
 
         // Drain the interpreter's one-time startup banner (version string,
         // copyright notice, etc. — e.g. Python's "Python 3.x.y ... Type
@@ -178,154 +164,132 @@ impl Session {
         // real synchronization does the (now safe, no longer racing a slow
         // startup) short bounded stderr drain run to actually collect the
         // banner text sitting in the pipe.
-        let warmup_sentinel = format!("__MAE_SESSION_WARMUP_{}__", std::process::id());
+        let warmup_sentinel = format!("__MAE_SESSION_WARMUP_{:016x}__", nonce());
         let warmup_end = format!("{warmup_sentinel}_END");
         let warmup_code = wrap_with_sentinels(language, "", &warmup_sentinel);
         if let Some(stdin) = child.stdin.as_mut() {
             let _ = stdin.write_all(warmup_code.as_bytes());
             let _ = stdin.flush();
         }
-        let warmup_deadline = std::time::Instant::now() + Duration::from_secs(10);
-        loop {
-            let remaining = warmup_deadline.saturating_duration_since(std::time::Instant::now());
-            if remaining.is_zero() {
-                // A dead/hung interpreter is a real failure `execute()` will
-                // surface properly on the caller's first real call -- don't
-                // block session creation forever waiting for a warm-up that
-                // was never going to work anyway.
+        // A dead or hung interpreter is a failure the caller's first real
+        // `execute()` reports, so creation does not block on it for ever.
+        let warmup_deadline = Instant::now() + Duration::from_secs(10);
+        while let Ok(line) =
+            lines.recv_timeout(warmup_deadline.saturating_duration_since(Instant::now()))
+        {
+            if matches!(&line, Line::Out(l) if l.contains(&warmup_end)) {
                 break;
-            }
-            match rx.recv_timeout(remaining.min(Duration::from_millis(200))) {
-                Ok(line) if line.contains(&warmup_end) => break,
-                Ok(_) => continue,
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
         }
 
-        let banner_deadline = std::time::Instant::now() + Duration::from_millis(300);
-        loop {
-            let remaining = banner_deadline.saturating_duration_since(std::time::Instant::now());
-            if remaining.is_zero() {
+        let banner_deadline = Instant::now() + Duration::from_millis(300);
+        while Instant::now() < banner_deadline {
+            if lines.recv_timeout(Duration::from_millis(50)).is_err() {
                 break;
-            }
-            match stderr_rx.recv_timeout(remaining.min(Duration::from_millis(50))) {
-                Ok(_) => continue,
-                Err(_) => break,
             }
         }
 
         Ok(Session {
             child,
-            stdout_rx: rx,
-            stderr_rx,
+            lines,
+            dead: false,
             language: language.to_string(),
             name: name.to_string(),
             _dir: dir.to_path_buf(),
         })
     }
 
-    /// Execute code in the session and return captured output.
-    /// Uses sentinel-based output capture: wraps code with unique markers.
-    pub fn execute(&mut self, code: &str, timeout: Duration) -> Result<String, String> {
-        let sentinel = format!("__MAE_SENTINEL_{}__", std::process::id());
-
-        let stdin = self
-            .child
-            .stdin
-            .as_mut()
-            .ok_or("Session stdin not available")?;
-
-        // Build the wrapped code with sentinel markers
-        let wrapped = wrap_with_sentinels(&self.language, code, &sentinel);
-
-        stdin
-            .write_all(wrapped.as_bytes())
-            .map_err(|e| format!("Failed to write to session: {}", e))?;
-        stdin
-            .flush()
-            .map_err(|e| format!("Failed to flush session: {}", e))?;
-
-        // Read output until we see the end sentinel
+    /// Execute code in the session and return captured output, keeping at most
+    /// `max_bytes` of each stream. A run that exceeds `timeout` ends the session.
+    pub fn execute(
+        &mut self,
+        code: &str,
+        timeout: Duration,
+        max_bytes: usize,
+    ) -> Result<String, String> {
+        // Fresh for every run: nothing the block prints can end the capture.
+        let sentinel = format!("__MAE_SENTINEL_{:016x}__", nonce());
         let end_sentinel = format!("{}_END", sentinel);
         let start_sentinel = format!("{}_START", sentinel);
-        let deadline = std::time::Instant::now() + timeout;
-        let mut output_lines = Vec::new();
-        let mut capturing = false;
+        let wrapped = wrap_with_sentinels(&self.language, code, &sentinel);
+        let deadline = Instant::now() + timeout;
 
-        loop {
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        let mut stdout = Capped::new(max_bytes);
+        let mut stderr = Capped::new(max_bytes);
+        let Session {
+            child, lines, dead, ..
+        } = self;
+        let stdin = child.stdin.take().ok_or("Session stdin not available")?;
+
+        // Written on another thread so the deadline also covers a REPL that
+        // stops reading.
+        let writer = std::thread::spawn(move || {
+            let mut stdin = stdin;
+            let written = stdin
+                .write_all(wrapped.as_bytes())
+                .and_then(|()| stdin.flush());
+            (stdin, written)
+        });
+
+        let mut capturing = false;
+        let failure = loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                return Err(format!(
-                    "Session execution timed out after {}s",
+                break Some(format!(
+                    "Session execution timed out after {}s; the session was ended",
                     timeout.as_secs()
                 ));
             }
-
-            match self
-                .stdout_rx
-                .recv_timeout(remaining.min(Duration::from_millis(100)))
-            {
-                Ok(line) => {
+            match lines.recv_timeout(remaining) {
+                Ok(Line::Out(line)) => {
                     if line.contains(&end_sentinel) {
-                        break;
+                        break None;
                     }
                     if line.contains(&start_sentinel) {
                         capturing = true;
-                        continue;
-                    }
-                    if capturing {
-                        output_lines.push(line);
+                    } else if capturing {
+                        stdout.push(&line);
                     }
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Ok(Line::Err(line)) => stderr.push(&strip_repl_prompts(&line)),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err("Session process terminated unexpectedly".to_string());
+                    break Some("Session process terminated unexpectedly".to_string());
                 }
             }
+        };
+        if let Some(message) = failure {
+            *dead = true;
+            kill_group(child);
+            return Err(message);
+        }
+        match writer.join() {
+            Ok((stdin, Ok(()))) => child.stdin = Some(stdin),
+            Ok((_, Err(e))) => return Err(format!("Failed to write to session: {}", e)),
+            Err(_) => return Err("Session writer failed".to_string()),
         }
 
-        // Drain whatever stderr this execution produced. An interactive
-        // REPL is unbuffered here (`-u` for Python), and any exception a
-        // statement raised was written to stderr *before* the interpreter
-        // moved on to execute the next statement (which is what allowed
-        // the stdout end-sentinel above to be reached at all) — so by the
-        // time END has arrived on stdout, this execution's stderr is
-        // already sitting in the pipe. Bounded chunked wait (not a single
-        // fixed sleep) to give the reader thread a moment to catch up,
-        // stopping as soon as stderr goes quiet for one beat.
-        let mut stderr_lines = Vec::new();
-        let stderr_deadline = std::time::Instant::now() + Duration::from_millis(100);
-        loop {
-            let remaining = stderr_deadline.saturating_duration_since(std::time::Instant::now());
-            if remaining.is_zero() {
-                break;
-            }
-            match self
-                .stderr_rx
-                .recv_timeout(remaining.min(Duration::from_millis(25)))
-            {
-                Ok(line) => {
-                    let cleaned = strip_repl_prompts(&line);
-                    if !cleaned.is_empty() {
-                        stderr_lines.push(cleaned);
-                    }
-                }
+        // An exception was written to stderr before the interpreter reached
+        // the end marker, so it is already in the pipe: collect until quiet.
+        let stderr_deadline = Instant::now() + Duration::from_millis(100);
+        while Instant::now() < stderr_deadline {
+            match lines.recv_timeout(Duration::from_millis(25)) {
+                Ok(Line::Err(line)) => stderr.push(&strip_repl_prompts(&line)),
+                Ok(Line::Out(_)) => {}
                 Err(_) => break,
             }
         }
 
-        let stdout_output = output_lines.join("\n");
-        if stderr_lines.is_empty() {
-            Ok(stdout_output)
-        } else {
-            let stderr_output = stderr_lines.join("\n");
-            if stdout_output.is_empty() {
-                Ok(stderr_output)
-            } else {
-                Ok(format!("{}\n{}", stdout_output, stderr_output))
-            }
-        }
+        let (stdout, stderr) = (stdout.finish(), stderr.finish());
+        Ok(match (stdout.is_empty(), stderr.is_empty()) {
+            (_, true) => stdout,
+            (true, false) => stderr,
+            (false, false) => format!("{stdout}\n{stderr}"),
+        })
+    }
+
+    fn is_alive(&mut self) -> bool {
+        !self.dead && matches!(self.child.try_wait(), Ok(None))
     }
 
     /// Get the session name.
@@ -341,8 +305,116 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        // A dead session was killed and reaped already; its pid may be reused.
+        if !self.dead {
+            kill_group(&mut self.child);
+        }
     }
+}
+
+/// An unpredictable number, from the standard library's per-instance hash keys.
+fn nonce() -> u64 {
+    std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish()
+}
+
+/// Output lines joined with newlines, up to a byte limit.
+struct Capped {
+    text: String,
+    lines: usize,
+    max: usize,
+    truncated: bool,
+}
+
+impl Capped {
+    fn new(max: usize) -> Self {
+        Capped {
+            text: String::new(),
+            lines: 0,
+            max,
+            truncated: false,
+        }
+    }
+
+    fn push(&mut self, line: &str) {
+        if self.truncated {
+            return;
+        }
+        if self.lines > 0 {
+            self.text.push('\n');
+        }
+        self.lines += 1;
+        let room = self.max.saturating_sub(self.text.len());
+        if line.len() <= room {
+            self.text.push_str(line);
+            return;
+        }
+        let mut cut = room;
+        while !line.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        self.text.push_str(&line[..cut]);
+        self.truncated = true;
+    }
+
+    fn finish(mut self) -> String {
+        if self.truncated {
+            self.text.push('\n');
+            self.text.push_str(TRUNCATED);
+        }
+        self.text
+    }
+}
+
+/// Forward `pipe` line by line on a thread, never holding more than a bounded
+/// head and tail of one line.
+fn read_lines(
+    pipe: impl Read + Send + 'static,
+    stream: fn(String) -> Line,
+    tx: mpsc::SyncSender<Line>,
+) {
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(pipe);
+        let (mut head, mut tail) = (Vec::new(), Vec::new());
+        loop {
+            let (used, ended) = match reader.fill_buf() {
+                Ok([]) => break,
+                Ok(chunk) => {
+                    let newline = chunk.iter().position(|&b| b == b'\n');
+                    let part = &chunk[..newline.unwrap_or(chunk.len())];
+                    let room = MAX_LINE_BYTES.saturating_sub(head.len()).min(part.len());
+                    head.extend_from_slice(&part[..room]);
+                    tail.extend_from_slice(&part[room..]);
+                    let excess = tail.len().saturating_sub(LINE_TAIL);
+                    tail.drain(..excess);
+                    match newline {
+                        Some(at) => (at + 1, true),
+                        None => (chunk.len(), false),
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
+            reader.consume(used);
+            if ended {
+                head.append(&mut tail);
+                if head.last() == Some(&b'\r') {
+                    head.pop();
+                }
+                let line = String::from_utf8_lossy(&head).into_owned();
+                head.clear();
+                if tx.send(stream(line)).is_err() {
+                    return;
+                }
+            }
+        }
+        head.append(&mut tail);
+        if !head.is_empty() {
+            // The session is going away if this fails.
+            let _ = tx.send(stream(String::from_utf8_lossy(&head).into_owned()));
+        }
+    });
 }
 
 /// Resolve the REPL command for a language.
@@ -499,7 +571,7 @@ mod tests {
             Err(_) => return, // bash not available, skip
         };
 
-        let result = session.execute("echo hello_world", Duration::from_secs(5));
+        let result = session.execute("echo hello_world", Duration::from_secs(5), 1 << 16);
         match result {
             Ok(output) => assert!(output.contains("hello_world"), "output: {}", output),
             Err(e) => panic!("Session execute failed: {}", e),
@@ -514,10 +586,10 @@ mod tests {
         };
 
         // Set a variable in first execution
-        let _ = session.execute("MY_VAR=persistent_value", Duration::from_secs(5));
+        let _ = session.execute("MY_VAR=persistent_value", Duration::from_secs(5), 1 << 16);
 
         // Read it in second execution
-        let result = session.execute("echo $MY_VAR", Duration::from_secs(5));
+        let result = session.execute("echo $MY_VAR", Duration::from_secs(5), 1 << 16);
         match result {
             Ok(output) => assert!(
                 output.contains("persistent_value"),
@@ -543,6 +615,7 @@ mod tests {
         let result = session.execute(
             "for i in range(3):\n    print(f\"i={i}\")",
             Duration::from_secs(10),
+            1 << 16,
         );
         match result {
             Ok(output) => {
@@ -565,12 +638,13 @@ mod tests {
             };
 
         session
-            .execute("values = [10, 20, 30]", Duration::from_secs(10))
+            .execute("values = [10, 20, 30]", Duration::from_secs(10), 1 << 16)
             .unwrap();
 
         let result = session.execute(
             "for v in values:\n    print(f\"v={v}\")",
             Duration::from_secs(10),
+            1 << 16,
         );
         match result {
             Ok(output) => {
@@ -623,6 +697,7 @@ mod tests {
         let result = session.execute(
             "import os\nval = os.environ[\"MAE_TEST_DEFINITELY_UNSET_VAR\"]\nprint(f\"value is {val}\")",
             Duration::from_secs(10),
+            1 << 16,
         );
         match result {
             Ok(output) => {
@@ -662,7 +737,7 @@ mod tests {
             Err(_) => return,
         };
 
-        let result = session.execute("print(\"clean output\")", Duration::from_secs(10));
+        let result = session.execute("print(\"clean output\")", Duration::from_secs(10), 1 << 16);
         match result {
             Ok(output) => {
                 assert_eq!(output, "clean output");

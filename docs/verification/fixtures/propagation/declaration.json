@@ -1,0 +1,19 @@
+{
+ "claim_properties": [
+  "STATUS"
+ ],
+ "relations": {
+  "derived-from": {
+   "propagates": true
+  },
+  "references": {
+   "propagates": false
+  },
+  "rests-on": {
+   "propagates": true
+  }
+ },
+ "sections": {
+  "Rests on": "rests-on"
+ }
+}

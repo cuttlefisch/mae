@@ -61,10 +61,12 @@ impl Editor {
     /// keystroke-exit) and the path is redundant with the buffer index
     /// within a single session.
     pub(crate) fn record_change(&mut self) {
-        let idx = self.active_buffer_idx();
         let win = self.window_mgr.focused_window();
-        let row = win.cursor_row;
-        let col = win.cursor_col;
+        self.record_change_at(self.active_buffer_idx(), win.cursor_row, win.cursor_col);
+    }
+
+    /// [`Self::record_change`] for a position that need not be focused.
+    pub(crate) fn record_change_at(&mut self, idx: usize, row: usize, col: usize) {
         self.vi.changes.truncate(self.vi.change_idx);
         if let Some(last) = self.vi.changes.last() {
             if last.buffer_idx == idx && last.row == row && last.col == col {

@@ -9,6 +9,7 @@ mod image;
 mod introspect;
 pub(crate) mod kb;
 mod kb_export_html;
+mod kb_propagation;
 #[cfg(test)]
 mod kb_reimport_mode_tests;
 #[cfg(test)]
@@ -75,6 +76,7 @@ pub use kb::{
     execute_kb_update, execute_kb_vector_search, execute_kb_view_query,
 };
 pub use kb_export_html::execute_kb_export_subgraph_html;
+pub use kb_propagation::{execute_kb_claim_hash, execute_kb_impact, execute_kb_suggestions};
 pub use lsp::{
     execute_lsp_definition, execute_lsp_diagnostics, execute_lsp_document_symbols,
     execute_lsp_hover, execute_lsp_references, execute_lsp_workspace_symbol,

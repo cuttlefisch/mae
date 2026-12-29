@@ -105,6 +105,7 @@ impl Shape {
                 "location",
                 "form",
                 "separator",
+                "claim",
             ],
             Shape::Fields => &[
                 "field",
@@ -234,17 +235,79 @@ pub(crate) fn schema_rows(
             continue;
         };
         let opt = |k: &str| get(k).map(|c| c.text.clone()).filter(|v| !v.is_empty());
+        let location = opt("location");
+        let Some(claim) = claim_cell(get("claim"), &key.text, location.as_deref(), errors) else {
+            continue;
+        };
         out.push(PropertyRow {
             key: key.text.clone(),
             required,
             value,
-            location: opt("location"),
+            location,
             form: opt("form"),
             separator: opt("separator"),
+            claim,
             span,
         });
     }
     out
+}
+
+/// Keys that are never claim-bearing (ADR-127 D2): node fields, and what the
+/// engine itself writes into a drawer (the review trace, access stamps, the
+/// activity hash). Compared ignoring ASCII case, as drawer keys are (D4).
+/// A row that declares one `claim: yes` is [`E::ReservedClaim`]: stamping a
+/// review must never move the hash other notes compare against.
+pub const NEVER_CLAIM_KEYS: &[&str] = &[
+    "id",
+    "custom_id",
+    "kind",
+    "aliases",
+    "link-checked",
+    "last-accessed",
+    "hash",
+];
+
+/// The `claim` cell of a property row: `yes`, `no`, or absent/empty (`no`).
+/// `None` (with an error) for any other text, for `yes` on a key the engine
+/// writes, and for `yes` on a property that is not in the drawer.
+fn claim_cell(
+    cell: Option<&Cell>,
+    key: &str,
+    location: Option<&str>,
+    errors: &mut Vec<DeclError>,
+) -> Option<bool> {
+    let Some(c) = cell else {
+        return Some(false);
+    };
+    match c.text.to_ascii_lowercase().as_str() {
+        "" | "no" => Some(false),
+        "yes"
+            if NEVER_CLAIM_KEYS
+                .iter()
+                .any(|k| k.eq_ignore_ascii_case(key.trim())) =>
+        {
+            errors.push(DeclError::new(
+                E::ReservedClaim,
+                c.span,
+                format!("{key:?} is written by the engine or is a node field, never a claim"),
+            ));
+            None
+        }
+        "yes" if location.is_some_and(|l| !l.eq_ignore_ascii_case("drawer")) => {
+            errors.push(DeclError::new(
+                E::BadClaim,
+                c.span,
+                "only a drawer property is a claim; a table field is body text",
+            ));
+            None
+        }
+        "yes" => Some(true),
+        _ => {
+            errors.push(DeclError::new(E::BadClaim, c.span, "expected yes or no"));
+            None
+        }
+    }
 }
 
 pub(crate) fn labels(t: &RawTable, errors: &mut Vec<DeclError>) -> Vec<Label> {

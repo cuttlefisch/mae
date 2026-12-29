@@ -90,7 +90,7 @@ fn markdown_checkbox_toggle() {
 // --- TODO cycling tests ---
 
 #[test]
-fn todo_cycle_toggles_todo_done() {
+fn todo_cycle_runs_todo_done_none() {
     let mut editor = Editor::new();
     editor.buffers[0].insert_text_at(0, "* TODO Buy milk\n");
     editor.org_todo_cycle();
@@ -102,20 +102,14 @@ fn todo_cycle_toggles_todo_done() {
     editor.org_todo_cycle();
     let line: String = editor.buffers[0].rope().line(0).chars().collect();
     assert!(
-        line.starts_with("* TODO Buy milk"),
-        "DONE should become TODO, got: {line}"
+        line.starts_with("* Buy milk"),
+        "DONE should become no keyword, got: {line}"
     );
-}
-
-#[test]
-fn todo_cycle_never_removes_keyword() {
-    let mut editor = Editor::new();
-    editor.buffers[0].insert_text_at(0, "* DONE task\n");
     editor.org_todo_cycle();
     let line: String = editor.buffers[0].rope().line(0).chars().collect();
     assert!(
-        line.contains("TODO") || line.contains("DONE"),
-        "keyword should never be removed, got: {line}"
+        line.starts_with("* TODO Buy milk"),
+        "no keyword should become TODO, got: {line}"
     );
 }
 
@@ -203,16 +197,16 @@ fn todo_cycle_all_done_updates_cookie() {
 }
 
 #[test]
-fn todo_cycle_done_back_to_todo_decrements_cookie() {
+fn todo_cycle_past_done_drops_the_child_from_the_cookie() {
     let mut editor = Editor::new();
     editor.buffers[0].insert_text_at(0, "* Project [/]\n** DONE Task A\n** TODO Task B\n");
-    // Cycle Task A DONE->TODO
+    // Cycle Task A DONE->none
     editor.window_mgr.focused_window_mut().cursor_row = 1;
     editor.org_todo_cycle();
     let parent: String = editor.buffers[0].rope().line(0).chars().collect();
     assert!(
-        parent.contains("[0/2]"),
-        "Parent cookie should be [0/2], got: {parent}"
+        parent.contains("[0/1]"),
+        "Parent cookie should be [0/1], got: {parent}"
     );
 }
 
