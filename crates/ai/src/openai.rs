@@ -36,16 +36,7 @@ impl OpenAiProvider {
                     "function": {
                         "name": t.name,
                         "description": t.description,
-                        "parameters": {
-                            "type": t.parameters.schema_type,
-                            "properties": t.parameters.properties.iter().map(|(k, v)| {
-                                (k.clone(), json!({
-                                    "type": v.prop_type,
-                                    "description": v.description,
-                                }))
-                            }).collect::<serde_json::Map<String, serde_json::Value>>(),
-                            "required": t.parameters.required,
-                        },
+                        "parameters": t.parameters,
                     }
                 })
             })
@@ -350,6 +341,14 @@ impl AgentProvider for OpenAiProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_tool_schema_reaches_the_wire_whole() {
+        let wire = OpenAiProvider::serialize_tools(&[nested_schema_tool()])[0]["function"]
+            ["parameters"]
+            .clone();
+        assert_nested_schema_intact(&wire);
+    }
     use std::collections::HashMap;
 
     fn sample_tools() -> Vec<ToolDefinition> {

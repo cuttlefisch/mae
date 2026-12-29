@@ -6,6 +6,7 @@ use ratatui::prelude::*;
 use mae_core::wrap::{wrap_cursor_position, wrap_line_display_rows};
 
 use mae_core::render_common::gutter::gutter_width;
+use mae_core::render_common::screen_row::screen_row_of;
 
 /// Compute and set the terminal cursor position for the current mode.
 pub(crate) fn set_cursor(frame: &mut Frame, editor: &Editor, window_area: Rect, cmd_area: Rect) {
@@ -92,23 +93,29 @@ pub(crate) fn set_cursor(frame: &mut Frame, editor: &Editor, window_area: Rect, 
             let show_break_w = editor.show_break.chars().count();
 
             if wrap {
-                // Count display rows consumed by lines before the cursor line.
-                let mut screen_row: u16 = 0;
-                for ln in focused_win.scroll_offset..focused_win.cursor_row {
-                    if ln < focused_buf.line_count() {
-                        let (lt, _) = focused_buf.display_text_and_col(ln, 0);
-                        let rows = wrap_line_display_rows(
-                            &lt,
-                            text_width,
-                            editor.break_indent,
-                            show_break_w,
-                            policy,
-                        );
-                        screen_row += rows as u16;
-                    } else {
-                        screen_row += 1;
+                let rows_of = |ln: usize| {
+                    if ln >= focused_buf.line_count() {
+                        return 1;
                     }
-                }
+                    let (lt, _) = focused_buf.display_text_and_col(ln, 0);
+                    wrap_line_display_rows(
+                        &lt,
+                        text_width,
+                        editor.break_indent,
+                        show_break_w,
+                        policy,
+                    )
+                };
+                // `None`: the line is folded away or scrolled off; no caret.
+                let Some(line_row) = screen_row_of(
+                    focused_buf,
+                    focused_win.scroll_offset,
+                    focused_win.cursor_row,
+                    rows_of,
+                ) else {
+                    return;
+                };
+                let mut screen_row = line_row as u16;
                 // Add wrapped row/col offset within the cursor's own line.
                 let (wrap_row, wrap_col) = wrap_cursor_position(
                     &line_text,
@@ -142,10 +149,15 @@ pub(crate) fn set_cursor(frame: &mut Frame, editor: &Editor, window_area: Rect, 
                     ));
                 }
             } else {
-                let screen_row = focused_win
-                    .cursor_row
-                    .saturating_sub(focused_win.scroll_offset)
-                    as u16;
+                let Some(screen_row) = screen_row_of(
+                    focused_buf,
+                    focused_win.scroll_offset,
+                    focused_win.cursor_row,
+                    |_| 1,
+                ) else {
+                    return;
+                };
+                let screen_row = screen_row as u16;
                 // col_offset is a ROPE column (set from cursor_col during
                 // horizontal-scroll clamping, window.rs) -- remap it to a
                 // DISPLAY column the same way cursor_col was above, so both
@@ -181,4 +193,73 @@ pub(crate) fn inner_rect(area: Rect) -> Rect {
         area.width.saturating_sub(2),
         area.height.saturating_sub(2),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mae_core::Buffer;
+    use ratatui::{backend::TestBackend, Terminal};
+
+    /// Draw the window and place the caret, returning (row the cursor line's
+    /// text was drawn on, caret row).
+    fn drawn_and_caret_rows(editor: &Editor) -> (u16, u16) {
+        let mut term = Terminal::new(TestBackend::new(40, 80)).unwrap();
+        term.draw(|f| {
+            let area = Rect::new(0, 0, 40, 79);
+            let cmd = Rect::new(0, 79, 40, 1);
+            crate::buffer_render::render_window(
+                f,
+                area,
+                &editor.buffers[0],
+                editor.window_mgr.focused_window(),
+                true,
+                editor,
+                None,
+            );
+            set_cursor(f, editor, area, cmd);
+        })
+        .unwrap();
+        let caret = term.get_cursor_position().unwrap();
+        let screen = term.backend().buffer();
+        let drawn = (0..79u16)
+            .find(|&y| {
+                (0..40u16)
+                    .map(|x| screen[(x, y)].symbol())
+                    .collect::<String>()
+                    .contains("TARGET")
+            })
+            .expect("cursor line drawn");
+        (drawn, caret.y)
+    }
+
+    fn folded_editor(wrap: bool, folds: &[(usize, usize)]) -> Editor {
+        let mut buf = Buffer::new();
+        let text: String = (0..60)
+            .map(|i| match i {
+                40 => "TARGET\n".to_string(),
+                // Longer than the window, so wrapping adds rows both inside
+                // and outside the folds.
+                i if i % 3 == 0 => format!("line {i} {}\n", "word ".repeat(12)),
+                i => format!("line {i}\n"),
+            })
+            .collect();
+        buf.insert_text_at(0, &text);
+        buf.folded_ranges.extend_from_slice(folds);
+        let mut editor = Editor::with_buffer(buf);
+        editor.word_wrap = wrap;
+        editor.window_mgr.focused_window_mut().cursor_row = 40;
+        editor
+    }
+
+    #[test]
+    fn caret_row_skips_folded_lines() {
+        for wrap in [false, true] {
+            for folds in [&[(1, 5)][..], &[(1, 12), (15, 30), (50, 55)][..]] {
+                let editor = folded_editor(wrap, folds);
+                let (drawn, caret) = drawn_and_caret_rows(&editor);
+                assert_eq!(caret, drawn, "wrap={wrap} folds={folds:?}");
+            }
+        }
+    }
 }

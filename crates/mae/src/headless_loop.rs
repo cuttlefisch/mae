@@ -209,6 +209,8 @@ pub(crate) async fn run_headless_loop(
     let mut health_check_interval = tokio::time::interval(HEALTH_CHECK_INTERVAL);
     health_check_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
+    let mut shutdown = ShutdownSignal::new()?;
+
     info!("headless event loop started");
 
     loop {
@@ -231,7 +233,7 @@ pub(crate) async fn run_headless_loop(
         tokio::select! {
             biased;
 
-            _ = shutdown_signal() => {
+            _ = shutdown.recv() => {
                 info!("headless: shutdown signal received");
                 editor.running = false;
             }
@@ -425,28 +427,72 @@ pub(crate) async fn run_headless_loop(
     Ok(())
 }
 
-/// Resolves when the process should shut down: SIGTERM (the systemd/launchd
-/// stop signal) or Ctrl-C (local/manual `mae --headless` runs). Unix-only —
-/// gate G3 scopes ADR-055 to Linux + macOS; Windows service-host shutdown is
-/// explicitly out of scope (see issue #386).
+/// The shutdown signals: SIGTERM (the systemd/launchd stop signal) or Ctrl-C
+/// (local/manual `mae --headless` runs). Created once, before the event loop: a
+/// listener only sees signals raised after it exists, so one made per iteration
+/// loses those raised while the loop body runs. Gate G3 scopes ADR-055 to
+/// Linux + macOS; Windows service-host shutdown is out of scope (issue #386).
 #[cfg(unix)]
-async fn shutdown_signal() {
-    use tokio::signal::unix::{signal, SignalKind};
-    let mut sigterm = signal(SignalKind::terminate()).expect("failed to install SIGTERM handler");
-    tokio::select! {
-        _ = sigterm.recv() => {}
-        _ = tokio::signal::ctrl_c() => {}
+struct ShutdownSignal {
+    sigterm: tokio::signal::unix::Signal,
+    sigint: tokio::signal::unix::Signal,
+}
+
+#[cfg(unix)]
+impl ShutdownSignal {
+    fn new() -> io::Result<Self> {
+        use tokio::signal::unix::{signal, SignalKind};
+        Ok(Self {
+            sigterm: signal(SignalKind::terminate())?,
+            sigint: signal(SignalKind::interrupt())?,
+        })
+    }
+
+    async fn recv(&mut self) {
+        tokio::select! {
+            _ = self.sigterm.recv() => {}
+            _ = self.sigint.recv() => {}
+        }
     }
 }
 
-#[cfg(not(unix))]
-async fn shutdown_signal() {
-    let _ = tokio::signal::ctrl_c().await;
+#[cfg(windows)]
+struct ShutdownSignal(tokio::signal::windows::CtrlC);
+
+#[cfg(windows)]
+impl ShutdownSignal {
+    fn new() -> io::Result<Self> {
+        tokio::signal::windows::ctrl_c().map(Self)
+    }
+
+    async fn recv(&mut self) {
+        self.0.recv().await;
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A SIGTERM that arrives while the loop body runs (no `select!` polling the
+    /// listener) must still be seen by the next iteration.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn sigterm_raised_between_polls_is_not_lost() {
+        use std::time::Duration;
+        let mut shutdown = ShutdownSignal::new().expect("signal listener");
+        let first = tokio::time::timeout(Duration::from_millis(10), shutdown.recv()).await;
+        assert!(first.is_err(), "no signal yet");
+        let status = std::process::Command::new("kill")
+            .args(["-TERM", &std::process::id().to_string()])
+            .status()
+            .expect("kill");
+        assert!(status.success());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        tokio::time::timeout(Duration::from_secs(2), shutdown.recv())
+            .await
+            .expect("the signal raised between polls was lost");
+    }
 
     // --- project_hash / stable_socket_path_in (pure, no env/filesystem) ---
 

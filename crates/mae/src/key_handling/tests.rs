@@ -749,3 +749,18 @@ fn an_agent_closing_the_session_buffer_leaves_nothing_to_repeat() {
         assert_eq!(editor.buffers[0].text(), want, "dot: block={block}");
     }
 }
+
+/// Terminals report Shift+Tab as `BackTab` with SHIFT set; bindings store
+/// `BackTab` alone (#570).
+#[test]
+fn shift_tab_from_the_terminal_matches_an_s_tab_binding() {
+    let bound = mae_core::parse_key_seq_spaced("S-Tab");
+    for (code, modifiers) in [
+        (KeyCode::BackTab, KeyModifiers::SHIFT),
+        (KeyCode::BackTab, KeyModifiers::NONE),
+        (KeyCode::Tab, KeyModifiers::SHIFT),
+    ] {
+        let got = super::crossterm_to_keypress(&KeyEvent::new(code, modifiers)).unwrap();
+        assert_eq!(vec![got], bound, "{code:?} {modifiers:?}");
+    }
+}

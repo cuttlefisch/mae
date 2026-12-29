@@ -1287,7 +1287,7 @@ impl OptionRegistry {
                     OptionKind::String, "off", Some("daemon.mode"),
                     &["off", "on-demand", "shared"]),
                 opt!("daemon_enabled", &["daemon-enabled"],
-                    "DEPRECATED alias for daemon_mode: true ⇒ on-demand, false ⇒ off. Prefer daemon_mode.",
+                    "DEPRECATED alias for daemon_mode: true ⇒ on-demand, false ⇒ off. Ignored once daemon_mode is set. Prefer daemon_mode.",
                     OptionKind::Bool, "false", Some("daemon.enabled"), &[]),
                 opt!("daemon_socket", &["daemon-socket"],
                     "Unix socket path for daemon communication (empty = auto: $XDG_RUNTIME_DIR/mae-daemon.sock, matching the daemon's bind path)",

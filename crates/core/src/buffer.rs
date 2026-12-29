@@ -187,6 +187,37 @@ pub struct BufferLocalOptions {
 }
 
 impl BufferLocalOptions {
+    /// The buffer-local override of the option `name` (canonical registry name):
+    /// `None` when the option cannot be set per buffer, `Some(None)` when it
+    /// can but is not overridden here.
+    pub fn get(&self, name: &str) -> Option<Option<String>> {
+        // Destructured so a new field cannot be left out.
+        let Self {
+            word_wrap,
+            line_numbers,
+            relative_line_numbers,
+            break_indent,
+            show_break,
+            heading_scale,
+            link_descriptive,
+            render_markup,
+            inline_images,
+        } = self;
+        let flag = |value: &Option<bool>| value.map(|v| v.to_string());
+        Some(match name {
+            "word_wrap" => flag(word_wrap),
+            "line_numbers" => flag(line_numbers),
+            "relative_line_numbers" => flag(relative_line_numbers),
+            "break_indent" => flag(break_indent),
+            "show_break" => show_break.clone(),
+            "heading_scale" => flag(heading_scale),
+            "link_descriptive" => flag(link_descriptive),
+            "render_markup" => flag(render_markup),
+            "inline_images" => flag(inline_images),
+            _ => return None,
+        })
+    }
+
     /// Merge defaults into this set, only filling in fields that are currently None.
     pub fn apply_defaults(&mut self, defaults: &BufferLocalOptions) {
         if self.word_wrap.is_none() {
