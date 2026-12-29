@@ -10,7 +10,7 @@ ref = "a buffer still visits its path when the file has left the disk"
 [[mutant.edit]]
 file = "crates/core/src/editor/file_ops.rs"
 find = '''let resolved = crate::workspace_trust::resolve(path);'''
-replace = '''let Ok(resolved) = path.canonicalize() else { return None };'''
+replace = '''let resolved = path.canonicalize().unwrap_or_default();'''
 
 [[mutant]]
 id = "editor-reload/selection-stack-survives"
