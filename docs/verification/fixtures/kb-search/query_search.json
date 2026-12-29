@@ -15,6 +15,7 @@
             "excerpt": "Raíz y ramas.",
             "highlight": null,
             "id": "0c000000-0000-4000-8000-000000000001",
+            "served": "working",
             "title": "Árbol de decisiones"
           },
           {
@@ -25,6 +26,7 @@
               "match": "árbol"
             },
             "id": "0c000000-0000-4000-8000-000000000002",
+            "served": "working",
             "title": "Notas"
           },
           {
@@ -35,6 +37,7 @@
               "match": "arbol"
             },
             "id": "0c000000-0000-4000-8000-000000000004",
+            "served": "working",
             "title": "Plain"
           }
         ],
@@ -58,6 +61,7 @@
             "excerpt": "Raíz y ramas.",
             "highlight": null,
             "id": "0c000000-0000-4000-8000-000000000001",
+            "served": "working",
             "title": "Árbol de decisiones"
           },
           {
@@ -68,6 +72,7 @@
               "match": "árbol"
             },
             "id": "0c000000-0000-4000-8000-000000000002",
+            "served": "working",
             "title": "Notas"
           },
           {
@@ -78,6 +83,7 @@
               "match": "arbol"
             },
             "id": "0c000000-0000-4000-8000-000000000004",
+            "served": "working",
             "title": "Plain"
           }
         ],
@@ -101,6 +107,7 @@
             "excerpt": "Raíz y ramas.",
             "highlight": null,
             "id": "0c000000-0000-4000-8000-000000000001",
+            "served": "working",
             "title": "Árbol de decisiones"
           },
           {
@@ -111,6 +118,7 @@
               "match": "árbol"
             },
             "id": "0c000000-0000-4000-8000-000000000002",
+            "served": "working",
             "title": "Notas"
           },
           {
@@ -121,6 +129,7 @@
               "match": "arbol"
             },
             "id": "0c000000-0000-4000-8000-000000000004",
+            "served": "working",
             "title": "Plain"
           }
         ],
@@ -144,6 +153,7 @@
             "excerpt": "Ein Weg.",
             "highlight": null,
             "id": "0c000000-0000-4000-8000-000000000003",
+            "served": "working",
             "title": "Straße"
           }
         ],
@@ -171,6 +181,7 @@
               "match": "needle-word"
             },
             "id": "0c000000-0000-4000-8000-000000000005",
+            "served": "working",
             "title": "Long"
           }
         ],
@@ -196,6 +207,7 @@
             "excerpt": "Raíz y ramas.",
             "highlight": null,
             "id": "0c000000-0000-4000-8000-000000000001",
+            "served": "working",
             "title": "Árbol de decisiones"
           }
         ],
@@ -225,6 +237,7 @@
               "match": "árbol"
             },
             "id": "0c000000-0000-4000-8000-000000000002",
+            "served": "working",
             "title": "Notas"
           }
         ],
@@ -254,6 +267,7 @@
               "match": "arbol"
             },
             "id": "0c000000-0000-4000-8000-000000000004",
+            "served": "working",
             "title": "Plain"
           }
         ],
@@ -281,6 +295,7 @@
               "match": "árbol genealógico"
             },
             "id": "0c000000-0000-4000-8000-000000000002",
+            "served": "working",
             "title": "Notas"
           }
         ],
@@ -308,6 +323,7 @@
               "match": "genealógico"
             },
             "id": "0c000000-0000-4000-8000-000000000002",
+            "served": "working",
             "title": "Notas"
           }
         ],
@@ -331,6 +347,7 @@
             "excerpt": "Un arbol sin tilde.",
             "highlight": null,
             "id": "0c000000-0000-4000-8000-000000000004",
+            "served": "working",
             "title": "Plain"
           }
         ],

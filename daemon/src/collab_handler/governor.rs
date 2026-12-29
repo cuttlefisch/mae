@@ -277,10 +277,9 @@ pub(crate) fn requested_doc(params: &serde_json::Value) -> Option<String> {
 
 /// Why a renewed session may no longer hold KB `kb_id`'s documents, if it may
 /// not: `not_member` (it lost read access), or `published_view_only` (it is now
-/// a reader, ADR-113 Amendment 5, for instance because the renewed sign-in no
-/// longer holds a draft-read group, Amendment 6). A reader is sent no KB
-/// document at all, so every one it holds is closed, as the delivery gate
-/// refuses them.
+/// a reader, ADR-113 Amendment 5; a draft reader is one too, Amendment 9 D5).
+/// A reader is sent no KB document at all, so every one it holds is closed, as
+/// the delivery gate refuses them.
 async fn closed_by_renewal(
     doc_store: &DocStore,
     kb_id: &str,

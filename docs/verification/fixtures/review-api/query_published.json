@@ -59,6 +59,7 @@
             "approval_record": "act",
             "superseded_at": null
           },
+          "served": "published",
           "tags": [],
           "targets": [],
           "targets_truncated": false,
@@ -106,6 +107,7 @@
                 "revision_id": "rv-01a7c2-1",
                 "state": "in_force"
               },
+              "served": "published",
               "tags": [],
               "title": "Purchasing procedure",
               "todo_state": null,

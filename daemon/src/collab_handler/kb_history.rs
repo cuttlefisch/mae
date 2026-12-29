@@ -104,14 +104,8 @@ async fn checkpoint(
             McpError::invalid_params("if_changed", "if_changed is true or false".into())
         })?,
     };
-    gate(
-        doc_store,
-        &kb_id,
-        Caller::keyed(auth_principal),
-        transport,
-        KbOp::Edit,
-    )
-    .await?;
+    let who = (Caller::keyed(auth_principal), transport);
+    gate(doc_store, &kb_id, who, KbOp::Edit, None).await?;
     let summary = Some(format!(
         "named by {}",
         auth_principal.unwrap_or("unauthenticated")
@@ -207,16 +201,39 @@ pub async fn https_read(
     })
 }
 
+/// What [`gate`] established: the KB's body format, which decides where a
+/// version's aliases come from, and whether the caller is a draft reader let
+/// through for an unserved node, which [`confirm`] decides again after the
+/// read.
+struct Opened {
+    body_format: Option<String>,
+    recheck: bool,
+}
+
+/// After the history is read: a draft reader's node, decided again (ADR-113
+/// Amendment 9 D4), so a node that entered into force meanwhile is refused.
+async fn confirm(
+    doc_store: &DocStore,
+    kb_id: &str,
+    node: &str,
+    g: &Opened,
+) -> Result<(), McpError> {
+    if g.recheck && crate::review::served::is_served(doc_store, kb_id, node).await {
+        return Err(super::published_view::refusal(kb_id));
+    }
+    Ok(())
+}
+
 /// What every history method needs: `op` on the KB, and a KB whose content
-/// the daemon can read. An E2E KB's history is client-side (D7). Returns the
-/// KB's body format, which decides where a version's aliases come from.
+/// the daemon can read. An E2E KB's history is client-side (D7). `node`: the
+/// one node the request reads, `None` for the whole KB.
 async fn gate(
     doc_store: &DocStore,
     kb_id: &str,
-    caller: Caller<'_>,
-    transport: Transport,
+    (caller, transport): (Caller<'_>, Transport),
     op: KbOp,
-) -> Result<Option<String>, McpError> {
+    node: Option<&str>,
+) -> Result<Opened, McpError> {
     let coll = load_collection(doc_store, kb_id).await.ok();
     let decision = kb_access_with_coll(
         doc_store,
@@ -233,9 +250,14 @@ async fn gate(
     .map_err(Into::<McpError>::into)?;
     // ADR-113 Amendment 5: history is every version, drafts included, so a
     // reader of a review-enabled KB is refused it, the same for every node.
-    // Here, the gate both surfaces share, so `/ws` and HTTPS answer alike.
-    if super::published_view::is_reader(doc_store, kb_id, caller, transport).await {
-        return Err(super::published_view::refusal(kb_id));
+    // Here, the gate both surfaces share, so `/ws` and HTTPS answer alike. A
+    // draft reader (Amendment 9 D4) reads the history of one unserved node.
+    use super::published_view::Reader;
+    let mut recheck = false;
+    match super::published_view::reader(doc_store, kb_id, caller, transport).await {
+        None => {}
+        Some(Reader::Drafts) if unserved(doc_store, kb_id, node).await => recheck = true,
+        Some(_) => return Err(super::published_view::refusal(kb_id)),
     }
     if let Some(c) = &coll {
         if kb_is_e2e(doc_store, kb_id, c).await {
@@ -244,7 +266,19 @@ async fn gate(
             )));
         }
     }
-    Ok(coll.and_then(|c| c.body_format()))
+    let body_format = coll.and_then(|c| c.body_format());
+    Ok(Opened {
+        body_format,
+        recheck,
+    })
+}
+
+/// Whether the request names one node and that node is unserved.
+async fn unserved(doc_store: &DocStore, kb_id: &str, node: Option<&str>) -> bool {
+    match node {
+        Some(n) => !crate::review::served::is_served(doc_store, kb_id, n).await,
+        None => false,
+    }
 }
 
 fn text(params: &serde_json::Value, key: &str) -> Result<String, McpError> {
@@ -320,11 +354,19 @@ async fn list(
 ) -> Result<serde_json::Value, McpError> {
     let (kb_id, node_id) = (text(params, "kb_id")?, text(params, "node_id")?);
     let (limit, before) = page_params(params)?;
-    gate(doc_store, &kb_id, caller, transport, KbOp::Read).await?;
+    let g = gate(
+        doc_store,
+        &kb_id,
+        (caller, transport),
+        KbOp::Read,
+        Some(&node_id),
+    )
+    .await?;
     let mut page = doc_store
         .history_page(&kb_id, &node_id, before, limit + 1)
         .await
         .map_err(|e| McpError::internal_fault(format!("history of '{node_id}' unreadable: {e}")))?;
+    confirm(doc_store, &kb_id, &node_id, &g).await?;
     let more = page.len() > limit as usize;
     page.truncate(limit as usize);
     let next = page.last().filter(|_| more).map(|l| l.entry.seq);
@@ -391,8 +433,17 @@ async fn get(
         text(params, "node_id")?,
         seq(params, "seq")?,
     );
-    let body_format = gate(doc_store, &kb_id, caller, transport, KbOp::Read).await?;
+    let g = gate(
+        doc_store,
+        &kb_id,
+        (caller, transport),
+        KbOp::Read,
+        Some(&node_id),
+    )
+    .await?;
+    let body_format = g.body_format.clone();
     let h = load(doc_store, &kb_id, &node_id).await?;
+    confirm(doc_store, &kb_id, &node_id, &g).await?;
     let e = version_at(&h, want, "seq")?;
     let mut out = entry_json(e);
     let key = kb_key(doc_store, &kb_id).await?;
@@ -414,8 +465,16 @@ async fn diff(
 ) -> Result<serde_json::Value, McpError> {
     let (kb_id, node_id) = (text(params, "kb_id")?, text(params, "node_id")?);
     let (from, to) = (seq(params, "from")?, seq(params, "to")?);
-    gate(doc_store, &kb_id, caller, transport, KbOp::Read).await?;
+    let g = gate(
+        doc_store,
+        &kb_id,
+        (caller, transport),
+        KbOp::Read,
+        Some(&node_id),
+    )
+    .await?;
     let h = load(doc_store, &kb_id, &node_id).await?;
+    confirm(doc_store, &kb_id, &node_id, &g).await?;
     let hkey = kb_key(doc_store, &kb_id)
         .await?
         .ok_or_else(|| McpError::internal_fault(format!("KB '{kb_id}' has no history key")))?;
@@ -449,7 +508,8 @@ async fn verify(
     params: &serde_json::Value,
 ) -> Result<serde_json::Value, McpError> {
     let kb_id = text(params, "kb_id")?;
-    gate(doc_store, &kb_id, caller, transport, KbOp::Read).await?;
+    let node = params["node_id"].as_str();
+    let g = gate(doc_store, &kb_id, (caller, transport), KbOp::Read, node).await?;
     let unreadable = |e: StorageError| McpError::internal_fault(format!("history unreadable: {e}"));
     let Some(node) = params["node_id"].as_str() else {
         let r = crate::history_verify::verify_kb(doc_store, &kb_id, None)
@@ -469,6 +529,7 @@ async fn verify(
     };
     let key = kb_key(doc_store, &kb_id).await?;
     let h = load(doc_store, &kb_id, node).await?;
+    confirm(doc_store, &kb_id, node, &g).await?;
     let failures: Vec<serde_json::Value> = verify_chain(&kb_id, node, &h, None, key.as_ref())
         .err()
         .map(|e| serde_json::json!({ "node_id": node, "seq": e.seq, "broken": e.broken.as_str() }))
@@ -547,14 +608,8 @@ async fn verified_request(
     (auth_principal, transport): (Option<&str>, Transport),
     params: &serde_json::Value,
 ) -> Result<mae_sync::kb::history::RestoreRequest, McpError> {
-    gate(
-        doc_store,
-        kb_id,
-        Caller::keyed(auth_principal),
-        transport,
-        KbOp::Edit,
-    )
-    .await?;
+    let who = (Caller::keyed(auth_principal), transport);
+    gate(doc_store, kb_id, who, KbOp::Edit, None).await?;
     let coll = load_collection(doc_store, kb_id)
         .await
         .map_err(McpError::from)?;

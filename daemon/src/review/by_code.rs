@@ -4,7 +4,8 @@
 //! The code names its node (a code is never freed, so an old code of a
 //! renumbered node still does), and the node resolves to:
 //! - its revision in force (`view: "in_force"`), for every caller;
-//! - else, for a caller who may read drafts, its working copy
+//! - else, for a caller who may read this node's drafts (anyone but a reader,
+//!   a performer, or a draft reader of an unserved node), its working copy
 //!   (`view: "draft"`, with its open revision if it has one);
 //! - else its last derogated revision (`view: "derogated"`), which is
 //!   published;
@@ -71,7 +72,6 @@ pub(super) async fn by_code(
     })?;
     let rev = rev_param(params)?;
     let caller = Caller::signed_in(who);
-    let drafts = !g.reader(caller) || g.lists_performer(caller);
     let (kb, prefix) = (kb_id.to_string(), prefix.to_string());
     let found = store
         .review_read(move |c| {
@@ -87,6 +87,13 @@ pub(super) async fn by_code(
         .await
         .map_err(storage_fault)?;
     let f = found.ok_or_else(unknown_code)?;
+    // Per node (ADR-113 Amendment 9 D4): a draft reader reads an unserved
+    // node's drafts, and a served node's published revisions only.
+    let served = f
+        .revs
+        .iter()
+        .any(|r| super::SERVED_STATES.contains(&r.state.as_str()));
+    let drafts = g.reads_drafts_of(caller, served) || g.lists_performer(caller);
     let published = |r: &&Revision| PUBLISHED_STATES.contains(&r.state.as_str());
     let (view, pick) = match rev {
         Some(n) => {

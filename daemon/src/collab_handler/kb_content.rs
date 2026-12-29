@@ -299,16 +299,20 @@ pub(super) async fn handle_kb_node_fetch(
 
     // ADR-113 Amendment 5: a reader gets the node's published revision, as
     // `kb/query.get` gives it, and never its document: no state, no
-    // subscription. A node with none answers as a missing one.
-    if super::published_view::is_reader(doc_store, &kb_id, caller, transport).await {
+    // subscription. A node with none answers as a missing one. A draft reader
+    // (Amendment 9) gets an unserved node's working copy the same way: as
+    // `kb/query.get` gives it, never its document.
+    if let Some(kind) = super::published_view::reader(doc_store, &kb_id, caller, transport).await {
         let max = crate::kb_query::KbQueryLimits::default().max_body_bytes;
-        let get = crate::review::published::get;
-        return match get(doc_store, &kb_id, &node_id, auth_principal, max).await {
-            Ok(Some(mut v)) => {
+        let asked = crate::kb_query::Asked::Any;
+        let read = (kind, asked, mae_kb::PropertyEdgeReading::default());
+        let got =
+            crate::kb_query::reader_get(doc_store, &kb_id, &node_id, auth_principal, max, read);
+        return match got.await {
+            Ok(mut v) => {
                 v["published_view_only"] = serde_json::json!(true);
                 JsonRpcResponse::success(id, v)
             }
-            Ok(None) => JsonRpcResponse::error(id, super::published_view::refusal(&kb_id)),
             Err(e) => JsonRpcResponse::error(id, e),
         };
     }
@@ -349,6 +353,7 @@ pub(super) async fn handle_kb_node_fetch(
                     "node_id": node_id,
                     "state": update_to_base64(&state),
                     "sv": update_to_base64(&sv),
+                    "served": "working",
                 }),
             )
         }

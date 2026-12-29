@@ -7,6 +7,11 @@
 //! what they say. So the scan reads in-force revisions only, by their frozen
 //! sources: a draft is never opened, never matched and never counted, and
 //! `total` is the published view's size, not the KB's.
+//!
+//! A draft reader (Amendment 9 D4) is searched over the same revisions, and
+//! over the working copies of the KB's unserved nodes besides, ranked
+//! together: a served node is matched by its published revision only, and
+//! `total` counts the served nodes and the unserved ones.
 
 use mae_kb::text_search::{Candidate, Page, Query};
 use mae_mcp::protocol::McpError;
@@ -17,6 +22,7 @@ use super::published_anchors::verified;
 use super::storage_fault;
 use super::store::{self, Revision};
 use crate::doc_store::DocStore;
+use mae_sync::kb::{KbCollectionDoc, KbNodeDoc};
 
 /// In-force revisions examined per read transaction, so a scan never holds
 /// the review connection for a whole KB. Two under test, so three nodes cross
@@ -31,37 +37,83 @@ pub struct Bounds {
     pub max_scan_nodes: usize,
 }
 
-/// The results for `page`, ranked revisions, each read again from its
-/// frozen source (verified, as the scan verified it) and rendered for its
-/// excerpt. A source that fails verification now is left out, never served.
+/// What a match is of: a served revision, or (for a draft reader) an
+/// unserved node's working copy, by its id.
+enum Found {
+    Revision(Box<Revision>),
+    Working(String),
+}
+
+/// The results for `page`, in its order: each ranked revision read again from
+/// its frozen source (verified, as the scan verified it), each working copy
+/// read again from its document, and rendered for its excerpt. A source that
+/// fails verification now is left out, never served; so is a working copy
+/// whose node became served while the request ran.
 async fn rendered(
     store: &DocStore,
     kb_id: &str,
-    page: Vec<Revision>,
+    page: Vec<Found>,
     q: Query,
 ) -> Result<Vec<Value>, McpError> {
-    let kb = kb_id.to_string();
-    store
+    let (mut revisions, mut working) = (Vec::new(), Vec::new());
+    for (i, f) in page.into_iter().enumerate() {
+        match f {
+            Found::Revision(r) => revisions.push((i, *r)),
+            Found::Working(id) => working.push((i, id)),
+        }
+    }
+    let (kb, pq) = (kb_id.to_string(), q.clone());
+    let mut out = store
         .review_read(move |c| {
             let mut out = Vec::new();
-            for r in &page {
+            for (i, r) in &revisions {
                 let src = store::source(c, &kb, &r.source_sha256)?;
                 let Some(node) = verified(&r.source_sha256, &r.version, src.as_deref()) else {
                     continue;
                 };
                 let page = Page::new(&r.node_id, &node.title, &node.body, &node.tags);
-                let Some(hit) = page.hit(&q, ()) else {
+                let Some(hit) = page.hit(&pq, ()) else {
                     continue;
                 };
                 let mut res = crate::kb_query::search_result(&hit);
                 res.insert("version".into(), json!(r.version));
                 res.insert("revision".into(), revision_summary(r));
-                out.push(Value::Object(res));
+                res.insert("served".into(), json!("published"));
+                out.push((*i, Value::Object(res)));
             }
             Ok(out)
         })
         .await
-        .map_err(storage_fault)
+        .map_err(storage_fault)?;
+    let mut drafts = Vec::new();
+    for (i, id) in working {
+        let Some(doc) = working_doc(store, kb_id, &id).await else {
+            continue;
+        };
+        let page = Page::new(&id, &doc.title(), &doc.body(), &doc.tags());
+        if let Some(hit) = page.hit(&q, ()) {
+            let mut res = crate::kb_query::search_result(&hit);
+            res.insert("served".into(), json!("working"));
+            drafts.push((i, id, Value::Object(res)));
+        }
+    }
+    let ids = drafts.iter().map(|(_, id, _)| id.clone());
+    let open = super::served::still_unserved(store, kb_id, ids).await;
+    out.extend(
+        drafts
+            .into_iter()
+            .filter(|(_, id, _)| open.contains(id))
+            .map(|(i, _, v)| (i, v)),
+    );
+    out.sort_by_key(|(i, _)| *i);
+    Ok(out.into_iter().map(|(_, v)| v).collect())
+}
+
+/// The working copy of `node_id`, when it can be read.
+async fn working_doc(store: &DocStore, kb_id: &str, node_id: &str) -> Option<KbNodeDoc> {
+    let name = mae_sync::kb_node_doc_name(kb_id, node_id);
+    let (state, _) = store.encode_state_and_sv(&name).await.ok()?;
+    KbNodeDoc::from_bytes(&state).ok()
 }
 
 /// Where a scan stands between read transactions.
@@ -72,8 +124,8 @@ struct Scan {
     total: Option<usize>,
     scanned: usize,
     unavailable: usize,
-    /// Matches waiting to be ranked, as their revision records only.
-    cands: Vec<Candidate<Revision>>,
+    /// Matches waiting to be ranked, as their revision records or node ids.
+    cands: Vec<Candidate<Found>>,
     exhausted: bool,
 }
 
@@ -86,16 +138,18 @@ impl Scan {
 
 /// `kb/query.search` with the published view. `None` when the published view
 /// is the working copy (review off, or an E2E KB), which the caller serves.
+/// `drafts`: the caller is a draft reader, also searched over the working
+/// copies of the KB's unserved nodes (Amendment 9 D4).
 pub async fn search(
     store: &DocStore,
     kb_id: &str,
     query: &str,
     bounds: Bounds,
-    principal: Option<&str>,
+    (principal, drafts): (Option<&str>, bool),
 ) -> Result<Option<Value>, McpError> {
-    if published_gate(store, kb_id, principal).await?.is_none() {
+    let Some(g) = published_gate(store, kb_id, principal).await? else {
         return Ok(None);
-    }
+    };
     let query = Query::parse(query);
     let empty = query.terms.is_empty();
     let mut scan = Scan {
@@ -117,6 +171,9 @@ pub async fn search(
             break;
         }
     }
+    if drafts {
+        scan = unserved(store, kb_id, &g.coll, scan).await;
+    }
     let total = scan.total.unwrap_or(0);
     // As the working search: the cap ended the scan with revisions unexamined.
     let truncated = !empty && scan.scanned < total;
@@ -126,7 +183,7 @@ pub async fn search(
     let results = rendered(store, kb_id, ranked.items, scan.query).await?;
     Ok(Some(json!({
         "kb_id": kb_id,
-        "view": "published",
+        "view": if drafts { "drafts" } else { "published" },
         "results": results,
         "matched": ranked.matched,
         "next_offset": ranked.next_offset,
@@ -176,6 +233,44 @@ fn examine(scan: &mut Scan, r: &Revision, src: Option<&[u8]>) {
         return;
     };
     let index = crate::search_index::indexed(&r.kb_id, &node.title, &node.body, &node.tags);
+    let found = Found::Revision(Box::new(r.clone()));
     scan.cands
-        .extend(Candidate::of(&r.node_id, &index, &scan.query, r.clone()));
+        .extend(Candidate::of(&r.node_id, &index, &scan.query, found));
+}
+
+/// For a draft reader, after the served revisions: the working copies of the
+/// collection's unserved nodes, in node-id order, under the scan's remaining
+/// budget, each counted in `total`. With the served set unreadable, none: the
+/// search stays the published view's.
+async fn unserved(store: &DocStore, kb_id: &str, coll: &KbCollectionDoc, mut scan: Scan) -> Scan {
+    let Some(served) = super::served::served_set(store, kb_id).await else {
+        return scan;
+    };
+    let mut open: Vec<String> = coll
+        .list_nodes()
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|id| !served.contains(id))
+        .collect();
+    open.sort();
+    open.dedup();
+    scan.total = Some(scan.total.unwrap_or(0) + open.len());
+    if scan.query.terms.is_empty() {
+        return scan;
+    }
+    for id in open {
+        if scan.scanned >= scan.bounds.max_scan_nodes {
+            break;
+        }
+        scan.scanned += 1;
+        let Some(doc) = working_doc(store, kb_id, &id).await else {
+            continue;
+        };
+        let (title, body, tags) = (doc.title(), doc.body(), doc.tags());
+        let index = crate::search_index::indexed(kb_id, &title, &body, &tags);
+        let found = Found::Working(id.clone());
+        scan.cands
+            .extend(Candidate::of(&id, &index, &scan.query, found));
+    }
+    scan
 }

@@ -66,7 +66,7 @@ pub async fn get(
     };
     let (kb, node) = (kb_id.to_string(), node_id.to_string());
     let in_force = store
-        .review_read(move |c| store::node_revisions_in(c, &kb, &node, &["in_force"]))
+        .review_read(move |c| store::node_revisions_in(c, &kb, &node, super::SERVED_STATES))
         .await
         .map_err(storage_fault)?;
     if let Some(r) = in_force.last() {
@@ -148,6 +148,7 @@ fn entry(r: &Revision, src: Option<&[u8]>, body_format: Option<&str>) -> Value {
     m.insert("id".into(), json!(r.node_id));
     m.insert("version".into(), json!(r.version));
     m.insert("revision".into(), revision_summary(r));
+    m.insert("served".into(), json!("published"));
     Value::Object(m)
 }
 
@@ -165,20 +166,56 @@ pub(super) fn revision_summary(r: &Revision) -> Value {
 
 /// Whether `caller` may download blob `sha` of `kb_id`: always, unless it is
 /// a reader of the KB (ADR-113 Amendment 5), who may download only a blob a
-/// published revision references. A read that fails refuses: fail closed.
+/// published revision references, and a draft reader also one an unserved
+/// node's working copy references (Amendment 9 D4). A read that fails
+/// refuses: fail closed.
 pub async fn reader_may_fetch_blob(
     store: &DocStore,
     kb_id: &str,
     caller: crate::collab_handler::Caller<'_>,
     sha: &str,
 ) -> bool {
-    use crate::collab_handler::published_view::is_reader;
-    if !is_reader(store, kb_id, caller, mae_sync::kb::Transport::Hub).await {
+    use crate::collab_handler::published_view::{reader, Reader};
+    let Some(kind) = reader(store, kb_id, caller, mae_sync::kb::Transport::Hub).await else {
+        return true;
+    };
+    let published = published_blob_set(store, kb_id).await;
+    if published.is_some_and(|set| set.contains(sha)) {
         return true;
     }
-    published_blob_set(store, kb_id)
+    kind == Reader::Drafts && unserved_holds(store, kb_id, sha).await
+}
+
+/// Whether the working copy of an unserved node of `kb_id`'s collection
+/// references blob `sha`, by the map a reader is shown, decided again after
+/// the read. Reads every unserved node's document: a draft reader's download
+/// of a blob no published revision references is the only caller.
+async fn unserved_holds(store: &DocStore, kb_id: &str, sha: &str) -> bool {
+    let Ok(coll) = crate::collab_handler::load_collection(store, kb_id).await else {
+        return false;
+    };
+    let Some(served) = super::served::served_set(store, kb_id).await else {
+        return false;
+    };
+    let mut holders = Vec::new();
+    for (id, _) in coll.list_nodes() {
+        if served.contains(&id) {
+            continue;
+        }
+        let name = mae_sync::kb_node_doc_name(kb_id, &id);
+        let Ok(state) = store.encode_state(&name).await else {
+            continue;
+        };
+        let Ok(doc) = mae_sync::kb::KbNodeDoc::from_bytes(&state) else {
+            continue;
+        };
+        if doc.attachments().values().any(|a| a.sha256 == sha) {
+            holders.push(id);
+        }
+    }
+    !super::served::still_unserved(store, kb_id, holders)
         .await
-        .is_some_and(|set| set.contains(sha))
+        .is_empty()
 }
 
 /// The blobs `kb_id`'s published revisions reference, from the cache while

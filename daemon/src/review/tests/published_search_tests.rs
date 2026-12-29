@@ -149,7 +149,7 @@ async fn bounded(env: &Env, query: &str, limit: usize, max_scan_nodes: usize) ->
         offset: 0,
         max_scan_nodes,
     };
-    search(&env.store, KB, query, b, Some(&env.viewer))
+    search(&env.store, KB, query, b, (Some(&env.viewer), false))
         .await
         .unwrap()
         .unwrap()
@@ -336,10 +336,12 @@ async fn a_stranger_asking_for_the_published_view_is_refused_as_a_non_member() {
     assert_ne!(with, "published_view_only");
 }
 
-/// A member on the draft-read list is no reader: its search stays the
-/// working one. Kills routing every viewer to the published view.
+/// A member on the draft-read list searches the published view and the
+/// working copies of unserved nodes (Amendment 9): the never-approved `n2` by
+/// its draft, the published `n1` by its revision in force only. Kills
+/// dropping the unserved nodes, and searching a served node's working copy.
 #[tokio::test]
-async fn a_draft_reader_gets_the_working_search() {
+async fn a_draft_reader_searches_the_unserved_working_copies() {
     // That estate binds the viewer as a person, whom alone the list may name.
     let env = super::draft_reader_tests::estate().await;
     let named = find(&env, &env.viewer, "draft text", None).await.unwrap();
@@ -352,6 +354,7 @@ async fn a_draft_reader_gets_the_working_search() {
         .await
         .unwrap();
     let r = find(&env, &env.viewer, "draft text", None).await.unwrap();
-    assert_eq!(hits(&r), ["n1", "n2"], "{r}");
-    assert!(r.get("view").is_none(), "{r}");
+    assert_eq!(hits(&r), ["n2"], "{r}");
+    assert_eq!(r["view"], "drafts", "{r}");
+    assert_eq!(r["results"][0]["served"], "working");
 }

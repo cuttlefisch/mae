@@ -50,6 +50,7 @@
     "ID"
   ],
   "schema_v": 2,
+  "served": "working",
   "source_path": "notes/one.org",
   "tags": [],
   "targets": [],

@@ -223,7 +223,7 @@ pub(super) async fn status(
     who: &ValidatedPrincipal,
     params: &Value,
 ) -> Result<Value, McpError> {
-    let (g, performer) = reader_gate(store, kb_id, who).await?;
+    let (g, seen) = reader_gate(store, kb_id, who).await?;
     let node_id = required_str(params, "node_id")?.to_string();
     let NodeRecord {
         revs,
@@ -235,6 +235,20 @@ pub(super) async fn status(
         signed,
         imports,
     } = node_record(store, kb_id, &node_id).await?;
+    // Amendment 9 D4: a draft reader reads an unserved node's whole status; a
+    // performer, any node's without the working copy's fields; any other
+    // reader nothing. `Some(performer)`: the status is served, in that form.
+    let shown = match seen {
+        Seen::Full => Some(false),
+        Seen::Reader { drafts: true, .. } if !served(&revs) => Some(false),
+        Seen::Reader {
+            performer: true, ..
+        } => Some(true),
+        Seen::Reader { .. } => None,
+    };
+    let Some(performer) = shown else {
+        return Err(crate::collab_handler::published_view::refusal(kb_id));
+    };
     if !g.coll.has_node(&node_id) && revs.is_empty() {
         return Err(node_not_in_kb());
     }
@@ -302,22 +316,42 @@ pub(super) async fn status(
     Ok(out)
 }
 
+/// How `status` and `pending` serve a caller [`reader_gate`] let through: not
+/// a reader (everything), or a reader who reviews or approves (`performer`:
+/// the status without the working copy's fields, and every request), reads
+/// drafts (`drafts`, Amendment 9 D4: an unserved node's whole status, and the
+/// requests whose every member is unserved), or both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Seen {
+    Full,
+    Reader { performer: bool, drafts: bool },
+}
+
+/// Whether `revs`, a node's revisions, make it served (Amendment 9 D1).
+fn served(revs: &[Revision]) -> bool {
+    revs.iter()
+        .any(|r| super::SERVED_STATES.contains(&r.state.as_str()))
+}
+
 /// The gate of `status` and `pending`, with ADR-113 Amendment 5's rule: both
 /// carry drafts (the `draft` flag, the open requests), so a reader is refused
-/// them unless it reviews or approves on this KB. `true`: the caller is such
-/// a performer, whose status leaves out the working copy's fields.
+/// them unless it reviews or approves on this KB, or reads drafts (Amendment
+/// 9), and then sees what [`Seen`] says.
 async fn reader_gate(
     store: &DocStore,
     kb_id: &str,
     who: &ValidatedPrincipal,
-) -> Result<(super::Gated, bool), McpError> {
+) -> Result<(super::Gated, Seen), McpError> {
     let g = gate(store, kb_id, Some(&who.principal), true).await?;
-    let reader = g.reader(Caller::signed_in(who));
-    let performer = reader && performs(&g, who);
-    if reader && !performer {
+    let caller = Caller::signed_in(who);
+    if !g.reader(caller) {
+        return Ok((g, Seen::Full));
+    }
+    let (performer, drafts) = (performs(&g, who), g.draft_reader(caller));
+    if !performer && !drafts {
         return Err(crate::collab_handler::published_view::refusal(kb_id));
     }
-    Ok((g, performer))
+    Ok((g, Seen::Reader { performer, drafts }))
 }
 
 /// A reader who is a reviewer or approver of the KB (by member or group).
@@ -334,7 +368,7 @@ pub(super) async fn pending(
     params: &Value,
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
-    let (g, _) = reader_gate(store, kb_id, who).await?;
+    let (g, seen) = reader_gate(store, kb_id, who).await?;
     let labels = super::in_force::Labels::of(&g.coll);
     let after = cursor_position(params)?;
     let limit = page_limit(params, limits)?;
@@ -347,6 +381,16 @@ pub(super) async fn pending(
                 }
             }
             let reqs = store::open_requests(c, &kb, after.unwrap_or(0), limit + 1)?;
+            // A reader who reads drafts and acts on nothing.
+            let drafts_only = seen
+                == Seen::Reader {
+                    performer: false,
+                    drafts: true,
+                };
+            let served = match drafts_only {
+                true => store::served_nodes(c, &kb)?,
+                false => Default::default(),
+            };
             let mut out = Vec::with_capacity(reqs.len());
             for q in reqs {
                 let members = store::request_revisions(c, &q.request_id)?;
@@ -358,7 +402,10 @@ pub(super) async fn pending(
                         Vec::new()
                     });
                 }
-                out.push((q, members, lowering));
+                // A draft reader: only a request whose every member is unserved
+                // (the request still moves the page, so paging is unchanged).
+                let shown = !drafts_only || members.iter().all(|m| !served.contains(&m.node_id));
+                out.push((q, members, lowering, shown));
             }
             Ok(Some(out))
         })
@@ -371,7 +418,8 @@ pub(super) async fn pending(
     let page = &page[..page.len().min(limit)];
     let requests: Vec<Value> = page
         .iter()
-        .map(|(q, members, lowering)| {
+        .filter(|(_, _, _, shown)| *shown)
+        .map(|(q, members, lowering, _)| {
             let waiting: Vec<Value> = members
                 .iter()
                 .zip(lowering)
@@ -402,7 +450,7 @@ pub(super) async fn pending(
         })
         .collect();
     let next = more
-        .then(|| page.last().map(|(q, _, _)| q.ord.to_string()))
+        .then(|| page.last().map(|(q, _, _, _)| q.ord.to_string()))
         .flatten();
     Ok(json!({ "kb_id": kb_id, "requests": requests, "next_cursor": next }))
 }
@@ -556,8 +604,9 @@ pub(super) async fn revisions(
         ..
     } = node_record(store, kb_id, &node_id).await?;
     // ADR-113 Amendment 5: a reader sees published revisions only, and a node
-    // with none answers as a missing one.
-    let reader = g.reader(caller) && !g.lists_performer(caller);
+    // with none answers as a missing one. A draft reader sees every revision
+    // of an unserved node (Amendment 9 D4).
+    let reader = !g.reads_drafts_of(caller, served(&revs)) && !g.lists_performer(caller);
     if reader {
         revs.retain(|r| super::PUBLISHED_STATES.contains(&r.state.as_str()));
     }
@@ -588,13 +637,23 @@ pub(super) async fn get_revision(
     let revision_id = required_str(params, "revision")?;
     let named_node = optional_str(params, "node_id")?;
     if g.reader(caller) && !g.lists_performer(caller) {
-        // ADR-113 Amendment 5: a draft's revision answers as an unknown one.
+        // ADR-113 Amendment 5: a draft's revision answers as an unknown one,
+        // except to a draft reader, for a node that is unserved (Amendment 9).
         let (kb, id) = (kb_id.to_string(), revision_id.to_string());
-        let state = store
-            .review_read(move |c| Ok(store::revision(c, &kb, &id)?.map(|r| r.state)))
+        let found = store
+            .review_read(move |c| {
+                let Some(r) = store::revision(c, &kb, &id)? else {
+                    return Ok(None);
+                };
+                let served = store::node_served(c, &kb, &r.node_id)?;
+                Ok(Some((r.state, served)))
+            })
             .await
             .map_err(storage_fault)?;
-        if !state.is_some_and(|s| super::PUBLISHED_STATES.contains(&s.as_str())) {
+        let shown = found.is_some_and(|(state, served)| {
+            super::PUBLISHED_STATES.contains(&state.as_str()) || g.reads_drafts_of(caller, served)
+        });
+        if !shown {
             return Err(McpError::unknown_revision(
                 "no such revision in this KB".into(),
             ));

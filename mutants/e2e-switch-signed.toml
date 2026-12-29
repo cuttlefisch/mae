@@ -176,10 +176,10 @@ ref = "#1111 review: the unsigned flag never makes a viewer a full member"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/published_view.rs"
 find = '''    if doc_store.signed_e2e(kb_id, &coll).await {
-        return false;
+        return None;
     }'''
 replace = '''    if kb_is_e2e(doc_store, kb_id, &coll).await {
-        return false;
+        return None;
     }'''
 
 [[mutant]]

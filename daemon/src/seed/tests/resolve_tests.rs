@@ -74,19 +74,20 @@ async fn two_kbs() -> (std::sync::Arc<DocStore>, std::sync::Arc<Identity>, Ident
 }
 
 /// A node's own id resolves to itself with no anchor; a headline id to the
-/// node holding it, with the id as `anchor`; nothing else is in the answer.
+/// node holding it, with the id as `anchor`; nothing else is in the answer
+/// but `served`, the copy it names (ADR-113 Amendment 9 D3).
 /// Kills: the anchor dropped from the answer (`anchor-dropped`).
 #[tokio::test]
 async fn an_id_resolves_to_its_node_and_a_headline_id_to_the_node_holding_it() {
     let (store, owner, _) = two_kbs().await;
     assert_eq!(
         resolve(&store, &owner, KB, A).await.unwrap(),
-        json!({"node_id": A, "anchor": null})
+        json!({"node_id": A, "anchor": null, "served": "working"})
     );
     for step in ["step:1", "step:2"] {
         assert_eq!(
             resolve(&store, &owner, KB, step).await.unwrap(),
-            json!({"node_id": A, "anchor": step})
+            json!({"node_id": A, "anchor": step, "served": "working"})
         );
     }
     let e = resolve(&store, &owner, KB, "nothing:here")
@@ -132,7 +133,10 @@ async fn missing_and_forbidden_ids_are_one_answer() {
     assert_eq!(bytes(&held, "secret:1"), bytes(&none, "nothing:here"));
     // Its owner resolves it.
     let mine = resolve(&store, &stranger, OTHER, "secret:1").await.unwrap();
-    assert_eq!(mine, json!({"node_id": C, "anchor": "secret:1"}));
+    assert_eq!(
+        mine,
+        json!({"node_id": C, "anchor": "secret:1", "served": "working"})
+    );
 
     let fixture = json!({
         "description": "kb/query.resolve {kb_id, node_id} in the working view (a KB with review off, \

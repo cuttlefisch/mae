@@ -299,7 +299,8 @@ pub struct Policy {
     /// Who may approve, put into force, derogate and withdraw an approval
     /// (D3, C2). Empty: nobody (fail-closed).
     pub approvers: Vec<Performer>,
-    /// Amendment 6: who reads this KB's drafts below the editor role.
+    /// Amendment 6: who reads this KB's drafts below the editor role; since
+    /// Amendment 9, the working copy of its unserved nodes only.
     /// A directory group (G2), or on a personal KB a member bound as a
     /// person. Empty: nobody.
     pub draft_readers: Vec<Performer>,
@@ -331,9 +332,10 @@ pub struct Policy {
 }
 
 impl Policy {
-    /// Amendment 6, G3: `caller` is on this KB's draft-read list, by name or
-    /// by a group its sign-in holds, so it is no reader (P1) whatever its role
-    /// below editor. No principal, no grant: a group alone names nobody.
+    /// Amendment 6 G1, as Amendment 9 D2 narrows it: `caller` is on this KB's
+    /// draft-read list, by name or by a group its sign-in holds, so it reads
+    /// the working copy of the KB's unserved nodes. No principal, no grant: a
+    /// group alone names nobody.
     pub(crate) fn reads_drafts(&self, caller: Caller<'_>) -> bool {
         let Some(p) = caller.principal else {
             return false;
@@ -641,6 +643,37 @@ pub(crate) fn in_force_count(
     stmt.bind((1, kb_id))?;
     stmt.next()?;
     Ok(usize::try_from(stmt.read::<i64, _>(0)?).unwrap_or(0))
+}
+
+/// The nodes of `kb_id` holding a revision in a served state (Amendment 9
+/// D1): every node a draft reader reads as published only.
+pub(crate) fn served_nodes(
+    conn: &sqlite::Connection,
+    kb_id: &str,
+) -> Result<std::collections::BTreeSet<String>, StorageError> {
+    let states = super::SERVED_STATES
+        .iter()
+        .map(|s| format!("'{s}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut stmt = conn.prepare(format!(
+        "SELECT DISTINCT node_id FROM kb_review_revisions WHERE kb_id = ?1 AND state IN ({states})"
+    ))?;
+    stmt.bind((1, kb_id))?;
+    let mut out = std::collections::BTreeSet::new();
+    while let sqlite::State::Row = stmt.next()? {
+        out.insert(stmt.read::<String, _>(0)?);
+    }
+    Ok(out)
+}
+
+/// Whether `node_id` of `kb_id` holds a revision in a served state.
+pub(crate) fn node_served(
+    conn: &sqlite::Connection,
+    kb_id: &str,
+    node_id: &str,
+) -> Result<bool, StorageError> {
+    Ok(!node_revisions_in(conn, kb_id, node_id, super::SERVED_STATES)?.is_empty())
 }
 
 /// A request's member revisions, in request order.

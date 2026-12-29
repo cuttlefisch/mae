@@ -387,8 +387,8 @@ filter = "test(the_published_view_is_the_in_force_revision_and_nothing_else)"
 ref = "D5: an approved revision is published only once in force"
 [[mutant.edit]]
 file = "daemon/src/review/published.rs"
-find = '''&node, &["in_force"]))'''
-replace = '''&node, &["in_force", "approved"]))'''
+find = '''store::node_revisions_in(c, &kb, &node, super::SERVED_STATES))'''
+replace = '''store::node_revisions_in(c, &kb, &node, &["in_force", "approved"]))'''
 
 [[mutant]]
 id = "daemon-review-pr5/published-list-any-state"

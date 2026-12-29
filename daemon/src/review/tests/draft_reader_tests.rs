@@ -1,11 +1,13 @@
-//! ADR-113 Amendment 6: the draft-read grant. One viewer on one
-//! review-enabled KB, holding a published node with a newer draft (`n1`) and
-//! a node never approved (`n2`), is a reader, then a draft reader once the
-//! owner names it on `draft_readers`, then a reader again once it is taken
-//! off. Only the list changes between the phases, so each surface's answer
-//! moves with the list and nothing else. Writes stay refused throughout. A
-//! named entry is a bound person; a group entry is read from the caller's
-//! sign-in at each read (owner, 2026-12-07), so it follows the directory.
+//! ADR-113 Amendment 6: the draft-read grant, as Amendment 9 decides it per
+//! node. One viewer on one review-enabled KB, holding a published node with a
+//! newer draft (`n1`) and a node never approved (`n2`, with an attachment of
+//! its own), is a reader, then a draft reader once the owner names it on
+//! `draft_readers`, then a reader again once it is taken off. Only the list
+//! changes between the phases, so each surface's answer about `n2` moves with
+//! the list and nothing else, and `n1` stays published throughout. Writes
+//! stay refused. A named entry is a bound person; a group entry is read from
+//! the caller's sign-in at each read (owner, 2026-12-07), so it follows the
+//! directory. `draft_reader_node_tests` holds the per-node attacker cases.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -24,6 +26,28 @@ const DRAFT: &str = "Draft text only a draft reader sees";
 /// The KB, with the viewer bound as a person (who alone may be named).
 pub(super) async fn estate() -> Env {
     let env = env().await;
+    bind_viewer(&env).await;
+    policy(&env, json!({})).await;
+    let rq = approved(&env, &["n1"]).await;
+    into_force(&env, &rq).await;
+    retitle(&env, "n1", DRAFT).await;
+    retitle(&env, "n2", DRAFT).await;
+    let pic = mae_sync::kb::AttachmentRef::new(draft_blob(), 10, "image/png").unwrap();
+    let editor = env.editor.clone();
+    edit_with(&env.store, KB, "n2", &editor, |d| {
+        d.set_attachment("fig.png", &pic).unwrap()
+    })
+    .await;
+    env
+}
+
+/// The blob only `n2`, never approved, references.
+fn draft_blob() -> String {
+    hex::encode([9u8; 32])
+}
+
+/// The viewer bound as a person, who alone may be named on a list.
+pub(super) async fn bind_viewer(env: &Env) {
     let table = BindingStore::open_memory().unwrap();
     let cli = Actor::Cli {
         os_user: "test".into(),
@@ -48,12 +72,6 @@ pub(super) async fn estate() -> Env {
         )
         .unwrap();
     env.store.set_bindings(Arc::new(table));
-    policy(&env, json!({})).await;
-    let rq = approved(&env, &["n1"]).await;
-    into_force(&env, &rq).await;
-    retitle(&env, "n1", DRAFT).await;
-    retitle(&env, "n2", DRAFT).await;
-    env
 }
 
 async fn draft_readers(env: &Env, list: Value) -> Result<Value, McpError> {
@@ -86,7 +104,7 @@ struct Seen {
     get_n2: Result<String, String>,
     status_has_draft_flag: bool,
     joins_published_only: bool,
-    fetch_n1: Value,
+    fetch_n2: Value,
     draft_blob: bool,
 }
 
@@ -95,29 +113,28 @@ async fn seen(env: &Env) -> Seen {
     let n = |id: &str| json!({"kb_id": KB, "node_id": id});
     let get = |id: &'static str| call(env, v, "kb/query.get", n(id));
     let title = |r: Result<Value, McpError>| r.map(|x| x["title"].as_str().unwrap().to_string());
-    let status = call(env, v, "kb/review.status", n("n1")).await;
+    let status = call(env, v, "kb/review.status", n("n2")).await;
     let join = collab(env, v, "kb/join", json!({"kb_id": KB})).await;
-    let fetch = collab(env, v, "kb/node_fetch", n("n1")).await;
-    let unpublished = hex::encode([9u8; 32]);
+    let fetch = collab(env, v, "kb/node_fetch", n("n2")).await;
     Seen {
         get_n1: title(get("n1").await).unwrap(),
         get_n2: title(get("n2").await).map_err(|e| kind(&e)),
         status_has_draft_flag: status.is_ok_and(|s| s["draft"].is_boolean()),
         joins_published_only: join["result"]["published_view_only"] == true,
-        fetch_n1: fetch["result"].clone(),
+        fetch_n2: fetch,
         draft_blob: crate::review::published::reader_may_fetch_blob(
             &env.store,
             KB,
             crate::collab_handler::Caller::keyed(Some(v)),
-            &unpublished,
+            &draft_blob(),
         )
         .await,
     }
 }
 
 /// The grant, on and off again, on every surface the rule decides. Kills
-/// ignoring the list in `published_view::is_reader` (query, join, fetch,
-/// blobs) or in `Gated::reader` (review status), and dropping it on write.
+/// ignoring the list in `published_view::reader` (query, fetch, blobs) or in
+/// `Gated::draft_reader` (review status), and dropping it on write.
 #[tokio::test]
 async fn the_list_alone_turns_a_reader_into_a_draft_reader_and_back() {
     let env = estate().await;
@@ -126,7 +143,11 @@ async fn the_list_alone_turns_a_reader_into_a_draft_reader_and_back() {
     assert_eq!(reader.get_n2, Err("node_not_in_kb".into()));
     assert!(!reader.status_has_draft_flag);
     assert!(reader.joins_published_only);
-    assert_eq!(reader.fetch_n1["published_view_only"], true);
+    let fetched = &reader.fetch_n2;
+    assert_eq!(
+        fetched["error"]["data"]["kind"], "node_not_in_kb",
+        "{fetched}"
+    );
     assert!(!reader.draft_blob);
 
     let set = draft_readers(&env, json!([{"member": env.viewer}]))
@@ -144,8 +165,8 @@ async fn the_list_alone_turns_a_reader_into_a_draft_reader_and_back() {
     );
     let granted = seen(&env).await;
     assert_eq!(
-        granted.get_n1, DRAFT,
-        "the working copy, not the published one"
+        granted.get_n1, "Approved n1",
+        "a node in force: the published copy, never its working one"
     );
     assert_eq!(
         granted.get_n2,
@@ -153,12 +174,10 @@ async fn the_list_alone_turns_a_reader_into_a_draft_reader_and_back() {
         "a node never approved"
     );
     assert!(granted.status_has_draft_flag);
-    assert!(!granted.joins_published_only);
-    assert_ne!(
-        granted.fetch_n1["published_view_only"], true,
-        "{}",
-        granted.fetch_n1
-    );
+    assert!(granted.joins_published_only, "no CRDT to a draft reader");
+    let fetched = &granted.fetch_n2["result"];
+    assert_eq!(fetched["title"], DRAFT, "{fetched}");
+    assert!(fetched.get("state").is_none(), "{fetched}");
     assert!(granted.draft_blob);
 
     draft_readers(&env, json!([])).await.unwrap();
@@ -169,6 +188,7 @@ async fn the_list_alone_turns_a_reader_into_a_draft_reader_and_back() {
     );
     assert_eq!(again.get_n2, Err("node_not_in_kb".into()));
     assert!(!again.status_has_draft_flag && again.joins_published_only && !again.draft_blob);
+    assert_eq!(again.fetch_n2["error"]["data"]["kind"], "node_not_in_kb");
 }
 
 /// A client opens a document link published-first (Q6): asked for the
@@ -297,13 +317,13 @@ async fn seen_as(
     env: &Env,
     who: &ValidatedPrincipal,
 ) -> (String, Result<String, String>, bool, bool) {
-    let n1 = json!({"kb_id": KB, "node_id": "n1"});
-    let status = crate::review::dispatch("kb/review.status", &n1, &env.store, who, limits()).await;
+    let n2 = json!({"kb_id": KB, "node_id": "n2"});
+    let status = crate::review::dispatch("kb/review.status", &n2, &env.store, who, limits()).await;
     let blob = crate::review::published::reader_may_fetch_blob(
         &env.store,
         KB,
         crate::collab_handler::Caller::signed_in(who),
-        &hex::encode([9u8; 32]),
+        &draft_blob(),
     )
     .await;
     (
@@ -330,18 +350,25 @@ async fn a_group_grant_follows_the_sign_in() {
 
     let holds = signed_in(&env.viewer, &["staff", GROUP], PrincipalKind::Person);
     let (n1, n2, flag, blob) = seen_as(&env, &holds).await;
-    assert_eq!(n1, DRAFT);
+    assert_eq!(n1, "Approved n1", "in force: published, grant or not");
     assert_eq!(n2, Ok(DRAFT.to_string()));
     assert!(flag && blob, "every surface moves with the group");
 
     let removed = signed_in(&env.viewer, &["staff"], PrincipalKind::Person);
     let (n1, n2, flag, blob) = seen_as(&env, &removed).await;
-    assert_eq!(n1, "Approved n1", "out of the group: published again");
-    assert_eq!(n2, Err("node_not_in_kb".into()));
+    assert_eq!(n1, "Approved n1");
+    assert_eq!(
+        n2,
+        Err("node_not_in_kb".into()),
+        "out of the group: no draft"
+    );
     assert!(!flag && !blob);
 
     let no_sign_in = person(&env.viewer);
-    assert_eq!(seen_as(&env, &no_sign_in).await.0, "Approved n1");
+    assert_eq!(
+        seen_as(&env, &no_sign_in).await.1,
+        Err("node_not_in_kb".into())
+    );
 }
 
 /// A group grants nothing beyond the KB whose list names it: the same caller,
@@ -393,8 +420,9 @@ async fn collab_in(env: &Env, groups: &[String], method: &str, params: Value) ->
 }
 
 /// A sync session decides a group grant against its own sign-in's groups, on
-/// the join, the node fetch and the queries it carries. Kills a session path
-/// that drops the groups (`kb/join`, `kb/node_fetch`, `kb/query` over collab).
+/// the node fetch and the queries it carries; its join is a reader's either
+/// way (Amendment 9 D5). Kills a session path that drops the groups
+/// (`kb/node_fetch`, `kb/query` over collab).
 #[tokio::test]
 async fn a_sync_session_reads_drafts_by_its_sign_in_groups() {
     let env = estate().await;
@@ -407,35 +435,29 @@ async fn a_sync_session_reads_drafts_by_its_sign_in_groups() {
         (vec!["staff".to_string()], false),
     ] {
         let join = collab_in(&env, &groups, "kb/join", json!({"kb_id": KB})).await;
-        let fetch = collab_in(&env, &groups, "kb/node_fetch", n("n1")).await;
+        let fetch = collab_in(&env, &groups, "kb/node_fetch", n("n2")).await;
         let get = collab_in(&env, &groups, "kb/query.get", n("n2")).await;
         assert_eq!(
-            join["result"]["published_view_only"] == true,
-            !draft,
+            join["result"]["published_view_only"], true,
             "{groups:?}: {join}"
         );
-        assert_eq!(
-            fetch["result"]["published_view_only"] == true,
-            !draft,
-            "{groups:?}: {fetch}"
-        );
         if draft {
+            assert_eq!(fetch["result"]["title"], DRAFT, "{fetch}");
             assert_eq!(get["result"]["title"], DRAFT, "{get}");
         } else {
+            assert_eq!(fetch["error"]["data"]["kind"], "node_not_in_kb", "{fetch}");
             assert_eq!(get["error"]["data"]["kind"], "node_not_in_kb", "{get}");
         }
     }
 }
 
-/// A renewal whose sign-in no longer holds the group (the directory removed
-/// the person) ends draft reading on the session at once: the delivery gate
-/// does not reuse the decision it cached under the old groups, and the
-/// re-authorization closes every document of the KB `published_view_only`.
-/// With the group still held, nothing closes. Kills leaving the groups
-/// version out of the gate's cache key, and a re-authorization that checks
-/// membership only.
+/// A sync session holds no KB document of a KB its caller reads drafts of
+/// (Amendment 9 D5), whether its sign-in holds the group or not: the delivery
+/// gate refuses each delivery `published_view_only`, and re-authorization
+/// closes the collection and every node document. Kills a draft reader's
+/// session given the working copies by CRDT.
 #[tokio::test]
-async fn a_renewal_without_the_group_closes_the_drafts() {
+async fn a_draft_readers_session_holds_no_kb_document() {
     use crate::collab_handler::delivery_gate::DeliveryGate;
     use crate::collab_handler::governor::{self, SessionGovernor};
     use crate::collab_handler::Caller;
@@ -446,12 +468,6 @@ async fn a_renewal_without_the_group_closes_the_drafts() {
     let (gov, handle) = governor::governor(0, u64::MAX, vec![GROUP.to_string()]);
     let mut gate = DeliveryGate::new(Some(&env.viewer), mae_sync::kb::Transport::Hub)
         .with_groups(Some(gov.groups_cell()));
-    assert_eq!(
-        gate.refusal(&env.store, KB).await,
-        None,
-        "a draft reader now"
-    );
-
     let open = || -> HashSet<String> {
         [
             format!("kbc:{KB}"),
@@ -477,24 +493,22 @@ async fn a_renewal_without_the_group_closes_the_drafts() {
             (lost, d)
         }
     };
-    let (lost, kept) = reauthorize(&mut open()).await;
-    assert!(lost.is_empty(), "still holds the group: {lost:?}");
-    assert_eq!(kept, open());
-
-    handle.set_groups(vec!["staff".to_string()]);
-    assert_eq!(
-        gate.refusal(&env.store, KB).await,
-        Some("published_view_only"),
-        "the decision cached under the old groups is made again"
-    );
-    let (lost, kept) = reauthorize(&mut open()).await;
-    assert!(kept.is_empty(), "{kept:?}");
-    assert_eq!(lost.len(), 3);
-    assert!(
-        lost.iter()
-            .all(|(_, kb, why)| kb == KB && *why == "published_view_only"),
-        "{lost:?}"
-    );
+    for groups in [vec![GROUP.to_string()], vec!["staff".to_string()]] {
+        handle.set_groups(groups.clone());
+        assert_eq!(
+            gate.refusal(&env.store, KB).await,
+            Some("published_view_only"),
+            "{groups:?}"
+        );
+        let (lost, kept) = reauthorize(&mut open()).await;
+        assert!(kept.is_empty(), "{groups:?}: {kept:?}");
+        assert_eq!(lost.len(), 3);
+        assert!(
+            lost.iter()
+                .all(|(_, kb, why)| kb == KB && *why == "published_view_only"),
+            "{lost:?}"
+        );
+    }
 }
 
 /// A service account (an IdP account not flagged a person) in a listed group
@@ -517,7 +531,7 @@ async fn a_service_account_in_a_listed_group_reads_drafts_and_never_acts() {
     );
 
     let (n1, n2, flag, blob) = seen_as(&env, &svc).await;
-    assert_eq!(n1, DRAFT);
+    assert_eq!(n1, "Approved n1");
     assert_eq!(n2, Ok(DRAFT.to_string()));
     assert!(
         flag && blob,

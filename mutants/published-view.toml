@@ -10,10 +10,10 @@ filter = "test(a_reader_joins_without_any_document)"
 ref = "P1: a reader is recognised"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/published_view.rs"
-find = '''    published_only(doc_store, kb_id, caller).await
+find = '''    reader_by_policy(doc_store, kb_id, caller).await
 }'''
-replace = '''    let _ = published_only(doc_store, kb_id, caller).await;
-    false
+replace = '''    let _ = reader_by_policy(doc_store, kb_id, caller).await;
+    None
 }'''
 
 [[mutant]]
@@ -57,8 +57,8 @@ filter = "test(a_reader_fetches_the_published_revision_only)"
 ref = "P4: node_fetch serves a reader the published revision"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/kb_content.rs"
-find = '''    if super::published_view::is_reader(doc_store, &kb_id, caller, transport).await {'''
-replace = '''    if false && super::published_view::is_reader(doc_store, &kb_id, caller, transport).await {'''
+find = '''    if let Some(kind) = super::published_view::reader(doc_store, &kb_id, caller, transport).await {'''
+replace = '''    if let Some(kind) = super::published_view::reader(doc_store, &kb_id, caller, transport).await.filter(|_| false) {'''
 
 [[mutant]]
 id = "published-view/history-served"
@@ -68,8 +68,8 @@ filter = "test(a_reader_is_refused_history)"
 ref = "P4: history is refused to a reader"
 [[mutant.edit]]
 file = "daemon/src/collab_handler/kb_history.rs"
-find = '''    if super::published_view::is_reader(doc_store, kb_id, caller, transport).await {'''
-replace = '''    if false && super::published_view::is_reader(doc_store, kb_id, caller, transport).await {'''
+find = '''        Some(_) => return Err(super::published_view::refusal(kb_id)),'''
+replace = '''        Some(_) => {}'''
 
 [[mutant]]
 id = "published-view/query-working"
@@ -79,8 +79,8 @@ filter = "test(a_reader_queries_the_published_view_only)"
 ref = "P4: kb/query serves a reader the published view"
 [[mutant.edit]]
 file = "daemon/src/kb_query.rs"
-find = '''        if collab_handler::published_view::is_reader(doc_store, &kb_id, caller, Transport::Hub)'''
-replace = '''        if false && collab_handler::published_view::is_reader(doc_store, &kb_id, caller, Transport::Hub)'''
+find = '''        collab_handler::published_view::reader(doc_store, &kb_id, caller, Transport::Hub).await;'''
+replace = '''        collab_handler::published_view::reader(doc_store, &kb_id, caller, Transport::Hub).await.filter(|_| false);'''
 
 [[mutant]]
 id = "published-view/working-view-served"
@@ -90,8 +90,8 @@ filter = "test(a_reader_queries_the_published_view_only)"
 ref = "P4: view working is refused to a reader"
 [[mutant.edit]]
 file = "daemon/src/kb_query.rs"
-find = '''        "kb/query.get" | "kb/query.resolve" | "kb/query.list" | "kb/query.search" if working => {'''
-replace = '''        "kb/query.get" | "kb/query.resolve" | "kb/query.list" | "kb/query.search" if working && false => {'''
+find = '''            if working && !per_node =>'''
+replace = '''            if working && !per_node && false =>'''
 
 [[mutant]]
 id = "published-view/derived-served"
@@ -123,8 +123,8 @@ filter = "test(a_reader_gets_only_published_revisions_by_id)"
 ref = "P4: a draft's revision answers as unknown"
 [[mutant.edit]]
 file = "daemon/src/review/reads.rs"
-find = '''        if !state.is_some_and(|s| super::PUBLISHED_STATES.contains(&s.as_str())) {'''
-replace = '''        if state.is_none() {'''
+find = '''        if !shown {'''
+replace = '''        if !shown && false {'''
 
 [[mutant]]
 id = "published-view/status-served"
@@ -134,8 +134,8 @@ filter = "test(review_reads_serve_a_reader_only_as_a_performer)"
 ref = "P4: status's draft flag is refused to a reader"
 [[mutant.edit]]
 file = "daemon/src/review/reads.rs"
-find = '''    if reader && !performer {'''
-replace = '''    if false && reader && !performer {'''
+find = '''    if !performer && !drafts {'''
+replace = '''    if false && !performer && !drafts {'''
 
 [[mutant]]
 id = "published-view/performer-sees-draft"
@@ -156,8 +156,11 @@ filter = "test(review_reads_serve_a_reader_only_as_a_performer)"
 ref = "P4: open requests are refused to a non-performer reader"
 [[mutant.edit]]
 file = "daemon/src/review/reads.rs"
-find = '''    let (g, _) = reader_gate(store, kb_id, who).await?;'''
-replace = '''    let g = gate(store, kb_id, Some(&who.principal), true).await?;'''
+find = '''    let (g, seen) = reader_gate(store, kb_id, who).await?;
+    let labels'''
+replace = '''    let g = gate(store, kb_id, Some(&who.principal), true).await?;
+    let seen = Seen::Full;
+    let labels'''
 
 [[mutant]]
 id = "published-view/draft-blob-served"
@@ -167,8 +170,8 @@ filter = "test(a_reader_fetches_only_published_blobs)"
 ref = "P4: a reader fetches only published blobs"
 [[mutant.edit]]
 file = "daemon/src/review/published.rs"
-find = '''    if !is_reader(store, kb_id, caller, mae_sync::kb::Transport::Hub).await {'''
-replace = '''    if true || !is_reader(store, kb_id, caller, mae_sync::kb::Transport::Hub).await {'''
+find = '''    let Some(kind) = reader(store, kb_id, caller, mae_sync::kb::Transport::Hub).await else {'''
+replace = '''    let Some(kind) = reader(store, kb_id, caller, mae_sync::kb::Transport::Hub).await.filter(|_| false) else {'''
 
 [[mutant]]
 id = "published-view/delivery-not-closed"
@@ -257,8 +260,8 @@ filter = "test(a_group_performer_reads_the_revision_it_is_asked_to_act_on)"
 ref = "A6: a group-listed performer lists the revisions it acts on"
 [[mutant.edit]]
 file = "daemon/src/review/reads.rs"
-find = '''    let reader = g.reader(caller) && !g.lists_performer(caller);'''
-replace = '''    let reader = g.reader(caller);'''
+find = '''    let reader = !g.reads_drafts_of(caller, served(&revs)) && !g.lists_performer(caller);'''
+replace = '''    let reader = !g.reads_drafts_of(caller, served(&revs));'''
 
 [[mutant]]
 id = "published-view/group-performer-by-id"

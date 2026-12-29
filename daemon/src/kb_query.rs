@@ -119,10 +119,13 @@ fn targets(edges: &[Edge]) -> Vec<String> {
         .collect()
 }
 
+#[path = "kb_query_drafts.rs"]
+mod drafts;
 #[path = "kb_query_node_fields.rs"]
 mod node_fields;
 #[path = "kb_query_targets.rs"]
 mod targets;
+pub(crate) use drafts::{mark, reader_get, Asked};
 pub(crate) use node_fields::{blob_url, content_fields};
 
 /// Default cap on one `kb/query.get` body: the node size backstop
@@ -261,14 +264,15 @@ async fn dispatch_one(
     let kb_id = required_str(params, "kb_id")?.to_string();
     // ADR-113 Amendment 5: a reader of a review-enabled KB has the published
     // view only, whatever it asks for.
-    let answer =
-        if collab_handler::published_view::is_reader(doc_store, &kb_id, caller, Transport::Hub)
-            .await
-        {
-            reader_dispatch(method, params, doc_store, &kb_id, caller, limits).await
-        } else {
-            member_dispatch(method, params, doc_store, &kb_id, caller, limits).await
-        };
+    // A draft reader (Amendment 9) is a reader here, deciding per node.
+    let reader =
+        collab_handler::published_view::reader(doc_store, &kb_id, caller, Transport::Hub).await;
+    let answer = match reader {
+        Some(kind) => {
+            reader_dispatch(method, params, doc_store, (&kb_id, kind), caller, limits).await
+        }
+        None => member_dispatch(method, params, doc_store, &kb_id, caller, limits).await,
+    };
     answer.map_err(|e| no_existence_oracle(e, &kb_id, principal))
 }
 
@@ -306,11 +310,13 @@ async fn member_get(
     let reading = reading_param(params)?;
     if published {
         let p = &crate::review::published::get;
-        if let Some(v) = p(doc_store, kb_id, &node_id, principal, limits.max_body_bytes).await? {
+        if let Some(mut v) = p(doc_store, kb_id, &node_id, principal, limits.max_body_bytes).await?
+        {
+            mark(&mut v, drafts::PUBLISHED);
             return Ok(v);
         }
     }
-    get(
+    let mut v = get(
         doc_store,
         kb_id,
         &node_id,
@@ -318,7 +324,9 @@ async fn member_get(
         limits.max_body_bytes,
         reading,
     )
-    .await
+    .await?;
+    mark(&mut v, drafts::WORKING);
+    Ok(v)
 }
 
 /// `kb/query.*` about one KB, for anyone but a reader: every view, as the
@@ -365,12 +373,14 @@ async fn member_dispatch(
             let query = required_str(params, "query")?.to_string();
             let bounds = search_bounds(params, limits)?;
             if crate::review::published::wants_published(params)? {
-                let found = published_search(doc_store, &kb_id, &query, bounds, principal);
+                let found = published_search(doc_store, &kb_id, &query, bounds, (principal, false));
                 if let Some(v) = found.await? {
                     return Ok(v);
                 }
             }
-            search(doc_store, &kb_id, &query, bounds, principal).await
+            let mut found = search(doc_store, &kb_id, &query, bounds, principal).await?;
+            drafts::mark_each(&mut found, "results", drafts::WORKING);
+            Ok(found)
         }
         "kb/query.graph" => {
             let reading = reading_param(params)?;
@@ -420,14 +430,19 @@ async fn reader_dispatch(
     method: &str,
     params: &Value,
     doc_store: &DocStore,
-    kb_id: &str,
+    (kb_id, kind): (&str, collab_handler::published_view::Reader),
     caller: Caller<'_>,
     limits: KbQueryLimits,
 ) -> Result<Value, McpError> {
+    use collab_handler::published_view::Reader;
     let principal = caller.principal;
     let refused = || Err(collab_handler::published_view::refusal(kb_id));
     let working = params.get("view").and_then(Value::as_str) == Some("working");
     let p = crate::review::published::wants_published(params);
+    // Amendment 9 D4: a draft reader's get and resolve decide `working` per
+    // node; its list and search are the published view's plus the unserved.
+    let per_node = kind == Reader::Drafts && matches!(method, "kb/query.get" | "kb/query.resolve");
+    let drafts = kind == Reader::Drafts;
     match method {
         // A reader's search is the published view's, so `searchable` stands;
         // the floor model is refused to a reader, so `floor_map` is false.
@@ -446,26 +461,28 @@ async fn reader_dispatch(
             )
             .await
         }
-        "kb/query.get" | "kb/query.resolve" | "kb/query.list" | "kb/query.search" if working => {
+        "kb/query.get" | "kb/query.resolve" | "kb/query.list" | "kb/query.search"
+            if working && !per_node =>
+        {
             refused()
         }
-        "kb/query.resolve" => {
+        "kb/query.resolve" | "kb/query.get" => {
             p?;
             let id = required_node_id(params)?;
-            let get = crate::review::published::get;
-            match get(doc_store, kb_id, &id, principal, limits.max_body_bytes).await? {
-                Some(v) => Ok(resolved(&v)),
-                None => refused(),
-            }
-        }
-        "kb/query.get" => {
-            p?;
-            let node_id = required_node_id(params)?;
-            let get = crate::review::published::get;
-            match get(doc_store, kb_id, &node_id, principal, limits.max_body_bytes).await? {
-                Some(v) => Ok(v),
-                None => refused(),
-            }
+            let read = (kind, Asked::of(params)?, reading_param(params)?);
+            let v = reader_get(
+                doc_store,
+                kb_id,
+                &id,
+                principal,
+                limits.max_body_bytes,
+                read,
+            );
+            let v = v.await?;
+            Ok(match method {
+                "kb/query.resolve" => resolved(&v),
+                _ => v,
+            })
         }
         "kb/query.list" => {
             p?;
@@ -474,8 +491,14 @@ async fn reader_dispatch(
             let limit = optional_count(params, "limit")?
                 .map_or(n, |l| l.min(n))
                 .max(1);
-            let list = crate::review::published::list(doc_store, kb_id, after, limit, principal);
-            match list.await? {
+            let list = match drafts {
+                true => drafts::list(doc_store, kb_id, after, limit, principal).await?,
+                false => {
+                    crate::review::published::list(doc_store, kb_id, after, limit, principal)
+                        .await?
+                }
+            };
+            match list {
                 Some(v) => Ok(v),
                 None => refused(),
             }
@@ -484,7 +507,8 @@ async fn reader_dispatch(
             p?;
             let query = required_str(params, "query")?;
             let bounds = search_bounds(params, limits)?;
-            match published_search(doc_store, kb_id, query, bounds, principal).await? {
+            let found = published_search(doc_store, kb_id, query, bounds, (principal, drafts));
+            match found.await? {
                 Some(v) => Ok(v),
                 None => refused(),
             }
@@ -838,6 +862,7 @@ fn resolved(got: &Value) -> Value {
     json!({
         "node_id": got["node_id"],
         "anchor": got.get("anchor").cloned().unwrap_or(Value::Null),
+        "served": got["served"],
     })
 }
 
@@ -1551,34 +1576,8 @@ async fn list(
     let more = rest.len() > limit;
     let mut nodes = Vec::with_capacity(limit.min(rest.len()));
     for (id, _manifest_title) in rest.into_iter().take(limit) {
-        let doc_name = mae_sync::kb_node_doc_name(kb_id, &id);
-        let state = match doc_store.encode_state(&doc_name).await {
-            Ok(state) => state,
-            Err(_) => {
-                nodes.push(json!({"id": id, "unavailable": true}));
-                continue;
-            }
-        };
-        nodes.push(match encryption {
-            Encryption::E2e => json!({"id": id, "version": opaque_version(&state)}),
-            Encryption::None => match KbNodeDoc::from_bytes(&state) {
-                Ok(doc) => {
-                    let mut fields = node_fields::node_fields(
-                        doc_store,
-                        kb_id,
-                        &id,
-                        &doc,
-                        body_format.as_deref(),
-                    )
-                    .await;
-                    fields.insert("id".into(), json!(id));
-                    Value::Object(fields)
-                }
-                // No manifest title here: it is a stale creation-time hint
-                // (see `titles`), and a reader would show it as the node's.
-                Err(_) => json!({"id": id, "unavailable": true}),
-            },
-        });
+        let shape = (encryption, body_format.as_deref());
+        nodes.push(working_entry(doc_store, kb_id, &id, shape).await);
     }
     let next_after = if more {
         nodes
@@ -1594,6 +1593,36 @@ async fn list(
         "nodes": nodes,
         "next_after": next_after,
     }))
+}
+
+/// One node of the working list: its summary fields from its working copy,
+/// marked `served: "working"`.
+async fn working_entry(
+    doc_store: &DocStore,
+    kb_id: &str,
+    id: &str,
+    (encryption, body_format): (Encryption, Option<&str>),
+) -> Value {
+    let doc_name = mae_sync::kb_node_doc_name(kb_id, id);
+    let Ok(state) = doc_store.encode_state(&doc_name).await else {
+        return json!({"id": id, "unavailable": true, "served": drafts::WORKING});
+    };
+    let mut out = match encryption {
+        Encryption::E2e => json!({"id": id, "version": opaque_version(&state)}),
+        Encryption::None => match KbNodeDoc::from_bytes(&state) {
+            Ok(doc) => {
+                let mut fields =
+                    node_fields::node_fields(doc_store, kb_id, id, &doc, body_format).await;
+                fields.insert("id".into(), json!(id));
+                Value::Object(fields)
+            }
+            // No manifest title here: it is a stale creation-time hint
+            // (see `titles`), and a reader would show it as the node's.
+            Err(_) => json!({"id": id, "unavailable": true}),
+        },
+    };
+    mark(&mut out, drafts::WORKING);
+    out
 }
 
 /// ADR-053 / D1: `kb/query.neighborhood` -- the subgraph around a node, which is

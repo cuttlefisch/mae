@@ -311,7 +311,7 @@ async fn no_method_shows_a_reader_the_draft() {
 }
 
 /// Every method the collab dispatcher routes, by name.
-const COLLAB_METHODS: &[&str] = &[
+pub(super) const COLLAB_METHODS: &[&str] = &[
     "sync/state_vector",
     "sync/update",
     "sync/awareness",
@@ -507,7 +507,7 @@ async fn a_stranger_is_refused_as_a_non_member_not_as_a_reader() {
 
 /// An answer as the fixture records it: a refusal's kind and data, or the
 /// result's stable fields (`keep`), never a fingerprint, time or hash.
-fn shape(v: &Value, keep: &[&str]) -> Value {
+pub(super) fn shape(v: &Value, keep: &[&str]) -> Value {
     if let Some(e) = v.get("error") {
         return json!({"error": {"kind": e["data"]["kind"], "data": e["data"]}});
     }

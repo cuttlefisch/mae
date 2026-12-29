@@ -38,6 +38,7 @@ pub mod published;
 pub(crate) mod published_anchors;
 pub mod published_search;
 mod reads;
+pub(crate) mod served;
 pub mod store;
 pub mod strength;
 
@@ -234,14 +235,30 @@ pub(crate) struct Gated {
 /// waiting, rejected, withdrawn) is a draft's.
 pub(crate) const PUBLISHED_STATES: &[&str] = &["in_force", "superseded", "derogated"];
 
+/// The states of a revision that makes its node *served* (Amendment 9 D1):
+/// the revision a reader is served now. A node holding none is unserved, and
+/// only an unserved node's working copy reaches a draft reader. The published
+/// view (`published::get`) reads the same constant, so the two cannot differ.
+pub(crate) const SERVED_STATES: &[&str] = &["in_force"];
+
 impl Gated {
-    /// ADR-113 Amendment 5 P1: `principal`, the caller, is a reader of this
-    /// KB (below editor, with review on), unless the KB's draft-read list
-    /// names it (Amendment 6, G3).
-    pub(crate) fn reader(&self, caller: Caller<'_>) -> bool {
-        self.policy.review_enabled
-            && !self.role.includes(SyncRole::Editor)
-            && !self.policy.reads_drafts(caller)
+    /// ADR-113 Amendment 5 P1: the caller is a reader of this KB (below
+    /// editor, with review on), whether or not the draft-read list names it
+    /// (Amendment 9 D2: the list adds unserved nodes, never removes a reader).
+    pub(crate) fn reader(&self, _caller: Caller<'_>) -> bool {
+        self.policy.review_enabled && !self.role.includes(SyncRole::Editor)
+    }
+
+    /// Amendment 9 D2: a reader the draft-read list names, who also reads
+    /// the working copy of an unserved node.
+    pub(crate) fn draft_reader(&self, caller: Caller<'_>) -> bool {
+        self.reader(caller) && self.policy.reads_drafts(caller)
+    }
+
+    /// Whether `caller` reads the drafts of a node that is `served` or not:
+    /// anyone but a reader; a draft reader for an unserved node only.
+    pub(crate) fn reads_drafts_of(&self, caller: Caller<'_>, served: bool) -> bool {
+        !self.reader(caller) || (!served && self.draft_reader(caller))
     }
 
     /// Whether `who` sees the group ids and member fingerprints a policy
