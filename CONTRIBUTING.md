@@ -63,6 +63,29 @@ make setup-dev       # auto-detects package manager, installs lldb, rust-analyze
 
 You can also set paths via environment variables: `MAE_DAP_LLDB`, `MAE_DAP_DEBUGPY`, `MAE_LSP_RUST`, etc.
 
+### Debug information
+
+Both workspaces build the dev and test profiles with line tables only for MAE's
+own crates and no debuginfo for dependencies, because full debuginfo was about
+two thirds of every test binary. Panic backtraces (`RUST_BACKTRACE=1`) still
+name the file and line in MAE code; dependency frames show the function only,
+and a debugger cannot inspect variables.
+
+For a debugging session, override on the command line, not in `Cargo.toml`:
+
+```bash
+# MAE's crates (workspace members)
+CARGO_PROFILE_DEV_DEBUG=2 cargo test -p mae-core
+
+# dependencies too
+cargo test -p mae-core --config 'profile.dev.package."*".debug=2'
+
+# in daemon/, a shared/ crate is not a member: name it
+cargo test --config profile.dev.package.mae-kb.debug=2
+```
+
+`make prune-artifacts` removes superseded build artifacts.
+
 ### Container Workflow (No Local Toolchain Required)
 
 If you prefer not to install Rust and system dependencies locally:

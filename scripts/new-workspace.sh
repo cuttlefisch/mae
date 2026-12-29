@@ -165,6 +165,6 @@ Workspace ready:
   config:  isolated — a remote rewrite here cannot reach $PRIMARY
 
   Each workspace builds into its own target/. A full debug build of this
-  workspace is large (cargo's default dev profile keeps full debuginfo), so
-  prefer 'cargo check' while iterating and 'rm -rf target/debug' when done.
+  workspace is still large, so prefer 'cargo check' while iterating and
+  'rm -rf target/debug' when done.
 EOF
