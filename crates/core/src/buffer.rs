@@ -817,17 +817,20 @@ impl Buffer {
         }
     }
 
-    /// `Err`, naming the way out, when a file's text must not replace this
-    /// buffer's: the buffer is a shared document, whose content is the CRDT and
-    /// not this client's copy on disk (ADR-007).
+    /// `Err` when a file's text must not replace this buffer's: the buffer is a
+    /// shared document, whose content is the CRDT and not this client's copy on
+    /// disk (ADR-007).
+    ///
+    /// The message names no way round it on purpose: closing the buffer and
+    /// reopening the file would leave it unshared and lose any update not yet
+    /// sent, which is not a step to suggest in passing.
     pub fn refuse_disk_text(&self) -> Result<(), String> {
         if self.sync_doc.is_none() {
             return Ok(());
         }
         Err(format!(
-            "'{}' is shared: loading it from disk would replace the text for everyone. Undo takes \
-             back your own edits; to take the file's text, close the buffer (:force-kill-buffer \
-             discards unsaved changes) and open the file again",
+            "'{}' is shared: its text is the shared document, not the file on disk, so it is not \
+             loaded from disk. Change it by editing the buffer",
             self.name
         ))
     }

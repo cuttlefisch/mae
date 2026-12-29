@@ -342,14 +342,10 @@ fn reloading_a_shared_buffer_from_disk_is_refused() {
         assert_shared_unchanged(&editor, idx, &shared);
         assert!(
             editor.status_msg.contains("is shared")
-                && editor.status_msg.contains(":force-kill-buffer"),
+                && editor.status_msg.contains("not loaded from disk"),
             "{command}: {}",
             editor.status_msg
         );
-        // The way out the message names does take the file's text.
-        editor.execute_command("force-kill-buffer");
-        editor.open_file(&path);
-        assert_eq!(editor.active_buffer().text(), "on disk\n");
     }
 }
 
