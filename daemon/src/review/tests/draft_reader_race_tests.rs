@@ -42,6 +42,11 @@ async fn race_estate() -> Env {
 
 /// Approve `n2`'s open request and put it into force.
 async fn force_n2(env: &Env) {
+    force(env, "n2").await;
+}
+
+/// Approve `node`'s open request, as far as it is not, and put it into force.
+async fn force(env: &Env, node: &str) {
     let p = json!({"kb_id": KB});
     let pending = call(env, &env.editor, "kb/review.pending", p)
         .await
@@ -50,9 +55,12 @@ async fn force_n2(env: &Env) {
         .as_array()
         .unwrap()
         .iter()
-        .find(|q| q["revisions"][0]["node_id"] == "n2")
-        .expect("n2's open request");
+        .find(|q| q["revisions"][0]["node_id"] == node)
+        .expect("the node's open request");
     for rev in request["revisions"].as_array().unwrap() {
+        if rev["state"] == "approved" {
+            continue;
+        }
         let p = json!({"kb_id": KB, "revision_id": rev["revision_id"]});
         as_(env, &approver(env), "kb/review.approve", p)
             .await
@@ -64,11 +72,20 @@ async fn force_n2(env: &Env) {
 /// `request`'s answer, with `n2` put into force between its reads and its
 /// second decision. Fails when the request never reaches that point.
 async fn while_entering_force<T>(env: &Env, request: impl Future<Output = T>) -> T {
-    let pause = Pause {
+    let pause = new_pause();
+    env.store.pause_after_working_read(pause.clone());
+    entering_at(env, pause, request).await
+}
+
+fn new_pause() -> Pause {
+    Pause {
         reached: Arc::new(tokio::sync::Notify::new()),
         proceed: Arc::new(tokio::sync::Notify::new()),
-    };
-    env.store.pause_after_working_read(pause.clone());
+    }
+}
+
+/// `request`'s answer, with `n2` put into force while it waits at `pause`.
+async fn entering_at<T>(env: &Env, pause: Pause, request: impl Future<Output = T>) -> T {
     let enter = async {
         tokio::time::timeout(Duration::from_secs(20), pause.reached.notified())
             .await
@@ -147,6 +164,26 @@ async fn a_node_entering_force_during_search_is_searched_as_served() {
         "{s}"
     );
     assert_eq!(s["results"][0]["id"], "n3", "{s}");
+}
+
+/// Entering force between the two reads a list or a search is made of, `n2`
+/// is in the answer once, as served: in neither read, it would be missing;
+/// in both, it would be counted twice.
+#[tokio::test]
+async fn a_node_entering_force_between_the_two_reads_is_answered_once() {
+    for (method, params) in [
+        ("kb/query.list", json!({"kb_id": KB})),
+        ("kb/query.search", json!({"kb_id": KB, "query": "unserved"})),
+        ("kb/query.search", json!({"kb_id": KB, "query": ""})),
+    ] {
+        let env = race_estate().await;
+        let v = env.viewer.clone();
+        let pause = new_pause();
+        env.store.pause_after_served_set(pause.clone());
+        let raced = entering_at(&env, pause, call(&env, &v, method, params.clone())).await;
+        let after = answer(call(&env, &v, method, params.clone()).await);
+        assert_eq!(answer(raced), after, "{method} {params}");
+    }
 }
 
 #[tokio::test]
@@ -248,27 +285,39 @@ async fn a_served_target_of_an_unserved_page_is_read_by_its_own_node() {
     }
 }
 
-/// `get {revision}` says which copy it carries: a revision in a served state
-/// is "published", any other "working".
+/// `get {revision}` says which copy it carries: a revision in force or once in
+/// force is "published", any other "working".
 #[tokio::test]
 async fn a_revision_read_carries_the_served_mark() {
+    let mut seen = std::collections::BTreeSet::new();
     let env = estate().await;
+    marks(&env, &mut seen).await;
+    force(&env, "n1").await;
+    marks(&env, &mut seen).await;
+    let want = ["approved", "in_force", "in_review", "superseded"];
+    assert!(seen.iter().eq(want.iter()), "{seen:?}");
+}
+
+/// Check the mark on every revision an editor and a draft reader can read.
+async fn marks(env: &Env, seen: &mut std::collections::BTreeSet<String>) {
     for (who, node) in [
         (env.editor.clone(), "n1"),
         (env.editor.clone(), "n2"),
         (env.viewer.clone(), "n1"),
         (env.viewer.clone(), "n2"),
     ] {
-        let revs = call(&env, &who, "kb/query.revisions", n(node))
+        let revs = call(env, &who, "kb/query.revisions", n(node))
             .await
             .unwrap();
         for r in revs["revisions"].as_array().unwrap() {
             let p = json!({"kb_id": KB, "revision": r["revision_id"]});
-            let got = call(&env, &who, "kb/query.get", p).await.unwrap();
+            let got = call(env, &who, "kb/query.get", p).await.unwrap();
             let want = match r["state"].as_str().unwrap() {
-                "in_force" => "published",
-                _ => "working",
+                "in_force" | "superseded" => "published",
+                "in_review" | "approved" => "working",
+                other => panic!("a state this estate does not hold: {other}"),
             };
+            seen.insert(r["state"].as_str().unwrap().to_string());
             assert_eq!(got["served"], want, "{node} {}: {got}", r["state"]);
         }
     }

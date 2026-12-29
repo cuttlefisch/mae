@@ -144,15 +144,20 @@ async fn list_once(
     (after, limit, principal): (Option<&str>, usize, Option<&str>),
     merge: bool,
 ) -> Result<Decided<Option<Value>>, McpError> {
+    // The served set first: a node that enters into force after it is then in
+    // the published page and among the unserved, which the second decision
+    // finds. Read the other way round, it would be in neither.
+    let served = match merge {
+        true => served::served_set(doc_store, kb_id).await,
+        false => None,
+    };
+    #[cfg(test)]
+    doc_store.after_served_set().await;
     let published = crate::review::published::list(doc_store, kb_id, after, limit, principal);
     let Some(mut out) = published.await? else {
         return Ok(Decided::Stands(None));
     };
     // With the served set unreadable, the published view's page alone.
-    let served = match merge {
-        true => served::served_set(doc_store, kb_id).await,
-        false => None,
-    };
     let Some(served) = served else {
         out["view"] = json!("drafts");
         return Ok(Decided::Stands(Some(out)));

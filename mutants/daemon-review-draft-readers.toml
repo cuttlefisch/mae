@@ -88,14 +88,13 @@ find = '''        if served.contains(&id) {'''
 replace = '''        if served.contains(&id) && false {'''
 [[mutant.edit]]
 file = "daemon/src/review/published.rs"
-find = '''    !super::served::still_unserved(store, kb_id, holders)
-        .await
-        .is_empty()'''
-replace = '''    let held = !holders.is_empty();
-    !super::served::still_unserved(store, kb_id, holders)
-        .await
-        .is_empty()
-        || held'''
+find = '''        && !super::served::still_unserved(store, kb_id, holders)
+            .await
+            .is_empty()'''
+replace = '''        && (super::served::still_unserved(store, kb_id, holders)
+            .await
+            .is_empty()
+            || true)'''
 
 [[mutant]]
 id = "daemon-review-draft-readers/history-per-kb"
@@ -263,8 +262,8 @@ filter = "test(a_node_entering_force_during_search)"
 ref = "A9 D4: decided after the last read of working content"
 [[mutant.edit]]
 file = "daemon/src/review/published_search.rs"
-find = '''        if still.len() < read.len() {'''
-replace = '''        if still.len() < read.len() && false {'''
+find = '''        if still.len() < counted.len() {'''
+replace = '''        if still.len() < counted.len() && false {'''
 
 [[mutant]]
 id = "daemon-review-draft-readers/race-history"
@@ -307,14 +306,13 @@ filter = "test(a_node_entering_force_during_a_blob_download)"
 ref = "A9 D4: decided after the last read of working content"
 [[mutant.edit]]
 file = "daemon/src/review/published.rs"
-find = '''    !super::served::still_unserved(store, kb_id, holders)
-        .await
-        .is_empty()'''
-replace = '''    let held = !holders.is_empty();
-    !super::served::still_unserved(store, kb_id, holders)
-        .await
-        .is_empty()
-        || held'''
+find = '''        && !super::served::still_unserved(store, kb_id, holders)
+            .await
+            .is_empty()'''
+replace = '''        && (super::served::still_unserved(store, kb_id, holders)
+            .await
+            .is_empty()
+            || true)'''
 
 [[mutant]]
 id = "daemon-review-draft-readers/published-view-merges-drafts"
@@ -379,5 +377,50 @@ filter = "test(a_draft_reader_fetches_the_blobs_of_an_unserved_nodes_revisions)"
 ref = "A9 D4: the blobs of an unserved node revisions and versions"
 [[mutant.edit]]
 file = "daemon/src/review/published.rs"
-find = '''    holders.extend(version_blob_holders(store, kb_id, sha, &served).await);'''
-replace = '''    let _ = version_blob_holders(store, kb_id, sha, &served).await;'''
+find = '''    any_stays_unserved(store, kb_id, versions).await
+}'''
+replace = '''    any_stays_unserved(store, kb_id, versions).await && false
+}'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/revision-mark-superseded"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_revision_read_carries_the_served_mark)"
+ref = "A9 D3: a superseded revision is published text, not a draft"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''    let served = match super::PUBLISHED_STATES.contains(&r.state.as_str()) {'''
+replace = '''    let served = match super::SERVED_STATES.contains(&r.state.as_str()) {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/list-published-read-first"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_between_the_two_reads)"
+ref = "A9 D4: the served set is read before the published page"
+[[mutant.edit]]
+file = "daemon/src/kb_query_drafts.rs"
+find = '''    // With the served set unreadable, the published view's page alone.
+'''
+replace = '''    let served = match merge {
+        true => served::served_set(doc_store, kb_id).await,
+        false => served,
+    };
+'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/search-published-read-first"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_between_the_two_reads)"
+ref = "A9 D4: the served set is read before the published revisions"
+[[mutant.edit]]
+file = "daemon/src/review/published_search.rs"
+find = '''    // With the served set unreadable, the search stays the published view's.
+'''
+replace = '''    let served = match merge {
+        true => super::served::served_set(store, kb_id).await,
+        false => served,
+    };
+'''

@@ -190,25 +190,43 @@ pub async fn reader_may_fetch_blob(
 
 /// Whether an unserved node of `kb_id` references blob `sha`: in its working
 /// copy (by the map a reader is shown), in any of its revisions, or in a
-/// version of its history; decided again after the reads. Reads all of those
-/// for every unserved node: a draft reader's download of a blob no published
-/// revision references is the only caller.
+/// version of its history, cheapest first, each decided again after its reads.
+/// Reads every unserved node's working copy, and the rest when none holds it:
+/// a draft reader's download of a blob no published revision references is the
+/// only caller.
 async fn unserved_holds(store: &DocStore, kb_id: &str, sha: &str) -> bool {
     let Some(served) = super::served::served_set(store, kb_id).await else {
         return false;
     };
+    let working = working_blob_holders(store, kb_id, sha, &served).await;
+    if any_stays_unserved(store, kb_id, working).await {
+        return true;
+    }
     let (kb, want, skip) = (kb_id.to_string(), sha.to_string(), served.clone());
     let revisions = store
         .review_read(move |c| store::revision_blob_holders(c, &kb, &want, &skip))
         .await;
-    let Ok(mut holders) = revisions else {
+    let Ok(revisions) = revisions else {
         return false;
     };
-    holders.extend(working_blob_holders(store, kb_id, sha, &served).await);
-    holders.extend(version_blob_holders(store, kb_id, sha, &served).await);
-    !super::served::still_unserved(store, kb_id, holders)
-        .await
-        .is_empty()
+    if any_stays_unserved(store, kb_id, revisions).await {
+        return true;
+    }
+    let versions = version_blob_holders(store, kb_id, sha, &served).await;
+    any_stays_unserved(store, kb_id, versions).await
+}
+
+/// Whether any of `holders`, read as unserved, is unserved still.
+async fn any_stays_unserved(
+    store: &DocStore,
+    kb_id: &str,
+    holders: impl IntoIterator<Item = String>,
+) -> bool {
+    let holders: Vec<String> = holders.into_iter().collect();
+    !holders.is_empty()
+        && !super::served::still_unserved(store, kb_id, holders)
+            .await
+            .is_empty()
 }
 
 /// The unserved nodes of the collection whose working copy references `sha`.

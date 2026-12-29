@@ -742,8 +742,9 @@ pub(super) async fn revision_reply(
         body.truncate(end);
     }
     let ended = |state: &str| (r.state == state).then_some(r.ended_at).flatten();
-    // Amendment 9 D3: which copy this is.
-    let served = match super::SERVED_STATES.contains(&r.state.as_str()) {
+    // Amendment 9 D3: published text, in force now or once (`state` says
+    // which), or a draft's.
+    let served = match super::PUBLISHED_STATES.contains(&r.state.as_str()) {
         true => crate::kb_query::PUBLISHED,
         false => crate::kb_query::WORKING,
     };

@@ -1731,11 +1731,13 @@ circulated in draft only while there is no issue to use instead.
   `draft_readers` keeps its name and its shape; what it grants narrows. A surface that does not
   decide per node therefore serves a draft reader as a reader: the grant fails safe.
 - **D3. The mark.** Every reply that carries a node's content says which copy it is:
-  `served: "published"` (a revision in a served state) or `served: "working"` (the working copy).
+  `served: "published"` (a published revision) or `served: "working"` (the working copy, or a
+  revision never in force).
   It is on `kb/query.get`, `kb/query.resolve`, every `kb/query.list` entry, every
   `kb/query.search` result, `kb/query.get {revision}` and `kb/node_fetch`, for every caller, so a
   client marks a draft from the reply it renders rather than from a second call. On a revision
-  read it is "published" for a revision in a served state and "working" for any other.
+  read it is "published" for a revision in force, superseded or derogated, whose `state` says which,
+  and "working" for any other.
 - **D4. Per surface, for a draft reader.**
 
   | Surface | A served node | An unserved node |

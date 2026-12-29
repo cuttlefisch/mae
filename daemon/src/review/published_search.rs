@@ -13,6 +13,8 @@
 //! together: a served node is matched by its published revision only, and
 //! `total` counts the served nodes and the unserved ones.
 
+use std::collections::BTreeSet;
+
 use mae_kb::text_search::{Candidate, Page, Query};
 use mae_mcp::protocol::McpError;
 use serde_json::{json, Value};
@@ -118,8 +120,8 @@ struct Scan {
     /// Matches waiting to be ranked, as their revision records or node ids.
     cands: Vec<Candidate<Found>>,
     exhausted: bool,
-    /// The unserved nodes whose working copies the scan read.
-    working_read: Vec<String>,
+    /// The unserved nodes the scan counted, read or not.
+    unserved: Vec<String>,
 }
 
 impl Scan {
@@ -176,8 +178,17 @@ async fn search_once(
         cands: Vec::new(),
         // A query with no terms examines nothing, as the working search.
         exhausted: empty,
-        working_read: Vec::new(),
+        unserved: Vec::new(),
     };
+    // The served set before the published revisions, as `kb/query.list` reads
+    // them: a node that enters into force in between is counted twice, which
+    // the second decision finds, rather than not at all.
+    let served = match merge {
+        true => super::served::served_set(store, kb_id).await,
+        false => None,
+    };
+    #[cfg(test)]
+    store.after_served_set().await;
     // At least one chunk, so `total` is read even under a scan cap of 0,
     // which then reports `truncated` as the working search does.
     loop {
@@ -186,8 +197,9 @@ async fn search_once(
             break;
         }
     }
-    if merge {
-        scan = unserved(store, kb_id, &g.coll, scan).await;
+    // With the served set unreadable, the search stays the published view's.
+    if let Some(served) = served {
+        scan = unserved(store, kb_id, (&g.coll, &served), scan).await;
     }
     let total = scan.total.unwrap_or(0);
     // As the working search: the cap ended the scan with revisions unexamined.
@@ -196,10 +208,10 @@ async fn search_once(
     // is read again from its frozen sources and rendered for its excerpts.
     let ranked = mae_kb::text_search::page(scan.cands, bounds.offset, bounds.limit);
     let results = rendered(store, kb_id, ranked.items, scan.query).await?;
-    let read = scan.working_read;
-    if !read.is_empty() {
-        let still = super::served::still_unserved(store, kb_id, read.iter().cloned()).await;
-        if still.len() < read.len() {
+    let counted = scan.unserved;
+    if !counted.is_empty() {
+        let still = super::served::still_unserved(store, kb_id, counted.iter().cloned()).await;
+        if still.len() < counted.len() {
             return Ok(Decided::Entered);
         }
     }
@@ -262,12 +274,13 @@ fn examine(scan: &mut Scan, r: &Revision, src: Option<&[u8]>) {
 
 /// For a draft reader, after the served revisions: the working copies of the
 /// collection's unserved nodes, in node-id order, under the scan's remaining
-/// budget, each counted in `total`. With the served set unreadable, none: the
-/// search stays the published view's.
-async fn unserved(store: &DocStore, kb_id: &str, coll: &KbCollectionDoc, mut scan: Scan) -> Scan {
-    let Some(served) = super::served::served_set(store, kb_id).await else {
-        return scan;
-    };
+/// budget, each counted in `total`.
+async fn unserved(
+    store: &DocStore,
+    kb_id: &str,
+    (coll, served): (&KbCollectionDoc, &BTreeSet<String>),
+    mut scan: Scan,
+) -> Scan {
     let mut open: Vec<String> = coll
         .list_nodes()
         .into_iter()
@@ -277,6 +290,7 @@ async fn unserved(store: &DocStore, kb_id: &str, coll: &KbCollectionDoc, mut sca
     open.sort();
     open.dedup();
     scan.total = Some(scan.total.unwrap_or(0) + open.len());
+    scan.unserved = open.clone();
     if scan.query.terms.is_empty() {
         return scan;
     }
@@ -285,7 +299,6 @@ async fn unserved(store: &DocStore, kb_id: &str, coll: &KbCollectionDoc, mut sca
             break;
         }
         scan.scanned += 1;
-        scan.working_read.push(id.clone());
         let Some(doc) = working_doc(store, kb_id, &id).await else {
             continue;
         };
