@@ -125,7 +125,7 @@ mod drafts;
 mod node_fields;
 #[path = "kb_query_targets.rs"]
 mod targets;
-pub(crate) use drafts::{mark, reader_get, Asked};
+pub(crate) use drafts::{mark, reader_get, Asked, PUBLISHED, WORKING};
 pub(crate) use node_fields::{blob_url, content_fields};
 
 /// Default cap on one `kb/query.get` body: the node size backstop
@@ -223,9 +223,14 @@ pub async fn dispatch(
     if !targets::wanted(method, params) {
         return Ok(got);
     }
-    // Each target is read by the caller's own `get`, in the view the page
-    // was asked for; its body is not wanted, only whether it answers.
-    let view = params.get("view").cloned();
+    // Each target is read by the caller's own `get`; its body is not wanted,
+    // only whether it answers. A page asked for published has its targets read
+    // published; otherwise each target's own node decides what the caller
+    // reads of it (a page's working view is not its targets').
+    let view = params
+        .get("view")
+        .filter(|v| v.as_str() == Some("published"))
+        .cloned();
     let nested = KbQueryLimits {
         max_body_bytes: 0,
         ..limits
@@ -439,10 +444,12 @@ async fn reader_dispatch(
     let refused = || Err(collab_handler::published_view::refusal(kb_id));
     let working = params.get("view").and_then(Value::as_str) == Some("working");
     let p = crate::review::published::wants_published(params);
+    // Asked for the published view, a draft reader is answered as a reader.
+    let asked_published = matches!(p, Ok(true));
     // Amendment 9 D4: a draft reader's get and resolve decide `working` per
     // node; its list and search are the published view's plus the unserved.
     let per_node = kind == Reader::Drafts && matches!(method, "kb/query.get" | "kb/query.resolve");
-    let drafts = kind == Reader::Drafts;
+    let drafts = kind == Reader::Drafts && !asked_published;
     match method {
         // A reader's search is the published view's, so `searchable` stands;
         // the floor model is refused to a reader, so `floor_map` is false.

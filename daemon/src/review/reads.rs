@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::chain::{self, ZERO_HASH};
+use super::served::Decided;
 use super::store::{self, Policy, Request, Revision};
 use super::{
     cursor_position, gate, optional_str, owner_or_auditor_gate, page_limit, required_str,
@@ -224,7 +225,27 @@ pub(super) async fn status(
     params: &Value,
 ) -> Result<Value, McpError> {
     let (g, seen) = reader_gate(store, kb_id, who).await?;
-    let node_id = required_str(params, "node_id")?.to_string();
+    let node_id = required_str(params, "node_id")?;
+    let read = (g, seen);
+    if let Decided::Stands(v) = status_of(store, kb_id, &read, node_id, false).await? {
+        return Ok(v);
+    }
+    // The node entered into force while its draft was read: as served.
+    match status_of(store, kb_id, &read, node_id, true).await? {
+        Decided::Stands(v) => Ok(v),
+        Decided::Entered => Err(crate::collab_handler::published_view::refusal(kb_id)),
+    }
+}
+
+/// One answer to [`status`]; `as_served` treats the node as served.
+async fn status_of(
+    store: &DocStore,
+    kb_id: &str,
+    (g, seen): &(super::Gated, Seen),
+    node_id: &str,
+    as_served: bool,
+) -> Result<Decided<Value>, McpError> {
+    let seen = *seen;
     let NodeRecord {
         revs,
         reqs,
@@ -234,13 +255,14 @@ pub(super) async fn status(
         members,
         signed,
         imports,
-    } = node_record(store, kb_id, &node_id).await?;
+    } = node_record(store, kb_id, node_id).await?;
+    let is_served = as_served || served(&revs);
     // Amendment 9 D4: a draft reader reads an unserved node's whole status; a
     // performer, any node's without the working copy's fields; any other
     // reader nothing. `Some(performer)`: the status is served, in that form.
     let shown = match seen {
         Seen::Full => Some(false),
-        Seen::Reader { drafts: true, .. } if !served(&revs) => Some(false),
+        Seen::Reader { drafts: true, .. } if !is_served => Some(false),
         Seen::Reader {
             performer: true, ..
         } => Some(true),
@@ -249,10 +271,16 @@ pub(super) async fn status(
     let Some(performer) = shown else {
         return Err(crate::collab_handler::published_view::refusal(kb_id));
     };
-    if !g.coll.has_node(&node_id) && revs.is_empty() {
+    if !g.coll.has_node(node_id) && revs.is_empty() {
         return Err(node_not_in_kb());
     }
-    let working = working_version(store, kb_id, &node_id).await;
+    let working = working_version(store, kb_id, node_id).await;
+    // A draft reader's status that rests on the node being unserved is
+    // decided again, after the read of its working copy.
+    let by_grant = !is_served && matches!(seen, Seen::Reader { drafts: true, .. });
+    if by_grant && !super::served::stays_unserved(store, kb_id, node_id).await {
+        return Ok(Decided::Entered);
+    }
     let draft = revs
         .last()
         .is_none_or(|r| Some(&r.version) != working.as_ref());
@@ -313,7 +341,7 @@ pub(super) async fn status(
         m.remove("draft");
         m.remove("working_version");
     }
-    Ok(out)
+    Ok(Decided::Stands(out))
 }
 
 /// How `status` and `pending` serve a caller [`reader_gate`] let through: not
@@ -714,8 +742,14 @@ pub(super) async fn revision_reply(
         body.truncate(end);
     }
     let ended = |state: &str| (r.state == state).then_some(r.ended_at).flatten();
+    // Amendment 9 D3: which copy this is.
+    let served = match super::SERVED_STATES.contains(&r.state.as_str()) {
+        true => crate::kb_query::PUBLISHED,
+        false => crate::kb_query::WORKING,
+    };
     out.extend(
         json!({
+            "served": served,
             "kb_id": kb_id,
             "node_id": r.node_id,
             "encryption": "none",

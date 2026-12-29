@@ -8,6 +8,8 @@
 //! serves), the published view is the working copy: these functions answer
 //! `None` and `kb/query` serves the working view.
 
+use std::collections::BTreeSet;
+
 use mae_mcp::protocol::McpError;
 use serde_json::{json, Map, Value};
 
@@ -166,9 +168,9 @@ pub(super) fn revision_summary(r: &Revision) -> Value {
 
 /// Whether `caller` may download blob `sha` of `kb_id`: always, unless it is
 /// a reader of the KB (ADR-113 Amendment 5), who may download only a blob a
-/// published revision references, and a draft reader also one an unserved
-/// node's working copy references (Amendment 9 D4). A read that fails
-/// refuses: fail closed.
+/// published revision references, and a draft reader also one that an
+/// unserved node's working copy, revisions or versions reference (Amendment 9
+/// D4). A read that fails refuses: fail closed.
 pub async fn reader_may_fetch_blob(
     store: &DocStore,
     kb_id: &str,
@@ -186,16 +188,38 @@ pub async fn reader_may_fetch_blob(
     kind == Reader::Drafts && unserved_holds(store, kb_id, sha).await
 }
 
-/// Whether the working copy of an unserved node of `kb_id`'s collection
-/// references blob `sha`, by the map a reader is shown, decided again after
-/// the read. Reads every unserved node's document: a draft reader's download
-/// of a blob no published revision references is the only caller.
+/// Whether an unserved node of `kb_id` references blob `sha`: in its working
+/// copy (by the map a reader is shown), in any of its revisions, or in a
+/// version of its history; decided again after the reads. Reads all of those
+/// for every unserved node: a draft reader's download of a blob no published
+/// revision references is the only caller.
 async fn unserved_holds(store: &DocStore, kb_id: &str, sha: &str) -> bool {
-    let Ok(coll) = crate::collab_handler::load_collection(store, kb_id).await else {
-        return false;
-    };
     let Some(served) = super::served::served_set(store, kb_id).await else {
         return false;
+    };
+    let (kb, want, skip) = (kb_id.to_string(), sha.to_string(), served.clone());
+    let revisions = store
+        .review_read(move |c| store::revision_blob_holders(c, &kb, &want, &skip))
+        .await;
+    let Ok(mut holders) = revisions else {
+        return false;
+    };
+    holders.extend(working_blob_holders(store, kb_id, sha, &served).await);
+    holders.extend(version_blob_holders(store, kb_id, sha, &served).await);
+    !super::served::still_unserved(store, kb_id, holders)
+        .await
+        .is_empty()
+}
+
+/// The unserved nodes of the collection whose working copy references `sha`.
+async fn working_blob_holders(
+    store: &DocStore,
+    kb_id: &str,
+    sha: &str,
+    served: &BTreeSet<String>,
+) -> Vec<String> {
+    let Ok(coll) = crate::collab_handler::load_collection(store, kb_id).await else {
+        return Vec::new();
     };
     let mut holders = Vec::new();
     for (id, _) in coll.list_nodes() {
@@ -213,9 +237,38 @@ async fn unserved_holds(store: &DocStore, kb_id: &str, sha: &str) -> bool {
             holders.push(id);
         }
     }
-    !super::served::still_unserved(store, kb_id, holders)
-        .await
-        .is_empty()
+    holders
+}
+
+/// The unserved nodes with a history version that references `sha`. A history
+/// that cannot be read holds nothing.
+async fn version_blob_holders(
+    store: &DocStore,
+    kb_id: &str,
+    sha: &str,
+    served: &BTreeSet<String>,
+) -> Vec<String> {
+    let Ok(nodes) = store.history_nodes(kb_id).await else {
+        return Vec::new();
+    };
+    let mut holders = Vec::new();
+    for node in nodes {
+        if served.contains(&node) {
+            continue;
+        }
+        let Ok(versions) = store.history_list(kb_id, &node).await else {
+            continue;
+        };
+        let holds = versions.iter().any(|v| {
+            v.node()
+                .and_then(Result::ok)
+                .is_some_and(|n| n.attachments.values().any(|a| a.sha256 == sha))
+        });
+        if holds {
+            holders.push(node);
+        }
+    }
+    holders
 }
 
 /// The blobs `kb_id`'s published revisions reference, from the cache while

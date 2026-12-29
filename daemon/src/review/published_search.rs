@@ -19,6 +19,7 @@ use serde_json::{json, Value};
 
 use super::published::{published_gate, revision_summary};
 use super::published_anchors::verified;
+use super::served::Decided;
 use super::storage_fault;
 use super::store::{self, Revision};
 use crate::doc_store::DocStore;
@@ -47,8 +48,7 @@ enum Found {
 /// The results for `page`, in its order: each ranked revision read again from
 /// its frozen source (verified, as the scan verified it), each working copy
 /// read again from its document, and rendered for its excerpt. A source that
-/// fails verification now is left out, never served; so is a working copy
-/// whose node became served while the request ran.
+/// fails verification now is left out, never served.
 async fn rendered(
     store: &DocStore,
     kb_id: &str,
@@ -85,7 +85,6 @@ async fn rendered(
         })
         .await
         .map_err(storage_fault)?;
-    let mut drafts = Vec::new();
     for (i, id) in working {
         let Some(doc) = working_doc(store, kb_id, &id).await else {
             continue;
@@ -94,17 +93,9 @@ async fn rendered(
         if let Some(hit) = page.hit(&q, ()) {
             let mut res = crate::kb_query::search_result(&hit);
             res.insert("served".into(), json!("working"));
-            drafts.push((i, id, Value::Object(res)));
+            out.push((i, Value::Object(res)));
         }
     }
-    let ids = drafts.iter().map(|(_, id, _)| id.clone());
-    let open = super::served::still_unserved(store, kb_id, ids).await;
-    out.extend(
-        drafts
-            .into_iter()
-            .filter(|(_, id, _)| open.contains(id))
-            .map(|(i, _, v)| (i, v)),
-    );
     out.sort_by_key(|(i, _)| *i);
     Ok(out.into_iter().map(|(_, v)| v).collect())
 }
@@ -127,6 +118,8 @@ struct Scan {
     /// Matches waiting to be ranked, as their revision records or node ids.
     cands: Vec<Candidate<Found>>,
     exhausted: bool,
+    /// The unserved nodes whose working copies the scan read.
+    working_read: Vec<String>,
 }
 
 impl Scan {
@@ -139,7 +132,9 @@ impl Scan {
 /// `kb/query.search` with the published view. `None` when the published view
 /// is the working copy (review off, or an E2E KB), which the caller serves.
 /// `drafts`: the caller is a draft reader, also searched over the working
-/// copies of the KB's unserved nodes (Amendment 9 D4).
+/// copies of the KB's unserved nodes (Amendment 9 D4). A node that entered
+/// into force while they were searched has the search run again; should that
+/// happen twice, only the published revisions are searched.
 pub async fn search(
     store: &DocStore,
     kb_id: &str,
@@ -147,8 +142,27 @@ pub async fn search(
     bounds: Bounds,
     (principal, drafts): (Option<&str>, bool),
 ) -> Result<Option<Value>, McpError> {
+    let asked = (query, bounds, principal, drafts);
+    for _ in 0..2 {
+        if let Decided::Stands(out) = search_once(store, kb_id, asked, drafts).await? {
+            return Ok(out);
+        }
+    }
+    Ok(match search_once(store, kb_id, asked, false).await? {
+        Decided::Stands(out) => out,
+        Decided::Entered => None,
+    })
+}
+
+/// One run of [`search`], over the unserved working copies too if `merge`.
+async fn search_once(
+    store: &DocStore,
+    kb_id: &str,
+    (query, bounds, principal, drafts): (&str, Bounds, Option<&str>, bool),
+    merge: bool,
+) -> Result<Decided<Option<Value>>, McpError> {
     let Some(g) = published_gate(store, kb_id, principal).await? else {
-        return Ok(None);
+        return Ok(Decided::Stands(None));
     };
     let query = Query::parse(query);
     let empty = query.terms.is_empty();
@@ -162,6 +176,7 @@ pub async fn search(
         cands: Vec::new(),
         // A query with no terms examines nothing, as the working search.
         exhausted: empty,
+        working_read: Vec::new(),
     };
     // At least one chunk, so `total` is read even under a scan cap of 0,
     // which then reports `truncated` as the working search does.
@@ -171,7 +186,7 @@ pub async fn search(
             break;
         }
     }
-    if drafts {
+    if merge {
         scan = unserved(store, kb_id, &g.coll, scan).await;
     }
     let total = scan.total.unwrap_or(0);
@@ -181,7 +196,14 @@ pub async fn search(
     // is read again from its frozen sources and rendered for its excerpts.
     let ranked = mae_kb::text_search::page(scan.cands, bounds.offset, bounds.limit);
     let results = rendered(store, kb_id, ranked.items, scan.query).await?;
-    Ok(Some(json!({
+    let read = scan.working_read;
+    if !read.is_empty() {
+        let still = super::served::still_unserved(store, kb_id, read.iter().cloned()).await;
+        if still.len() < read.len() {
+            return Ok(Decided::Entered);
+        }
+    }
+    Ok(Decided::Stands(Some(json!({
         "kb_id": kb_id,
         "view": if drafts { "drafts" } else { "published" },
         "results": results,
@@ -191,7 +213,7 @@ pub async fn search(
         "total": total,
         "truncated": truncated,
         "unavailable": scan.unavailable,
-    })))
+    }))))
 }
 
 /// The next `CHUNK` in-force revisions after `scan.after`, in node-id order.
@@ -263,6 +285,7 @@ async fn unserved(store: &DocStore, kb_id: &str, coll: &KbCollectionDoc, mut sca
             break;
         }
         scan.scanned += 1;
+        scan.working_read.push(id.clone());
         let Some(doc) = working_doc(store, kb_id, &id).await else {
             continue;
         };

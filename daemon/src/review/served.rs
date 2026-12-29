@@ -7,14 +7,23 @@
 //! node served, so a draft reader is given the published view, never a working
 //! copy it might not be entitled to.
 //!
-//! @ai-caution: [authz] A working copy served to a draft reader is read
-//! first and the node decided after the read ([`still_unserved`]): a node that
-//! enters into force while the request runs must not hand over the working
-//! copy that now holds its next revision.
+//! @ai-caution: [authz] A reply that carries working content for a draft
+//! reader decides the node after its last read of working content, through
+//! [`still_unserved`], and everything in the reply, counts included, follows
+//! that decision: a node that entered into force while the request ran is
+//! answered as served.
 
 use std::collections::BTreeSet;
 
 use crate::doc_store::DocStore;
+
+/// A reply built from working copies, once its nodes are decided again.
+pub(crate) enum Decided<T> {
+    /// Every node it read is still unserved.
+    Stands(T),
+    /// A node entered into force while it was built: build it again.
+    Entered,
+}
 
 /// Whether `node_id` of `kb_id` is served now. A read that fails: served.
 pub(crate) async fn is_served(store: &DocStore, kb_id: &str, node_id: &str) -> bool {
@@ -44,6 +53,14 @@ pub(crate) async fn served_set(store: &DocStore, kb_id: &str) -> Option<BTreeSet
     }
 }
 
+/// Whether `node_id`, read as unserved before its working content was read,
+/// is still unserved: [`still_unserved`] for one node.
+pub(crate) async fn stays_unserved(store: &DocStore, kb_id: &str, node_id: &str) -> bool {
+    !still_unserved(store, kb_id, [node_id.to_string()])
+        .await
+        .is_empty()
+}
+
 /// Of `ids`, read as unserved before their working copies were read, those
 /// still unserved now: the decision made again after the read.
 pub(crate) async fn still_unserved(
@@ -51,6 +68,8 @@ pub(crate) async fn still_unserved(
     kb_id: &str,
     ids: impl IntoIterator<Item = String>,
 ) -> BTreeSet<String> {
+    #[cfg(test)]
+    store.after_working_read().await;
     let Some(served) = served_set(store, kb_id).await else {
         return BTreeSet::new();
     };

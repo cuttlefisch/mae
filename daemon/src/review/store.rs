@@ -618,9 +618,10 @@ pub(crate) fn in_force_after(
     after: &str,
     limit: usize,
 ) -> Result<Vec<Revision>, StorageError> {
+    let states = served_states_sql();
     let mut stmt = conn.prepare(format!(
         "SELECT {REV_COLUMNS} FROM kb_review_revisions
-         WHERE kb_id = ?1 AND state = 'in_force' AND node_id > ?2
+         WHERE kb_id = ?1 AND state IN ({states}) AND node_id > ?2
          ORDER BY node_id LIMIT ?3"
     ))?;
     stmt.bind((1, kb_id))?;
@@ -636,13 +637,23 @@ pub(crate) fn in_force_count(
     conn: &sqlite::Connection,
     kb_id: &str,
 ) -> Result<usize, StorageError> {
-    let mut stmt = conn.prepare(
+    let states = served_states_sql();
+    let mut stmt = conn.prepare(format!(
         "SELECT COUNT(DISTINCT node_id) FROM kb_review_revisions \
-         WHERE kb_id = ?1 AND state = 'in_force'",
-    )?;
+         WHERE kb_id = ?1 AND state IN ({states})"
+    ))?;
     stmt.bind((1, kb_id))?;
     stmt.next()?;
     Ok(usize::try_from(stmt.read::<i64, _>(0)?).unwrap_or(0))
+}
+
+/// [`super::SERVED_STATES`] as the list of an SQL `IN`.
+fn served_states_sql() -> String {
+    super::SERVED_STATES
+        .iter()
+        .map(|s| format!("'{s}'"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The nodes of `kb_id` holding a revision in a served state (Amendment 9
@@ -651,11 +662,7 @@ pub(crate) fn served_nodes(
     conn: &sqlite::Connection,
     kb_id: &str,
 ) -> Result<std::collections::BTreeSet<String>, StorageError> {
-    let states = super::SERVED_STATES
-        .iter()
-        .map(|s| format!("'{s}'"))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let states = served_states_sql();
     let mut stmt = conn.prepare(format!(
         "SELECT DISTINCT node_id FROM kb_review_revisions WHERE kb_id = ?1 AND state IN ({states})"
     ))?;
@@ -745,6 +752,49 @@ pub(crate) fn published_blobs(
         };
         if let Ok(node) = mae_sync::kb::history::decode_content(&bytes) {
             out.extend(node.attachments.values().map(|a| a.sha256.clone()));
+        }
+    }
+    Ok(out)
+}
+
+/// The nodes outside `served` with a revision that references blob `sha`, in
+/// its frozen source or attached to it, whatever the revision's state.
+pub(crate) fn revision_blob_holders(
+    conn: &sqlite::Connection,
+    kb_id: &str,
+    sha: &str,
+    served: &std::collections::BTreeSet<String>,
+) -> Result<std::collections::BTreeSet<String>, StorageError> {
+    let mut out = std::collections::BTreeSet::new();
+    let mut st = conn.prepare(
+        "SELECT r.node_id FROM kb_review_attachments a JOIN kb_review_revisions r
+           ON r.revision_id = a.revision_id
+         WHERE a.kb_id = ?1 AND r.kb_id = ?1 AND a.sha256 = ?2",
+    )?;
+    st.bind((1, kb_id))?;
+    st.bind((2, sha))?;
+    while st.next()? == sqlite::State::Row {
+        out.insert(st.read::<String, _>(0)?);
+    }
+    out.retain(|node| !served.contains(node));
+    let mut st =
+        conn.prepare("SELECT node_id, source_sha256 FROM kb_review_revisions WHERE kb_id = ?1")?;
+    st.bind((1, kb_id))?;
+    let mut sources = Vec::new();
+    while st.next()? == sqlite::State::Row {
+        sources.push((st.read::<String, _>(0)?, st.read::<String, _>(1)?));
+    }
+    for (node, src) in sources {
+        if served.contains(&node) || out.contains(&node) {
+            continue;
+        }
+        let Some(bytes) = source(conn, kb_id, &src)? else {
+            continue;
+        };
+        if mae_sync::kb::history::decode_content(&bytes)
+            .is_ok_and(|n| n.attachments.values().any(|a| a.sha256 == sha))
+        {
+            out.insert(node);
         }
     }
     Ok(out)

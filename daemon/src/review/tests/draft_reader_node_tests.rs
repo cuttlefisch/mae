@@ -25,21 +25,21 @@ use super::*;
 use crate::collab_handler::tests::{dispatch_as, test_broadcaster};
 
 /// What only `n1`'s in-progress revision says: no draft reader may see it.
-const SUCCESSOR: &str = "Inforce successor wording";
+pub(super) const SUCCESSOR: &str = "Inforce successor wording";
 /// What `n2`'s working copy says: a draft reader sees it, a reader never.
-const OPEN: &str = "Unserved draft wording";
+pub(super) const OPEN: &str = "Unserved draft wording";
 
 /// The blob only `n1`'s working copy references.
-fn successor_blob() -> String {
+pub(super) fn successor_blob() -> String {
     hex::encode([0x51u8; 32])
 }
 
 /// The blob only `n2`'s working copy references.
-fn open_blob() -> String {
+pub(super) fn open_blob() -> String {
     hex::encode([0x52u8; 32])
 }
 
-async fn attach(env: &Env, node: &str, name: &str, sha: &str) {
+pub(super) async fn attach(env: &Env, node: &str, name: &str, sha: &str) {
     let pic = AttachmentRef::new(sha.to_string(), 10, "image/png").unwrap();
     let editor = env.editor.clone();
     edit_with(&env.store, KB, node, &editor, |d| {
@@ -56,7 +56,7 @@ async fn set_code(env: &Env, node: &str, code: &str) {
 }
 
 /// The estate, with the viewer named on the draft-read list.
-async fn estate() -> Env {
+pub(super) async fn estate() -> Env {
     let env = env().await;
     super::draft_reader_tests::bind_viewer(&env).await;
     policy(&env, json!({"draft_readers": [{"member": env.viewer}]})).await;
@@ -80,14 +80,14 @@ async fn estate() -> Env {
 }
 
 /// A plain reader: the same KB with the list emptied.
-async fn without_grant(env: &Env) {
+pub(super) async fn without_grant(env: &Env) {
     let p = json!({"kb_id": KB, "draft_readers": []});
     call(env, &env.owner, "kb/review.set_policy", p)
         .await
         .unwrap();
 }
 
-async fn collab(env: &Env, who: &str, method: &str, params: Value) -> Value {
+pub(super) async fn collab(env: &Env, who: &str, method: &str, params: Value) -> Value {
     let msg = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
     let r = dispatch_as(
         &env.store,
@@ -107,7 +107,7 @@ fn shows_successor(v: &Value) -> bool {
     text.contains(SUCCESSOR) || text.contains(&successor_blob())
 }
 
-fn refused(v: &Result<Value, McpError>) -> bool {
+pub(super) fn refused(v: &Result<Value, McpError>) -> bool {
     matches!(v, Err(e) if kind(e) == "published_view_only")
 }
 

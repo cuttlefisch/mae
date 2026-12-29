@@ -398,8 +398,8 @@ filter = "test(the_published_view_is_the_in_force_revision_and_nothing_else)"
 ref = "D5: the published list holds in-force revisions only"
 [[mutant.edit]]
 file = "daemon/src/review/store.rs"
-find = '''         WHERE kb_id = ?1 AND state = 'in_force' AND node_id > ?2'''
-replace = '''         WHERE kb_id = ?1 AND node_id > ?2'''
+find = '''         WHERE kb_id = ?1 AND state IN ({states}) AND node_id > ?2'''
+replace = '''         WHERE kb_id = ?1 AND (state IN ({states}) OR 1) AND node_id > ?2'''
 
 [[mutant]]
 id = "daemon-review-pr5/published-view-ignores-review-off"

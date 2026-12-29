@@ -14,7 +14,7 @@
 
 use super::*;
 use crate::collab_handler::published_view::{refusal, Reader};
-use crate::review::served;
+use crate::review::served::{self, Decided};
 
 /// `served` for a revision in a served state.
 pub(crate) const PUBLISHED: &str = "published";
@@ -104,7 +104,7 @@ async fn working_if_unserved(
     }
     let loaded = (coll, encryption);
     let read = get_loaded(doc_store, kb_id, node_id, loaded, max_body_bytes, reading).await;
-    if served::is_served(doc_store, kb_id, node_id).await {
+    if !served::stays_unserved(doc_store, kb_id, node_id).await {
         return Ok(None);
     }
     let mut v = read?;
@@ -115,8 +115,9 @@ async fn working_if_unserved(
 /// `kb/query.list` for a draft reader: the published view's entries and the
 /// collection's unserved nodes' working entries, in one node-id byte order
 /// after `after`, `limit` at a time. `None` when the published view is the
-/// working copy, which a reader never reaches. With the served set
-/// unreadable, the published view's page alone.
+/// working copy, which a reader never reaches. A node that entered into force
+/// while the page was built has the page built again; should that happen
+/// twice, the published view's page alone is answered.
 pub(super) async fn list(
     doc_store: &DocStore,
     kb_id: &str,
@@ -124,12 +125,37 @@ pub(super) async fn list(
     limit: usize,
     principal: Option<&str>,
 ) -> Result<Option<Value>, McpError> {
+    let at = (after, limit, principal);
+    for _ in 0..2 {
+        if let Decided::Stands(out) = list_once(doc_store, kb_id, at, true).await? {
+            return Ok(out);
+        }
+    }
+    Ok(match list_once(doc_store, kb_id, at, false).await? {
+        Decided::Stands(out) => out,
+        Decided::Entered => None,
+    })
+}
+
+/// One build of [`list`]'s page, with the unserved working entries if `merge`.
+async fn list_once(
+    doc_store: &DocStore,
+    kb_id: &str,
+    (after, limit, principal): (Option<&str>, usize, Option<&str>),
+    merge: bool,
+) -> Result<Decided<Option<Value>>, McpError> {
     let published = crate::review::published::list(doc_store, kb_id, after, limit, principal);
     let Some(mut out) = published.await? else {
-        return Ok(None);
+        return Ok(Decided::Stands(None));
     };
-    let Some(served) = served::served_set(doc_store, kb_id).await else {
-        return Ok(Some(out));
+    // With the served set unreadable, the published view's page alone.
+    let served = match merge {
+        true => served::served_set(doc_store, kb_id).await,
+        false => None,
+    };
+    let Some(served) = served else {
+        out["view"] = json!("drafts");
+        return Ok(Decided::Stands(Some(out)));
     };
     let (coll, encryption) = load_gated(doc_store, kb_id, principal).await?;
     let mut open: Vec<String> = coll
@@ -175,15 +201,14 @@ pub(super) async fn list(
             }
         });
     }
-    let read = nodes.iter().filter(|n| n.2).map(|n| n.0.clone());
-    let still = served::still_unserved(doc_store, kb_id, read).await;
-    let nodes: Vec<Value> = nodes
-        .into_iter()
-        .filter(|(id, _, working)| !working || still.contains(id))
-        .map(|(_, v, _)| v)
-        .collect();
+    let read: Vec<String> = nodes.iter().filter(|n| n.2).map(|n| n.0.clone()).collect();
+    let still = served::still_unserved(doc_store, kb_id, read.iter().cloned()).await;
+    if still.len() < read.len() {
+        return Ok(Decided::Entered);
+    }
+    let nodes: Vec<Value> = nodes.into_iter().map(|(_, v, _)| v).collect();
     out["nodes"] = json!(nodes);
     out["next_after"] = json!(next_after);
     out["view"] = json!("drafts");
-    Ok(Some(out))
+    Ok(Decided::Stands(Some(out)))
 }

@@ -23,8 +23,8 @@ filter = "test(/review::tests::published_search/)"
 ref = "only an in-force revision is published"
 [[mutant.edit]]
 file = "daemon/src/review/store.rs"
-find = '''WHERE kb_id = ?1 AND state = 'in_force' AND node_id > ?2'''
-replace = '''WHERE kb_id = ?1 AND state IN ('in_force', 'approved') AND node_id > ?2'''
+find = '''WHERE kb_id = ?1 AND state IN ({states}) AND node_id > ?2'''
+replace = '''WHERE kb_id = ?1 AND state IN ({states}, 'approved') AND node_id > ?2'''
 
 [[mutant]]
 id = "daemon-review-published-search/total-counts-drafts"
@@ -34,8 +34,8 @@ filter = "test(/review::tests::published_search/)"
 ref = "total is the published view's size"
 [[mutant.edit]]
 file = "daemon/src/review/store.rs"
-find = '''         WHERE kb_id = ?1 AND state = 'in_force'",'''
-replace = '''         WHERE kb_id = ?1",'''
+find = '''         WHERE kb_id = ?1 AND state IN ({states})"'''
+replace = '''         WHERE kb_id = ?1 AND (state IN ({states}) OR 1)"'''
 
 [[mutant]]
 id = "daemon-review-published-search/unavailable-not-counted"
@@ -155,5 +155,5 @@ filter = "test(/review::tests::published_search/)"
 ref = "a derogated revision is not published"
 [[mutant.edit]]
 file = "daemon/src/review/store.rs"
-find = '''         WHERE kb_id = ?1 AND state = 'in_force'",'''
-replace = '''         WHERE kb_id = ?1 AND state IN ('in_force', 'derogated')",'''
+find = '''         WHERE kb_id = ?1 AND state IN ({states})"'''
+replace = '''         WHERE kb_id = ?1 AND state IN ({states}, 'derogated')"'''

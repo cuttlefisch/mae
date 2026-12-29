@@ -1733,8 +1733,9 @@ circulated in draft only while there is no issue to use instead.
 - **D3. The mark.** Every reply that carries a node's content says which copy it is:
   `served: "published"` (a revision in a served state) or `served: "working"` (the working copy).
   It is on `kb/query.get`, `kb/query.resolve`, every `kb/query.list` entry, every
-  `kb/query.search` result and `kb/node_fetch`, for every caller, so a client marks a draft from
-  the reply it renders rather than from a second call.
+  `kb/query.search` result, `kb/query.get {revision}` and `kb/node_fetch`, for every caller, so a
+  client marks a draft from the reply it renders rather than from a second call. On a revision
+  read it is "published" for a revision in a served state and "working" for any other.
 - **D4. Per surface, for a draft reader.**
 
   | Surface | A served node | An unserved node |
@@ -1743,13 +1744,16 @@ circulated in draft only while there is no issue to use instead.
   | `kb/query.list` | its published entry | its working entry; one node-id order, paged as before |
   | `kb/query.search` | matched on its published revision | matched on its working copy; `total` counts both |
   | `kb/history.*` | `published_view_only` | its history; `verify` of the whole KB is refused |
-  | blobs | a blob a published revision references | also a blob its working copy references |
+  | blobs | a blob a published revision references | also a blob its working copy, any of its revisions or a version of its history references |
   | `kb/review.status` | `published_view_only` | its status, `draft` flag included |
   | `kb/query.revisions`, `get {revision}`, `kb/review.by_code` | published revisions only | every revision |
   | `kb/review.pending`, `my_pending` | not listed | a request whose every member is unserved |
 
-  A working copy served to a draft reader is read first and the node decided again after the read,
-  so a node that enters into force during the request is answered as published.
+  A reply that carries working content for a draft reader decides the node after its last read of
+  working content, and everything in the reply, counts included, follows that decision: a node
+  that enters into force during the request is answered as served. Asked for
+  `view: "published"`, a draft reader is answered exactly as any reader, and a link target on a
+  page is decided by the target's own node.
 - **D5. What a draft reader is never sent.** Any CRDT: the collection document lists every node's
   working title, and a node document is the working copy of a node that may enter into force at any
   time. The join, `sync/*` and deliveries treat a draft reader as a reader (P4). The derived reads
@@ -1763,6 +1767,9 @@ circulated in draft only while there is no issue to use instead.
 **Release note.** A draft reader stops reading the working copy of a document in force (it reads
 the version in force), loses live sync of the KB, and loses the derived reads. A client that
 showed drafts to them reads unserved nodes through `kb/query.*` and marks them from `served`.
+`kb/query.capabilities` answers a reader, draft readers included, with `seed: null`. For a draft
+reader, a headline id inside an unserved node does not resolve: an unserved node is read by its
+own id.
 
 **Proven by** (`review::tests::draft_reader_node_tests`). One draft reader, one plain reader and one
 editor on a KB holding a node in force with an approved successor and a draft-only attachment, a
@@ -1770,7 +1777,9 @@ node never approved, and a node never requested:
 - no method on any surface gives the draft reader the successor's text or attachment;
 - the draft reader reads the unserved nodes on every surface in D4, each reply marked;
 - the plain reader still sees no unserved node; the editor still sees every working copy;
-- the draft reader is sent no document and its deliveries close.
+- the draft reader is sent no document and its deliveries close;
+- a node entering into force during a request is answered as served on every surface that reads a
+  working copy (`review::tests::draft_reader_race_tests`).
 
 Each guard has a declared mutant (`mutants/daemon-review-draft-readers.toml`).
 

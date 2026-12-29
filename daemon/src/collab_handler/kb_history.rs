@@ -218,7 +218,7 @@ async fn confirm(
     node: &str,
     g: &Opened,
 ) -> Result<(), McpError> {
-    if g.recheck && crate::review::served::is_served(doc_store, kb_id, node).await {
+    if g.recheck && !crate::review::served::stays_unserved(doc_store, kb_id, node).await {
         return Err(super::published_view::refusal(kb_id));
     }
     Ok(())

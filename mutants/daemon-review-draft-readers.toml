@@ -45,12 +45,8 @@ filter = "test(a_draft_reader_reads_an_unserved_node_and_only_as_published_a_ser
 ref = "D4: get, resolve and node_fetch serve a served node as published"
 [[mutant.edit]]
 file = "daemon/src/kb_query_drafts.rs"
-find = '''    if served::is_served(doc_store, kb_id, node_id).await {
-        return Ok(None);
-    }'''
-replace = '''    if served::is_served(doc_store, kb_id, node_id).await && false {
-        return Ok(None);
-    }'''
+find = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await {'''
+replace = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await && false {'''
 
 [[mutant]]
 id = "daemon-review-draft-readers/list-served-working"
@@ -64,8 +60,10 @@ find = '''        .filter(|id| !served.contains(id) && after.is_none_or(|a| id.a
 replace = '''        .filter(|id| (!served.contains(id) || true) && after.is_none_or(|a| id.as_str() > a))'''
 [[mutant.edit]]
 file = "daemon/src/kb_query_drafts.rs"
-find = '''        .filter(|(id, _, working)| !working || still.contains(id))'''
-replace = '''        .filter(|(id, _, working)| !working || still.contains(id) || true)'''
+find = '''    if still.len() < read.len() {
+        return Ok(Decided::Entered);'''
+replace = '''    if still.len() < read.len() && false {
+        return Ok(Decided::Entered);'''
 
 [[mutant]]
 id = "daemon-review-draft-readers/search-served-working"
@@ -90,8 +88,14 @@ find = '''        if served.contains(&id) {'''
 replace = '''        if served.contains(&id) && false {'''
 [[mutant.edit]]
 file = "daemon/src/review/published.rs"
-find = '''    !super::served::still_unserved(store, kb_id, holders)'''
-replace = '''    !holders.is_empty() || !super::served::still_unserved(store, kb_id, holders)'''
+find = '''    !super::served::still_unserved(store, kb_id, holders)
+        .await
+        .is_empty()'''
+replace = '''    let held = !holders.is_empty();
+    !super::served::still_unserved(store, kb_id, holders)
+        .await
+        .is_empty()
+        || held'''
 
 [[mutant]]
 id = "daemon-review-draft-readers/history-per-kb"
@@ -112,7 +116,7 @@ filter = "test(a_draft_reader_sees_review_state_of_unserved_nodes_only)"
 ref = "D4: a served node's status is refused to a draft reader"
 [[mutant.edit]]
 file = "daemon/src/review/reads.rs"
-find = '''        Seen::Reader { drafts: true, .. } if !served(&revs) => Some(false),'''
+find = '''        Seen::Reader { drafts: true, .. } if !is_served => Some(false),'''
 replace = '''        Seen::Reader { drafts: true, .. } => Some(false),'''
 
 [[mutant]]
@@ -190,8 +194,8 @@ filter = "test(a_draft_reader_lists_served_nodes_published_and_the_rest_working)
 ref = "D1: the served set holds every node with a revision in force"
 [[mutant.edit]]
 file = "daemon/src/review/store.rs"
-find = '''WHERE kb_id = ?1 AND state IN ({states})"'''
-replace = '''WHERE kb_id = ?1 AND state IN ({states}) AND 0"'''
+find = '''"SELECT DISTINCT node_id FROM kb_review_revisions WHERE kb_id = ?1 AND state IN ({states})"'''
+replace = '''"SELECT DISTINCT node_id FROM kb_review_revisions WHERE kb_id = ?1 AND state IN ({states}) AND 0"'''
 
 [[mutant]]
 id = "daemon-review-draft-readers/node-never-served"
@@ -204,3 +208,176 @@ file = "daemon/src/review/store.rs"
 find = '''    Ok(!node_revisions_in(conn, kb_id, node_id, super::SERVED_STATES)?.is_empty())'''
 replace = '''    let _ = node_revisions_in(conn, kb_id, node_id, super::SERVED_STATES)?;
     Ok(false)'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-get"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_get_is)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/kb_query_drafts.rs"
+find = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await {'''
+replace = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await && false {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-resolve"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_resolve)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/kb_query_drafts.rs"
+find = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await {'''
+replace = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await && false {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-node-fetch"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_node_fetch)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/kb_query_drafts.rs"
+find = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await {'''
+replace = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await && false {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-list"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_list)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/kb_query_drafts.rs"
+find = '''    if still.len() < read.len() {
+        return Ok(Decided::Entered);'''
+replace = '''    if still.len() < read.len() && false {
+        return Ok(Decided::Entered);'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-search"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_search)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/review/published_search.rs"
+find = '''        if still.len() < read.len() {'''
+replace = '''        if still.len() < read.len() && false {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-history"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_history)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''    if g.recheck && !crate::review::served::stays_unserved(doc_store, kb_id, node).await {'''
+replace = '''    if g.recheck && !crate::review::served::stays_unserved(doc_store, kb_id, node).await && false {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-by-code"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_by_code)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/review/by_code.rs"
+find = '''    if by_grant && !super::served::stays_unserved(store, kb_id, &f.node_id).await {'''
+replace = '''    if by_grant && !super::served::stays_unserved(store, kb_id, &f.node_id).await && false {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-status"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_status)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''    if by_grant && !super::served::stays_unserved(store, kb_id, node_id).await {'''
+replace = '''    if by_grant && !super::served::stays_unserved(store, kb_id, node_id).await && false {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-blob"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_a_blob_download)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/review/published.rs"
+find = '''    !super::served::still_unserved(store, kb_id, holders)
+        .await
+        .is_empty()'''
+replace = '''    let held = !holders.is_empty();
+    !super::served::still_unserved(store, kb_id, holders)
+        .await
+        .is_empty()
+        || held'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/published-view-merges-drafts"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_published_view_of_a_draft_reader_is_a_readers)"
+ref = "A9: asked for the published view, a draft reader is a reader"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''    let asked_published = matches!(p, Ok(true));'''
+replace = '''    let asked_published = false && matches!(p, Ok(true));'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/targets-inherit-working"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_served_target_of_an_unserved_page)"
+ref = "A9: each link target is decided by its own node"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''        .filter(|v| v.as_str() == Some("published"))'''
+replace = '''        .filter(|_| true)'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/revision-mark"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_revision_read_carries_the_served_mark)"
+ref = "A9 D3: a revision read says which copy it is"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''        false => crate::kb_query::WORKING,'''
+replace = '''        false => crate::kb_query::PUBLISHED,'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/blob-revision-sources"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_fetches_the_blobs_of_an_unserved_nodes_revisions)"
+ref = "A9 D4: the blobs of an unserved node revisions and versions"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''            .is_ok_and(|n| n.attachments.values().any(|a| a.sha256 == sha))'''
+replace = '''            .is_ok_and(|n| n.attachments.values().any(|a| a.sha256 == sha) && false)'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/blob-revision-attachments"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_fetches_the_blobs_of_an_unserved_nodes_revisions)"
+ref = "A9 D4: the blobs of an unserved node revisions and versions"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''WHERE a.kb_id = ?1 AND r.kb_id = ?1 AND a.sha256 = ?2",'''
+replace = '''WHERE a.kb_id = ?1 AND r.kb_id = ?1 AND a.sha256 = ?2 AND 0",'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/blob-versions"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_fetches_the_blobs_of_an_unserved_nodes_revisions)"
+ref = "A9 D4: the blobs of an unserved node revisions and versions"
+[[mutant.edit]]
+file = "daemon/src/review/published.rs"
+find = '''    holders.extend(version_blob_holders(store, kb_id, sha, &served).await);'''
+replace = '''    let _ = version_blob_holders(store, kb_id, sha, &served).await;'''
