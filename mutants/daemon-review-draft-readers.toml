@@ -152,7 +152,7 @@ replace = '''                let shown = true || members.iter().all(|m| !served.
 id = "daemon-review-draft-readers/my-pending-served-node"
 runner = "daemon"
 targets = ["--lib"]
-filter = "test(no_method_shows_a_draft_reader_a_served_nodes_working_copy)"
+filter = "test(a_draft_reader_who_authored_a_successor_is_not_shown_it)"
 ref = "D4: my_pending lists only requests of unserved nodes"
 [[mutant.edit]]
 file = "daemon/src/review/my_pending.rs"

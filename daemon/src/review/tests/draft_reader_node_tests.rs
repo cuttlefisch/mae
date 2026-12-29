@@ -694,3 +694,31 @@ async fn the_draft_reader_view_fixture_is_what_the_daemon_answers() {
         "regenerate {path} with MAE_BLESS_FIXTURES=1"
     );
 }
+
+/// `kb/review.my_pending` for a draft reader who once edited a served node
+/// (a former editor, now a viewer): the request for that node's successor,
+/// which it authored, is not listed, since it would carry the successor's
+/// title; a request for an unserved node it authored is. Kills listing a
+/// served node's request to a draft reader.
+#[tokio::test]
+async fn a_draft_reader_who_authored_a_successor_is_not_shown_it() {
+    let env = env().await;
+    super::draft_reader_tests::bind_viewer(&env).await;
+    policy(&env, json!({"draft_readers": [{"member": env.viewer}]})).await;
+    let rq = approved(&env, &["n1"]).await;
+    into_force(&env, &rq).await;
+    // Written as the viewer, as when it still held the editor role.
+    let viewer = env.viewer.clone();
+    edit_with(&env.store, KB, "n1", &viewer, |d| d.set_title(SUCCESSOR)).await;
+    edit_with(&env.store, KB, "n2", &viewer, |d| d.set_title(OPEN)).await;
+    request(&env, &env.editor, &["n1"]).await.unwrap();
+    request(&env, &env.editor, &["n2"]).await.unwrap();
+    let mine = call(&env, &viewer, "kb/review.my_pending", json!({}))
+        .await
+        .unwrap();
+    assert!(!shows_successor(&mine), "{mine}");
+    assert!(
+        mine.to_string().contains(OPEN),
+        "its unserved draft: {mine}"
+    );
+}
