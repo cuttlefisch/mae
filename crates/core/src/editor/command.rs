@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::file_picker::expand_tilde;
 use crate::theme::bundled_theme_names;
 
 use super::ex_parse::{self, ExWriteQuit, SetAction};
@@ -20,7 +21,7 @@ impl Editor {
             // `:w <filename>` — save-as
             if let Some(path) = args {
                 let idx = self.active_buffer_idx();
-                self.buffers[idx].set_file_path(std::path::PathBuf::from(path));
+                self.buffers[idx].set_file_path(expand_tilde(path).into());
                 self.redetect_language_for(idx);
             }
             self.save_current_buffer();
@@ -48,7 +49,7 @@ impl Editor {
         match command {
             "e" => {
                 if let Some(path) = args {
-                    self.open_file(path);
+                    self.open_file(expand_tilde(path));
                 } else {
                     // No args = revert current buffer (like vim :e)
                     self.dispatch_builtin("revert-buffer");
@@ -201,7 +202,7 @@ impl Editor {
                             self.set_status("Usage: :kb-register <name> <directory>");
                         } else {
                             let name = parts[0];
-                            let dir = crate::file_picker::expand_tilde(parts[1].trim());
+                            let dir = expand_tilde(parts[1].trim());
                             self.kb_register(name, std::path::Path::new(&dir));
                         }
                     }
@@ -382,7 +383,7 @@ impl Editor {
             "saveas" => {
                 if let Some(path) = args.map(str::trim).filter(|s| !s.is_empty()) {
                     let idx = self.active_buffer_idx();
-                    self.buffers[idx].set_file_path(std::path::PathBuf::from(path));
+                    self.buffers[idx].set_file_path(expand_tilde(path).into());
                     self.redetect_language_for(idx);
                     self.save_current_buffer();
                 } else {
@@ -634,41 +635,7 @@ impl Editor {
                                 Err(e) => self.set_status(e),
                             }
                         }
-                        SetAction::Toggle(name) => {
-                            // Toggle: read effective, flip, set local
-                            let def_name = self.option_registry.find(&name).map(|d| d.name.clone());
-                            if let Some(dn) = def_name {
-                                let current = match dn.as_ref() {
-                                    "word_wrap" => self.effective_word_wrap(),
-                                    "line_numbers" => {
-                                        self.line_numbers_for(self.active_buffer_idx())
-                                    }
-                                    "relative_line_numbers" => {
-                                        self.relative_line_numbers_for(self.active_buffer_idx())
-                                    }
-                                    "break_indent" => {
-                                        self.break_indent_for(self.active_buffer_idx())
-                                    }
-                                    "heading_scale" => {
-                                        self.heading_scale_for(self.active_buffer_idx())
-                                    }
-                                    _ => {
-                                        self.set_status(format!(
-                                            "Option '{}' does not support buffer-local toggle",
-                                            dn
-                                        ));
-                                        return true;
-                                    }
-                                };
-                                let new_val = if current { "false" } else { "true" };
-                                match self.set_local_option(&dn, new_val) {
-                                    Ok(msg) => self.set_status(msg),
-                                    Err(e) => self.set_status(e),
-                                }
-                            } else {
-                                self.set_status(format!("Unknown option: {}", name));
-                            }
-                        }
+                        SetAction::Toggle(name) => self.ex_setlocal_toggle(&name),
                         SetAction::Enable(name) => match self.set_local_option(&name, "true") {
                             Ok(msg) => self.set_status(msg),
                             Err(e) => self.set_status(e),
@@ -677,48 +644,7 @@ impl Editor {
                             Ok(msg) => self.set_status(msg),
                             Err(e) => self.set_status(e),
                         },
-                        SetAction::Query(name) => {
-                            let def_name = self.option_registry.find(&name).map(|d| d.name.clone());
-                            if let Some(dn) = def_name {
-                                let idx = self.active_buffer_idx();
-                                let local_val = match dn.as_ref() {
-                                    "word_wrap" => self.buffers[idx]
-                                        .local_options
-                                        .word_wrap
-                                        .map(|v| v.to_string()),
-                                    "line_numbers" => self.buffers[idx]
-                                        .local_options
-                                        .line_numbers
-                                        .map(|v| v.to_string()),
-                                    "relative_line_numbers" => self.buffers[idx]
-                                        .local_options
-                                        .relative_line_numbers
-                                        .map(|v| v.to_string()),
-                                    "break_indent" => self.buffers[idx]
-                                        .local_options
-                                        .break_indent
-                                        .map(|v| v.to_string()),
-                                    "show_break" => {
-                                        self.buffers[idx].local_options.show_break.clone()
-                                    }
-                                    "heading_scale" => self.buffers[idx]
-                                        .local_options
-                                        .heading_scale
-                                        .map(|v| v.to_string()),
-                                    _ => None,
-                                };
-                                match local_val {
-                                    Some(v) => {
-                                        self.set_status(format!("{} = {} (buffer-local)", dn, v))
-                                    }
-                                    None => {
-                                        self.set_status(format!("{}: no buffer-local override", dn))
-                                    }
-                                }
-                            } else {
-                                self.set_status(format!("Unknown option: {}", name));
-                            }
-                        }
+                        SetAction::Query(name) => self.ex_setlocal_query(&name),
                     }
                 } else {
                     self.set_status("Usage: :setlocal <option> [value]");
@@ -1343,8 +1269,8 @@ impl Editor {
             self.set_status(format!("Usage: :{} <path>", cmd));
             return;
         }
-        let path = Path::new(path_str);
-        match op(self, path) {
+        let path = std::path::PathBuf::from(expand_tilde(path_str));
+        match op(self, &path) {
             Ok(n) => self.set_status(format!(
                 "{} {} entries {} {}",
                 verb,
@@ -1383,6 +1309,51 @@ pub(super) fn is_topic_name_on(topic: &str, windows: bool) -> bool {
         && !topic.starts_with('.')
 }
 
+/// `:setlocal <option>!` and `:setlocal <option>?`.
+impl Editor {
+    fn ex_setlocal_toggle(&mut self, name: &str) {
+        let Some((global, def)) = self.get_option(name) else {
+            self.set_status(format!("Unknown option: {}", name));
+            return;
+        };
+        let (def_name, kind) = (def.name.to_string(), def.kind);
+        let local = self.buffers[self.active_buffer_idx()]
+            .local_options
+            .get(&def_name);
+        match local {
+            Some(local) if kind == crate::options::OptionKind::Bool => {
+                let new_val = if local.unwrap_or(global) == "true" {
+                    "false"
+                } else {
+                    "true"
+                };
+                match self.set_local_option(&def_name, new_val) {
+                    Ok(msg) => self.set_status(msg),
+                    Err(e) => self.set_status(e),
+                }
+            }
+            _ => self.set_status(format!(
+                "Option '{}' does not support buffer-local toggle",
+                def_name
+            )),
+        }
+    }
+
+    fn ex_setlocal_query(&mut self, name: &str) {
+        let Some(def_name) = self.option_registry.find(name).map(|d| d.name.to_string()) else {
+            self.set_status(format!("Unknown option: {}", name));
+            return;
+        };
+        let local = self.buffers[self.active_buffer_idx()]
+            .local_options
+            .get(&def_name);
+        match local.flatten() {
+            Some(v) => self.set_status(format!("{} = {} (buffer-local)", def_name, v)),
+            None => self.set_status(format!("{}: no buffer-local override", def_name)),
+        }
+    }
+}
+
 /// The ex `:rename` and `:copy` effects, split out of `execute_command`
 /// (#969 added their write refusals, which the per-function ratchet counts).
 impl Editor {
@@ -1398,7 +1369,7 @@ impl Editor {
             self.set_status("Buffer has no file path");
             return;
         };
-        let new = std::path::PathBuf::from(new_path);
+        let new = std::path::PathBuf::from(expand_tilde(new_path));
         if let Err(e) = self
             .refuse_untrusted_write(&old_path, super::WriteOrigin::Command)
             .and_then(|()| self.refuse_untrusted_write(&new, super::WriteOrigin::Command))
@@ -1473,7 +1444,7 @@ impl Editor {
             self.set_status("Buffer has no file path");
             return;
         };
-        let new = std::path::PathBuf::from(new_path);
+        let new = std::path::PathBuf::from(expand_tilde(new_path));
         if let Err(e) = self.refuse_untrusted_write(&new, super::WriteOrigin::Command) {
             self.set_status(e);
             return;

@@ -14,13 +14,13 @@
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::Duration;
 
 use super::LanguageBackend;
-use crate::execute::{ExecResult, WaitTimeout};
+use crate::bounded::run_bounded;
+use crate::execute::{captured_result, ExecResult};
 use crate::SrcBlock;
 
 /// Default C++ compiler when no `:cmd`/env/option override is present.
@@ -29,6 +29,12 @@ pub const DEFAULT_CXX: &str = "c++";
 pub const DEFAULT_CC: &str = "cc";
 /// Default C++ standard passed as `-std=<value>` (empty = omit the flag).
 pub const DEFAULT_CXX_STD: &str = "c++17";
+
+/// A build may take this many times the run timeout: a cold `go build` or a
+/// heavy C++ unit is far slower than the program it produces.
+const COMPILE_TIMEOUT_FACTOR: u64 = 4;
+/// Compiler diagnostics kept from a failed build.
+const MAX_DIAGNOSTIC_BYTES: usize = 100 * 1024;
 
 pub struct CompiledBackend {
     cache_dir: PathBuf,
@@ -136,24 +142,28 @@ impl LanguageBackend for CompiledBackend {
         // `:cmd` overrides the compiler for every compiled language; c/c++ also
         // honor the MAE_BABEL_* env + option (via resolve_*).
         let cmd_override = block.header_args.cmd.clone();
+        let timeout = Duration::from_secs(self.timeout_secs.saturating_mul(COMPILE_TIMEOUT_FACTOR));
         let compile_result = match lang.as_str() {
             "rust" => compile_rust(
                 &cmd_override.unwrap_or_else(|| "rustc".to_string()),
                 &block.body,
                 &binary_path,
+                timeout,
             ),
             "go" => compile_go(
                 &cmd_override.unwrap_or_else(|| "go".to_string()),
                 &block.body,
                 &binary_path,
                 dir,
+                timeout,
             ),
-            "c" => compile_c(&self.resolve_cc(block), &block.body, &binary_path),
+            "c" => compile_c(&self.resolve_cc(block), &block.body, &binary_path, timeout),
             "c++" | "cpp" => compile_cpp(
                 &self.resolve_cxx(block),
                 &self.cxx_std,
                 &block.body,
                 &binary_path,
+                timeout,
             ),
             other => Err(format!("No compiler for {}", other)),
         };
@@ -168,41 +178,42 @@ impl LanguageBackend for CompiledBackend {
     }
 }
 
-/// Compile `source` (fed on stdin) to `output`; map a non-zero exit to a
+/// Run one compiler invocation within `timeout`; map a non-zero exit to a
 /// "Compilation failed" error carrying the compiler's stderr.
+fn run_compiler(
+    command: &mut Command,
+    source: &[u8],
+    timeout: Duration,
+    not_found: impl FnOnce(std::io::Error) -> String,
+) -> Result<(), String> {
+    let run = run_bounded(command, source, timeout, MAX_DIAGNOSTIC_BYTES).map_err(not_found)?;
+    match run.status {
+        Some(status) if status.success() => Ok(()),
+        Some(_) => Err(format!(
+            "Compilation failed:\n{}",
+            String::from_utf8_lossy(&run.stderr)
+        )),
+        None => Err(format!(
+            "Compilation timed out after {}s",
+            timeout.as_secs()
+        )),
+    }
+}
+
+/// Compile `source` (fed on stdin) to the output named in `args`.
 fn compile_via_stdin(
     compiler: &str,
     args: &[String],
     source: &str,
     kind: &str,
+    timeout: Duration,
 ) -> Result<(), String> {
-    let mut child = Command::new(compiler)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            format!("{compiler} not found in PATH: {e}. Install it or set :cmd/MAE_BABEL_{kind}.")
-        })?;
-
-    if let Some(mut stdin) = child.stdin.take() {
-        use std::io::Write;
-        let _ = stdin.write_all(source.as_bytes());
-    }
-
-    let output = child
-        .wait_with_output()
-        .map_err(|e| format!("{compiler} failed: {e}"))?;
-
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "Compilation failed:\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        ))
-    }
+    run_compiler(
+        Command::new(compiler).args(args),
+        source.as_bytes(),
+        timeout,
+        |e| format!("{compiler} not found in PATH: {e}. Install it or set :cmd/MAE_BABEL_{kind}."),
+    )
 }
 
 /// Per-process counter making each Go scratch file unique even within one
@@ -219,16 +230,27 @@ fn go_tmp_path(dir: &Path) -> PathBuf {
     ))
 }
 
-fn compile_rust(compiler: &str, source: &str, output: &Path) -> Result<(), String> {
+fn compile_rust(
+    compiler: &str,
+    source: &str,
+    output: &Path,
+    timeout: Duration,
+) -> Result<(), String> {
     let args = vec![
         "-".to_string(),
         "-o".to_string(),
         output.to_string_lossy().into_owned(),
     ];
-    compile_via_stdin(compiler, &args, source, "RUST")
+    compile_via_stdin(compiler, &args, source, "RUST", timeout)
 }
 
-fn compile_go(compiler: &str, source: &str, output: &Path, dir: &Path) -> Result<(), String> {
+fn compile_go(
+    compiler: &str,
+    source: &str,
+    output: &Path,
+    dir: &Path,
+    timeout: Duration,
+) -> Result<(), String> {
     // Go requires a file, not stdin — and it must live in `dir` so the module's
     // package resolution works, which means it lands in the USER's project
     // directory, not a private temp dir.
@@ -243,30 +265,24 @@ fn compile_go(compiler: &str, source: &str, output: &Path, dir: &Path) -> Result
     let tmp = go_tmp_path(dir);
     std::fs::write(&tmp, source).map_err(|e| format!("Failed to write temp file: {}", e))?;
 
-    let result = Command::new(compiler)
+    let mut command = Command::new(compiler);
+    command
         .args([
             "build",
             "-o",
             &output.to_string_lossy(),
             &tmp.to_string_lossy(),
         ])
-        .current_dir(dir)
-        .output()
-        .map_err(|e| format!("{compiler} not found: {e}"))?;
+        .current_dir(dir);
+    let result = run_compiler(&mut command, b"", timeout, |e| {
+        format!("{compiler} not found: {e}")
+    });
 
     let _ = std::fs::remove_file(&tmp);
-
-    if result.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "Compilation failed:\n{}",
-            String::from_utf8_lossy(&result.stderr)
-        ))
-    }
+    result
 }
 
-fn compile_c(compiler: &str, source: &str, output: &Path) -> Result<(), String> {
+fn compile_c(compiler: &str, source: &str, output: &Path, timeout: Duration) -> Result<(), String> {
     let args = vec![
         "-x".to_string(),
         "c".to_string(),
@@ -274,10 +290,16 @@ fn compile_c(compiler: &str, source: &str, output: &Path) -> Result<(), String> 
         "-o".to_string(),
         output.to_string_lossy().into_owned(),
     ];
-    compile_via_stdin(compiler, &args, source, "CC")
+    compile_via_stdin(compiler, &args, source, "CC", timeout)
 }
 
-fn compile_cpp(compiler: &str, std_flag: &str, source: &str, output: &Path) -> Result<(), String> {
+fn compile_cpp(
+    compiler: &str,
+    std_flag: &str,
+    source: &str,
+    output: &Path,
+    timeout: Duration,
+) -> Result<(), String> {
     let mut args = Vec::new();
     if !std_flag.is_empty() {
         args.push(format!("-std={}", std_flag));
@@ -289,134 +311,29 @@ fn compile_cpp(compiler: &str, std_flag: &str, source: &str, output: &Path) -> R
         "-o".to_string(),
         output.to_string_lossy().into_owned(),
     ]);
-    compile_via_stdin(compiler, &args, source, "CXX")
+    compile_via_stdin(compiler, &args, source, "CXX", timeout)
 }
 
-/// Spawn `path`, retrying a handful of times on `ExecutableFileBusy` (issue
-/// #482) — a real, documented OS-level race: `exec()` can transiently fail
-/// with ETXTBSY if the kernel's internal "this inode was recently open for
-/// writing" bookkeeping hasn't fully cleared yet, even though the writer's
-/// file descriptor is already closed (observed on CI, but not CI-specific —
-/// a user running a babel block immediately after MAE finishes compiling its
-/// fresh binary could hit the identical race in normal use, not only in a
-/// test).
-fn spawn_with_etxtbsy_retry(path: &Path, dir: &Path) -> std::io::Result<std::process::Child> {
-    retry_on_etxtbsy(|| {
-        Command::new(path)
-            .current_dir(dir)
-            // Audit #596.4 — parity with the shell path (`execute.rs:138-146`).
-            // Without an explicit `stdin`, a compiled block INHERITS MAE's own
-            // stdin: in the TUI that is the user's terminal, so a block that
-            // reads stdin silently eats the user's keystrokes and blocks the
-            // editor until its timeout. `MAE_BABEL=1` is the marker a block
-            // uses to detect it is running under babel; it was set for shell
-            // blocks only, so the same script behaved differently by language.
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .env("MAE_BABEL", "1")
-            .spawn()
-    })
-}
-
-/// The retry policy itself, generic over the spawn attempt so it's directly
-/// unit-testable with an injected closure rather than needing to reproduce a
-/// genuine OS-level race deterministically (see the tests below). Bounded and
-/// narrowly scoped to `ExecutableFileBusy` specifically so a genuine,
-/// persistent spawn failure (wrong path, missing exec permission, binary not
-/// found) still surfaces immediately rather than being delayed behind a
-/// retry loop that can never succeed for it.
-fn retry_on_etxtbsy<T>(mut attempt: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
-    const MAX_ATTEMPTS: u32 = 5;
-    let mut last_err = None;
-    for i in 0..MAX_ATTEMPTS {
-        match attempt() {
-            Ok(v) => return Ok(v),
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                last_err = Some(e);
-                if i + 1 < MAX_ATTEMPTS {
-                    std::thread::sleep(Duration::from_millis(20 * (i as u64 + 1)));
-                }
-            }
-            Err(e) => return Err(e),
-        }
-    }
-    Err(last_err.expect("loop always sets last_err before exhausting MAX_ATTEMPTS"))
-}
-
-/// Run a compiled binary with the same timeout + truncation discipline as the
-/// shell path (`execute_shell`). A binary that never exits is killed at
-/// `timeout_secs`, so a runaway compiled block can't hang the editor.
+/// Run a compiled binary under the same bounds as the shell path, so a runaway
+/// block can't hang the editor.
 ///
-/// Drains stdout/stderr on background threads CONCURRENTLY with waiting, not
-/// after — mirrors `execute_shell`'s fix for the same bug class:
-/// `wait_timeout` only polls `try_wait`, never touching stdout/stderr, so a
-/// binary that writes more than the OS pipe buffer (~64KB) before exiting
-/// would otherwise block on `write()` forever (nothing drains the pipe until
-/// after `wait_timeout` returns, which never happens until the blocked child
-/// exits). Each drain thread is bounded to `max_output_bytes` so it can't
-/// buffer unbounded output into memory even for a process that legitimately
-/// produces a lot of output before exiting quickly.
+/// Its stdin is closed at once: inheriting MAE's would let a block eat the
+/// user's keystrokes (audit #596.4). `MAE_BABEL=1` is the marker a block uses
+/// to detect it is running under babel, as for shell blocks.
 fn run_binary(path: &Path, dir: &Path, timeout_secs: u64, max_output_bytes: usize) -> ExecResult {
-    let mut child = match spawn_with_etxtbsy_retry(path, dir) {
-        Ok(c) => c,
-        Err(e) => return ExecResult::Error(format!("Failed to run binary: {}", e)),
-    };
-
-    let limit = max_output_bytes as u64;
-    let stdout_handle = child.stdout.take().map(|out| {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let _ = out.take(limit).read_to_end(&mut buf);
-            buf
-        })
-    });
-    let stderr_handle = child.stderr.take().map(|err| {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let _ = err.take(limit).read_to_end(&mut buf);
-            buf
-        })
-    });
-
-    let wait_result = child.wait_timeout(Duration::from_secs(timeout_secs));
-    if matches!(wait_result, Ok(None)) {
-        let _ = child.kill();
-    }
-    let stdout_bytes = stdout_handle
-        .map(|h| h.join().unwrap_or_default())
-        .unwrap_or_default();
-    let stderr_bytes = stderr_handle
-        .map(|h| h.join().unwrap_or_default())
-        .unwrap_or_default();
-
-    match wait_result {
-        Ok(Some(status)) => {
-            let truncated = stdout_bytes.len() as u64 >= limit;
-            let mut stdout = String::from_utf8_lossy(&stdout_bytes).into_owned();
-            let stderr = String::from_utf8_lossy(&stderr_bytes).into_owned();
-
-            if truncated {
-                stdout.push_str("\n... (output truncated)");
-            }
-
-            if !status.success() && !stderr.is_empty() {
-                ExecResult::Error(format!("{}\n{}", stdout, stderr))
-            } else if !stderr.is_empty() {
-                stdout.push_str(&stderr);
-                ExecResult::Output(stdout)
-            } else {
-                ExecResult::Output(stdout)
-            }
-        }
-        Ok(None) => ExecResult::Error(format!("Execution timed out after {}s", timeout_secs)),
-        Err(e) => ExecResult::Error(format!("Failed to wait for process: {}", e)),
+    let mut command = Command::new(path);
+    command.current_dir(dir).env("MAE_BABEL", "1");
+    let timeout = Duration::from_secs(timeout_secs);
+    match run_bounded(&mut command, b"", timeout, max_output_bytes) {
+        Ok(run) => captured_result(run, max_output_bytes, timeout_secs),
+        Err(e) => ExecResult::Error(format!("Failed to run binary: {}", e)),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bounded::retry_on_etxtbsy;
 
     /// Audit #596.8 — the Go scratch file was the fixed `.mae-babel-tmp.go` in
     /// the user's own project directory. Concurrency is the normal case here,

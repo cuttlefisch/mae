@@ -1093,7 +1093,7 @@ pub fn run_wizard() -> io::Result<()> {
         &default_notes.display().to_string(),
     )?;
     if !notes_dir.is_empty() {
-        let expanded = shellexpand_tilde(&notes_dir);
+        let expanded = mae_core::file_picker::expand_tilde(&notes_dir);
         let _ = fs::create_dir_all(&expanded);
         init_options.push(("kb_notes_dir".into(), notes_dir));
         writeln!(out, "    Created {}", expanded)?;
@@ -1208,16 +1208,6 @@ fn write_managed_init_options(options: &[(String, String)]) -> io::Result<PathBu
 
     fs::write(&init_path, new_content)?;
     Ok(init_path)
-}
-
-/// Expand leading `~` to `$HOME`.
-fn shellexpand_tilde(path: &str) -> String {
-    if path.starts_with('~') {
-        if let Ok(home) = std::env::var("HOME") {
-            return path.replacen('~', &home, 1);
-        }
-    }
-    path.to_string()
 }
 
 /// Platform-appropriate default notes directory.
