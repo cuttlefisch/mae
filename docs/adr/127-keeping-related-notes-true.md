@@ -194,12 +194,22 @@ states what of it an implementation needs to reproduce the hashed fields from or
   too, one character to one character, as Emacs's `case-fold-search` folds them (`:NÚMERO:` is
   `número`). A repeated key keeps its last value, then every `KEY+` value in order, joined by one
   space; a value of exactly `nil` is no value, and a key left with none is absent (vector
-  `property-key-reading`). A key written with no value is kept, with the empty value (it is no
+  `property-key-reading`). So a `nil` written after a value removes it, and `KEY+` values still
+  count (`property-nil-last`). Of two `:ID:` lines in a drawer the last names the node
+  (`two-id-lines`). A key written with no value is kept, with the empty value (it is no
   claim and no state: both need a non-empty value; vector `property-empty-value`). **The node's
   own `ID` is never among them.** A file
   node's `KIND` and `ALIASES` are not either (they are fields, not properties); a heading or list
   item node keeps `kind` and `aliases` among its properties as well. Neither is ever a claim (D1's
   never-claim list).
+- **A property drawer is one only where Org reads it:** under a heading and its planning line, at
+  the start of the file, or as a list item's (above). A `:PROPERTIES:` drawer anywhere else is a
+  drawer like any other: no property, no node and no link of its own (vector
+  `link-misplaced-property-drawer`).
+- **Blanks outside titles.** For making a line blank and for trimming a line's end or a property
+  value, FORM FEED and U+00A0 are text: a line is blank, and its end trimmed, by SPACE and TAB only
+  (vectors `blanks-outside-titles`, `link-verbatim-over-a-no-break-space-line`). The bounds of a
+  mark (D1a) have their own, wider set.
 - **The body of a file node** starts after its *leading block* and runs to the first node nested in
   it (a heading or list item with an `:ID:`), or to the end. The leading block is the run, from the
   start of the file, of comment lines, the property drawer, `#+KEY: value` keyword lines, and the
@@ -217,9 +227,11 @@ states what of it an implementation needs to reproduce the hashed fields from or
   `#word` is not a comment line, and a `#+begin_comment` block is always text.
 - **A list item is a node** when it has a property drawer of its own holding an `:ID:`: a drawer
   named `PROPERTIES`, the item's first element or the one after its first paragraph, whose
-  non-blank lines are all `:KEY: value`. Its title is the text of its first paragraph before the
-  drawer, after `TAG :: ` when the item has a tag (the id when there is neither); its tags are the
-  file's `#+filetags`; its properties are its drawer's; it has no todo state.
+  non-blank lines are all `:KEY: value`. Its title is its tag, ` :: ` and the text of its first
+  paragraph before the drawer when it has a tag and that text; whichever of the two it has when it
+  has only one; the id when it has neither. So `- desk ::` with nothing before its drawer has the
+  title `desk` (vector `list-item-tag-without-text`). Its tags are the file's `#+filetags`; its
+  properties are its drawer's; it has no todo state.
 - **What a list item's title leaves out**, as Org's item syntax reads the line, after the bullet
   and in this order: a counter cookie (`[@3]`, `[@start:3]`, `[@a]`: digits or one ASCII letter),
   whether or not blanks follow it; then a checkbox (`[ ]`, `[X]`, `[x]` or `[-]`) followed by a
@@ -286,7 +298,8 @@ The places:
 - a drawer other than a property drawer;
 - a `COMMENT` subtree or an excluded-tag (`:noexport:`) subtree. The excluded tags are the words
   of **all** the `#+EXCLUDE_TAGS:` lines outside `COMMENT` subtrees together, which replace the
-  default `noexport`; a `#+TAGS:` group tag stands for its members too. A file tag that is an
+  default `noexport`, even when they are all empty (then no tag is excluded; vector
+  `link-exclude-tags-empty-line`); a `#+TAGS:` group tag stands for its members too. A file tag that is an
   excluded tag excludes every heading: no heading, and no list item under one, is a node (an
   item before the first heading still is). The headings' text stays in the file node's body,
   where the second pass (below) reads it without the file tag, so its links are rewritten and give
@@ -308,6 +321,9 @@ The places:
 - the value of a `#+transclude:` or `#+link:` line, or of an export back-end keyword (`#+ascii:`,
   `#+beamer:`, `#+html:`, `#+html_head:`, `#+html_head_extra:`, `#+latex:`, `#+latex_header:`,
   `#+latex_header_extra:`, `#+odt:`, `#+texinfo:`).
+
+As in Org, a `|` in a table row ends the cell, inside brackets too, so `[[id:t|a]]` written in a
+table is no link: it is kept and gives no edge (vector `link-table-bar-inside-a-link`).
 
 A link anywhere else is rewritten: in running text, markup (`*…*`), lists, quote, verse, center
 and dynamic blocks, headings
@@ -340,14 +356,26 @@ and TABs; the other shapes start at column 0:
   - a `#+begin_NAME` line whose `#+end_NAME` follows;
   - a drawer opener `:NAME:` whose `:END:` follows;
   - a `\begin{NAME}` line whose `\end{NAME}` is on it or follows;
-  - a `CLOCK:` line with a timestamp or a duration, as Org's clock element reads it.
+  - a `CLOCK:` line as Org's clock element reads it (below).
+
+**A clock line** is, after any blanks, `CLOCK:` in any letter case, at least one SPACE or TAB,
+and then one of: an inactive timestamp; two of them joined by `--`, followed by a duration; or a
+duration alone. Only blanks may follow. An inactive timestamp is `[YYYY-MM-DD]`, or the same with a
+space and more text before the `]`. A duration is `=>`, a SPACE or TAB before and after it, then
+digits, `:` and two digits. So
+`CLOCK: => 1:00` is a clock line and `CLOCK: [2026-01-05] => 1:00` is not (vectors
+`link-verbatim-stops-at-a-clock-line`, `link-verbatim-stops-at-a-clock-duration`,
+`link-verbatim-over-a-duration-after-one-timestamp`). Two cases are not settled here, and no
+vector pins them: two timestamps joined by `--` with no duration, and a timestamp whose date is
+followed by text with no space between.
 
 "Follows" means before the holding element ends. This is `org-element-paragraph-separate` with the
 checks `org-element-paragraph-parser` makes (Org 9.7.11).
 
-**A list item ends** before a non-blank line indented no deeper than its bullet (a TAB counting 8
-columns), and at two blank lines, and its paragraph with it (vector
-`link-verbatim-stops-at-the-end-of-a-list-item`). **Except inside a block or drawer:** when a line
+**A list item ends** before a non-blank line indented no deeper than its bullet (each TAB
+counting 8 columns wherever it stands), and at two blank lines, and its paragraph with it (vector
+`link-verbatim-stops-at-the-end-of-a-list-item`,
+`link-list-item-ends-at-two-blank-lines`, `link-list-item-tab-…`). **Except inside a block or drawer:** when a line
 indented deeper than the bullet, and not itself an item's line, is a `#+begin_NAME` line, a
 `#+BEGIN:` line or a drawer opener `:NAME:`, and its closing line (`#+end_NAME`, `#+END:` or
 `:END:`) follows in the same section, every line up to that closing line stays in the item,
@@ -419,8 +447,10 @@ the one written.
 
 **A rewrite that would not read back is not made.** The replacement, read alone, must be what the
 link was: one link spanning all of it, with the same target, fragment, relation, weight, confidence
-and other query keys for a KB link, and no edge for any other. So a KB link whose target or
-description holds `[` or `]` stays as written, and so does `[[id:#f][D]]` (its store form would be
+and other query keys for a KB link, and no edge for any other. So a KB link whose target
+holds `[` or `]`, escaped or not in the source, stays as written, and so does one whose description
+or query holds an unescaped one (vectors `link-kept-bracket-in-a-target`,
+`link-kept-bracket-in-a-description`), and so does `[[id:#f][D]]` (its store form would be
 a custom-id link). And the rewrite of one text is all or nothing. After every replacement is made,
 the whole rewritten text is read once: it must give the same edges as the text before, in order
 (source node, target, fragment, relation, weight, confidence, other query keys), and hold no link
