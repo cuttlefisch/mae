@@ -293,11 +293,10 @@ fn check_attr(map: &Mapping, a: &AttrMap) -> Result<(), String> {
     let ty = Ty::parse(&a.ty).ok_or("the type is not bool|int|sym")?;
     match a.format.as_deref() {
         None => {}
-        Some("date") if ty == Ty::Int => {
-            if map.utc_offset_minutes.is_none() {
-                return Err("a date needs the mapping's utc_offset_minutes".into());
-            }
+        Some("date") if ty == Ty::Int && map.utc_offset_minutes.is_none() => {
+            return Err("a date needs the mapping's utc_offset_minutes".into());
         }
+        Some("date") if ty == Ty::Int => {}
         Some(f) => return Err(format!("the format {f:?} is not date on an int")),
     }
     for (written, v) in a.values.iter().flatten() {

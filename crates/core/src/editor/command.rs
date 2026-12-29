@@ -1301,9 +1301,10 @@ pub(super) fn is_topic_name_on(topic: &str, windows: bool) -> bool {
         (parts.next(), parts.next()),
         (Some(std::path::Component::Normal(name)), None) if name == topic
     );
+    let stream = windows && topic.contains(':');
     one_name
         && !drive
-        && !(windows && topic.contains(':'))
+        && !stream
         && !topic.contains(['/', '\\', '\0'])
         && !topic.contains("..")
         && !topic.starts_with('.')

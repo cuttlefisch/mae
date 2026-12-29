@@ -1278,9 +1278,7 @@ impl winit::application::ApplicationHandler<crate::gui_event::MaeEvent> for GuiA
                 // CursorMoved "moved off the graph window onto something
                 // else within the same OS window" case is already covered
                 // above; this handles leaving the OS window's bounds).
-                if self.editor.kb_graph_view_clear_hover() {
-                    self.dirty = true;
-                }
+                self.dirty |= self.editor.kb_graph_view_clear_hover();
             }
             WindowEvent::MouseInput {
                 state: winit::event::ElementState::Pressed,
