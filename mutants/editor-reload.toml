@@ -44,7 +44,7 @@ filter = "test(a_colon_is_refused_only_where_a_file_name_cannot_hold_it)"
 ref = "a colon is refused where a file name cannot hold one"
 [[mutant.edit]]
 file = "crates/core/src/editor/command.rs"
-find = '''        && !(windows && topic.contains(':'))
+find = '''        && !stream
 '''
 replace = ''''''
 
@@ -56,7 +56,7 @@ filter = "test(help_edit_opens_a_namespaced_topic)"
 ref = "a namespaced topic can be opened"
 [[mutant.edit]]
 file = "crates/core/src/editor/command.rs"
-find = '''        && !(windows && topic.contains(':'))
+find = '''        && !stream
 '''
 replace = '''        && !topic.contains(':')
 '''
