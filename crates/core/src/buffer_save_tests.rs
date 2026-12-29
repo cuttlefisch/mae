@@ -21,6 +21,9 @@ fn save_of_a_read_only_file_fails_and_keeps_the_attribute() {
     assert!(fs::metadata(&path).unwrap().permissions().readonly());
     assert_eq!(fs::read_to_string(&path).unwrap(), "keep\n");
 
+    // Windows cannot delete a read-only file, so the directory's cleanup needs
+    // this; the file is in a private temporary directory.
+    #[allow(clippy::permissions_set_readonly_false)]
     perms.set_readonly(false);
     fs::set_permissions(&path, perms).unwrap();
 }

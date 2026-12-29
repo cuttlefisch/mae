@@ -938,7 +938,9 @@ pub(crate) async fn run_headless_self_test(
 
 #[cfg(test)]
 mod tests {
-    use super::{cleanup_stale_mcp_sockets_in, extract_pid_from_mcp_file_name};
+    #[cfg(unix)]
+    use super::cleanup_stale_mcp_sockets_in;
+    use super::extract_pid_from_mcp_file_name;
 
     /// The files startup cleanup deletes hold a live editor's socket and PSK
     /// (#572): every file of a running process stays, including one we may not
