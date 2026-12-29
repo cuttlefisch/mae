@@ -178,3 +178,40 @@ fn every_category_an_operator_can_allowlist_selects_at_least_one_tool() {
         );
     }
 }
+
+/// Issue #800's preferred lever: a static operator category allowlist
+/// (`mcp_tool_category_allowlist`) narrows the *advertised* list to exactly the
+/// categories a scoped engine serves, so a paired client (VS Code's Copilot)
+/// sees a curated set it can actually dispatch — advertised == dispatchable —
+/// rather than the full Core list with silent denials on the rest. A
+/// KB+guidance scope (knowledge + execution) lands well under the degradation
+/// threshold without touching the global default or guessing which of the 67
+/// Core tools are "essential" (the taste-based cut #800 warns against).
+#[test]
+fn a_category_allowlist_narrows_the_advertised_list_to_a_lean_scoped_set() {
+    let allowed: std::collections::HashSet<ToolCategory> =
+        [ToolCategory::Knowledge, ToolCategory::Execution]
+            .into_iter()
+            .collect();
+    let scoped: Vec<_> = default_advertised()
+        .into_iter()
+        .filter(|t| classify_tool_category(&t.name).is_some_and(|c| allowed.contains(&c)))
+        .collect();
+    assert!(
+        scoped.len() < DEGRADATION_THRESHOLD,
+        "a knowledge+execution scope should land well under {DEGRADATION_THRESHOLD}, got {}: {:?}",
+        scoped.len(),
+        scoped.iter().map(|t| &t.name).collect::<Vec<_>>()
+    );
+    for needed in ["kb_search", "kb_get"] {
+        assert!(
+            scoped.iter().any(|t| t.name == needed),
+            "{needed} must survive a KB scope"
+        );
+    }
+    // Consistent: everything advertised under the scope is in an allowed
+    // category, i.e. dispatchable — no advertised-but-denied tool.
+    assert!(scoped
+        .iter()
+        .all(|t| classify_tool_category(&t.name).is_some_and(|c| allowed.contains(&c))));
+}

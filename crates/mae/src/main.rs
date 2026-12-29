@@ -911,6 +911,36 @@ fn main() -> io::Result<()> {
             } else {
                 advertisable
             };
+            // ADR-056 / issue #800: if this instance restricts tool DISPATCH to
+            // a set of categories (`mcp_tool_category_allowlist` — e.g. a
+            // `mae --headless` engine scoped to serve an external editor's agent
+            // KB+guidance work only), do not *advertise* tools it would then
+            // DENY. Narrow the advertised list to the same allowed categories so
+            // advertised == dispatchable: a paired client (VS Code's Copilot)
+            // sees only the curated set it can actually call, rather than the
+            // full Core list with silent denials on the rest. This is the static
+            // operator-selected-toolset lever #800 prefers over re-tiering the
+            // global default by guess; the default (empty allowlist) changes
+            // nothing, and it never touches what a normal deployment ships.
+            let mcp_tool_defs: Vec<mae_ai::ToolDefinition> = {
+                let allowlist_raw = editor
+                    .get_option("mcp_tool_category_allowlist")
+                    .map(|(v, _)| v)
+                    .unwrap_or_default();
+                let allowed: std::collections::HashSet<_> =
+                    mae_ai::parse_categories(&allowlist_raw).into_iter().collect();
+                if allowed.is_empty() {
+                    mcp_tool_defs
+                } else {
+                    mcp_tool_defs
+                        .into_iter()
+                        .filter(|t| {
+                            mae_ai::classify_tool_category(&t.name)
+                                .is_some_and(|c| allowed.contains(&c))
+                        })
+                        .collect()
+                }
+            };
             let mcp_tools: Vec<mae_mcp::protocol::ToolInfo> = mcp_tool_defs
                 .iter()
                 .map(|t| {
