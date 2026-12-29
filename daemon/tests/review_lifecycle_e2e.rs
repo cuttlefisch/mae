@@ -284,13 +284,13 @@ async fn a_cli_configured_kb_goes_through_the_whole_review_lifecycle() {
 
 const DRAFTS: &str = "procedure-draft-readers";
 
-/// ADR-113 Amendment 6 by group, on the real binary: the operator names a
-/// directory group as the KB's draft readers. A viewer whose IdP token holds
-/// it reads a never-approved document over HTTPS and is sent the KB's
-/// documents on a sync session opened with a connect ticket; the same person
-/// with a token that lacks it reads the published view. Renewing the session
-/// with a ticket minted by a token without the group (the directory removed
-/// them) closes the KB's open documents `published_view_only` at once.
+/// ADR-113 Amendment 6 by group, as Amendment 9 decides it, on the real
+/// binary: the operator names a directory group as the KB's draft readers. A
+/// viewer whose IdP token holds it reads a never-approved document over
+/// HTTPS; the same person with a token that lacks it reads the published
+/// view. Either way a sync session is a reader's: its join sends no document
+/// (a draft reader is sent no CRDT, Amendment 9 D5), and a renewal changes
+/// nothing of that.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_draft_reader_group_reaches_https_and_the_sync_session() {
     let (pem, jwks) = idp_keys();
@@ -352,19 +352,21 @@ async fn a_draft_reader_group_reaches_https_and_the_sync_session() {
     let mut ws = ticket_socket(&d, &with).await;
     let r = ws.call(1, "kb/join", join).await;
     assert!(r["error"].is_null(), "{r}");
-    assert_ne!(r["result"]["published_view_only"], json!(true), "{r}");
-    let t = ticket_for(&d, &without).await;
-    let renewed = ws.call(2, "session/renew", json!({"ticket": t})).await;
-    assert!(renewed["error"].is_null(), "{renewed}");
-    let closed = ws
-        .seen_or_until(|v| v["method"] == "session/doc_closed")
+    assert_eq!(r["result"]["published_view_only"], json!(true), "{r}");
+    assert_eq!(r["result"]["nodes"], json!([]), "{r}");
+    let fetched = ws
+        .call(
+            2,
+            "kb/node_fetch",
+            json!({"kb_id": KB, "node_id": DOCS[0].0}),
+        )
         .await;
-    assert_eq!(
-        closed["params"]["reason"],
-        json!("published_view_only"),
-        "{closed}"
-    );
-    assert_eq!(closed["params"]["kb_id"], json!(KB), "{closed}");
+    assert_eq!(fetched["result"]["title"], json!(DOCS[0].1), "{fetched}");
+    assert_eq!(fetched["result"]["served"], json!("working"), "{fetched}");
+    assert!(fetched["result"].get("state").is_none(), "{fetched}");
+    let t = ticket_for(&d, &without).await;
+    let renewed = ws.call(3, "session/renew", json!({"ticket": t})).await;
+    assert!(renewed["error"].is_null(), "{renewed}");
 }
 
 /// A connect ticket minted by `token` for [`ORIGIN_A`].

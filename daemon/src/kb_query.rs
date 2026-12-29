@@ -1596,7 +1596,7 @@ async fn list(
 }
 
 /// One node of the working list: its summary fields from its working copy,
-/// marked `served: "working"`.
+/// marked `served: "working"` (an `unavailable` entry carries no mark).
 async fn working_entry(
     doc_store: &DocStore,
     kb_id: &str,
@@ -1605,7 +1605,7 @@ async fn working_entry(
 ) -> Value {
     let doc_name = mae_sync::kb_node_doc_name(kb_id, id);
     let Ok(state) = doc_store.encode_state(&doc_name).await else {
-        return json!({"id": id, "unavailable": true, "served": drafts::WORKING});
+        return json!({"id": id, "unavailable": true});
     };
     let mut out = match encryption {
         Encryption::E2e => json!({"id": id, "version": opaque_version(&state)}),
@@ -1621,7 +1621,11 @@ async fn working_entry(
             Err(_) => json!({"id": id, "unavailable": true}),
         },
     };
-    mark(&mut out, drafts::WORKING);
+    // An entry with no content says nothing of which copy it is, as the
+    // published list's `unavailable` entry does not.
+    if out.get("unavailable").is_none() {
+        mark(&mut out, drafts::WORKING);
+    }
     out
 }
 
