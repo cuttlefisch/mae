@@ -609,7 +609,11 @@ fn no_buffer_leaves_the_list_behind_the_sessions_back() {
                     scan(&path, found);
                 }
             } else if name.ends_with(".rs") && name != "tests.rs" && !name.ends_with("_tests.rs") {
-                let source = std::fs::read_to_string(&path).unwrap();
+                // A Windows checkout may have CRLF endings, which the split below
+                // would not match, so the test module would be scanned too.
+                let source = std::fs::read_to_string(&path)
+                    .unwrap()
+                    .replace("\r\n", "\n");
                 let source = source.split("#[cfg(test)]\nmod ").next().unwrap();
                 for line in source.lines() {
                     let line = line.trim();
