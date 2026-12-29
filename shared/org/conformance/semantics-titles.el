@@ -13,7 +13,8 @@
 ;; LINE being the 1-based line the element starts on (the file node's is 1).
 ;;
 ;; Where Org has a reading, the oracle calls Org's own function: a file's
-;; title is `org-get-title', and a headline's or the file's id is
+;; title is its `#+title' keywords (`org-collect-keywords'), and a
+;; headline's or the file's id is
 ;; `org-entry-get' (the last :ID: line, then every :ID+: value). The rest
 ;; restates mae-org's documented rules (src/semantics/plain.rs and items.rs)
 ;; on Org's tree, for what Org does not define:
@@ -25,8 +26,8 @@
 ;;   item's id reads its drawer as `org-entry-get' reads a headline's.
 ;; - level: 0 for the file, the headline's stars, and for an item its
 ;;   headline's level plus the items it is nested in, itself included.
-;; - title: the file's `org-get-title' (every #+title line, joined); a
-;;   headline's title; an item's "TAG :: FIRST-PARAGRAPH" (either alone if
+;; - title: the file's #+title keywords, joined (not `org-get-title', which
+;;   also scans lines inside blocks); a headline's title; an item's "TAG :: FIRST-PARAGRAPH" (either alone if
 ;;   the other is empty), all read as plain text. Plain text: bold, italic,
 ;;   underline and strike-through give
 ;;   their contents, verbatim and code their value; a link its description,
@@ -170,13 +171,16 @@ every :ID+: value in order, joined with a space; \"nil\" is no value."
 (defun mae-titles--file (data)
   "(ID 0 TITLE) of the file node of DATA, or nil.
 The id is `org-entry-get' before the first headline (the zeroth section's
-property drawer); the title is `org-get-title', read as plain text."
+property drawer); the title is its #+title keywords joined, read as plain
+text."
   (let ((section (car (org-element-contents data))))
     (when (org-element-type-p section 'section)
       (let* ((kids (org-element-contents section))
              (drawer (cl-find-if (lambda (e) (org-element-type-p e 'property-drawer)) kids))
              (id (and drawer (org-entry-get (org-element-begin drawer) "ID")))
-             (title (org-get-title)))
+             (values (cdr (assoc "TITLE" (org-collect-keywords '("title")))))
+             (title (mae-titles--org-trim (string-join values " ")))
+             (title (and (not (string-empty-p title)) title)))
         (when (and id (not (string-empty-p (mae-titles--org-trim id))))
           (list (mae-titles--org-trim id) 0
                 (if title (mae-titles--string title) "")))))))

@@ -100,6 +100,11 @@ pub struct Kind {
     pub identified_by: Vec<Vec<String>>,
     /// `:INCLUDES:` other kinds whose property schema this one copies.
     pub includes: Vec<String>,
+    /// `:STATE:` (ADR-127 D2): the property that holds an item's state (a
+    /// task's progress, a question's answer status). Hashed apart from the
+    /// claim (the state hash), so a status word moving marks only what is
+    /// declared to depend on state.
+    pub state: Option<String>,
     /// The property schema, in display order (row order is display order).
     pub properties: Vec<PropertyRow>,
     /// Named field tables (`field | …`) and record tables (`column | …`).
@@ -130,6 +135,11 @@ pub struct PropertyRow {
     pub form: Option<String>,
     /// `separator`, when written.
     pub separator: Option<String>,
+    /// `claim` (ADR-127): the property is part of what a reader relies on, so
+    /// it enters the node's claim hash. Absent or empty is `no`. Only a
+    /// drawer property of a kind's property schema can be one; a table field
+    /// is body text, which the claim hash covers already.
+    pub claim: bool,
     pub span: Span,
 }
 

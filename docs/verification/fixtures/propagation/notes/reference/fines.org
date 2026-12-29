@@ -1,0 +1,18 @@
+:PROPERTIES:
+:ID: fines-file
+:END:
+#+title: Fines
+
+Introductory text.
+
+* The fines table
+:PROPERTIES:
+:ID: fines-table
+:END:
+One coin a day after the third notice.
+
+* Exemptions
+:PROPERTIES:
+:ID: fines-exemptions
+:END:
+Children are exempt. This rests on [[id:decision-loan-period?rel=rests-on][the loan period]].

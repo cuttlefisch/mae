@@ -1032,6 +1032,30 @@ no label on an op it signs can tell a person from an agent.
 - **Not proved, and stated:** the absence of `agent` proves nothing; only the authenticator gesture
   stops an agent reaching `attested`; collusion between two people is out of scope.
 
+**ADR-125** (*proposed, design; B1–B3 built*): **the node bin: delete keeps the node, restore brings
+it back, purge is the owner's.** Read the ADR; this line was missing from the index until ADR-127.
+
+**ADR-126** (*proposed, design*): **rendering a document to PDF: a separate, sandboxed
+`mae-render`, styled only by configuration.** Read the ADR; this line was missing from the index
+until ADR-127.
+
+**ADR-127** (*proposed, design; phased M1–M8; M1 built*): **keeping related notes true when one
+changes.** Staleness is a query over stored state, not an event.
+- **Claim hash** (`mae_kb::claim`, scheme `mae-claim/1`, prefix `c1:`): title, tags, text (body
+  then continuation) and the properties a kind declares `claim: yes` (a new ADR-121
+  property-schema column), as netstrings, SHA-256, 128 bits. Never volatile or engine-written
+  properties, so stamping a review never moves it, and never the item's state: the todo state and
+  a kind's `:STATE:` property are the **state hash**'s (`mae-state/1`, `s1:`), which only a relation
+  declared `on state` compares. Both specified byte for byte in D1; vectors in
+  `docs/verification/fixtures/claim-hash/`.
+- **The review trace** is one property in the SOURCE note's drawer,
+  `:LINK-CHECKED: <dst>=<hash> …`, never only in the store (a file-backed KB rebuilds its store) and
+  never inside the link. A declared dependency with no stamp is "never checked", apart from "stale".
+- **M1 surfaces:** `kb_impact`/`(kb-impact)`, `kb_claim_hash`/`(kb-claim-hash)`,
+  `kb_suggestions`/`(kb-suggestions)`, read-only, one payload each (`mae_kb::propagation`).
+- **Order after M2:** events (M3), retired claims declared by the writer (M4), shown values then
+  derived notes (M5), then helpers and yield.
+
 > **This index goes stale silently and has done so before** — ADR-068 through 091 were missing
 > from it entirely until 2026-08-04, i.e. every ADR from the KB-visualization arc and the whole
 > pre-v0.15 audit set, so agents rediscovered decisions that already existed. `docs/adr/` is the

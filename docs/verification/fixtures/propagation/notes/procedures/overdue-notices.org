@@ -1,0 +1,7 @@
+:PROPERTIES:
+:ID: proc-overdue-notices
+:END:
+#+title: Overdue notices
+
+Send the first notice the day after the return date, as set [[id:proc-lending-desk?rel=rests-on][at the lending desk]].
+A note on fines: [[id:fines-table?rel=rests-on][the fines table]] and [[id:removed-note?rel=rests-on][an old note]].

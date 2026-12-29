@@ -41,6 +41,7 @@ pub mod adr_parse;
 pub mod backup;
 pub mod capabilities;
 pub mod check;
+pub mod claim;
 pub mod data_dir;
 pub mod drawer_repair;
 pub mod edge_cache;
@@ -63,6 +64,7 @@ pub mod node_property;
 pub mod org;
 pub mod org_ingest;
 pub mod project_identity;
+pub mod propagation;
 #[cfg(test)]
 mod storage_feature_guard_tests;
 /// Test-only count of per-entry work done by `KnowledgeBase::search`,

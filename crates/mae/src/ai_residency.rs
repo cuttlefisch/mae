@@ -282,6 +282,15 @@ fn classify_kb_tool(tool_name: &str) -> Option<ToolResidencyShape> {
         "kb_related" | "kb_neighborhood" | "kb_links_from" | "kb_links_to"
         | "kb_shortest_path" => SingleTargetFilterable,
 
+        // --- ADR-127 M1 reads of ONE store (the `kb` arg's, or the
+        // primary). kb_claim_hash answers about its one `id`: SingleTarget.
+        // kb_impact walks from its anchor to other nodes of that store, and
+        // kb_suggestions lists rows of many nodes: both post-filter every
+        // node of a restricted KB that is not seed content
+        // (tool_impls/kb_propagation.rs `shown`), counting it as `withheld`.
+        "kb_claim_hash" => SingleTarget,
+        "kb_impact" | "kb_suggestions" => SingleTargetFilterable,
+
         // --- PrimaryOnly: implementation only ever reads editor.kb.store,
         // AND runs arbitrary Datalog with no per-row node-identity to
         // filter -- structurally incapable of the seed exemption (#358) ---
@@ -716,6 +725,31 @@ mod tests {
             Some("claude"),
         );
         assert!(matches!(decision, ResidencyDecision::Deny(_)));
+    }
+
+    /// ADR-127 D1: a claim hash is unkeyed, so it confirms a guess at a
+    /// short note; a hosted requester gets none for a note of a
+    /// local_models_only KB.
+    #[test]
+    fn kb_claim_hash_is_denied_to_a_hosted_requester_on_a_restricted_kb() {
+        let mut editor = editor_with_restricted_primary();
+        editor
+            .kb_create_node(
+                "user:private-note",
+                "Private",
+                "body",
+                mae_kb::NodeKind::Note,
+            )
+            .unwrap();
+        let args = serde_json::json!({"id": "user:private-note"});
+        for requester in [Some("claude"), Some("openai"), None] {
+            let d = check_kb_residency(&editor, "kb_claim_hash", &args, requester);
+            assert!(matches!(d, ResidencyDecision::Deny(_)), "{requester:?}");
+        }
+        assert_eq!(
+            check_kb_residency(&editor, "kb_claim_hash", &args, Some("ollama")),
+            ResidencyDecision::Allow
+        );
     }
 
     #[test]
@@ -1567,6 +1601,40 @@ mod tests {
             Some("claude"),
         );
         assert!(matches!(decision, ResidencyDecision::Deny(_)));
+    }
+
+    #[test]
+    fn the_propagation_reads_keep_their_residency_shapes() {
+        // ADR-127 D8. An entry dropped from the classifier, or given a weaker
+        // shape, fails here.
+        for (tool, shape) in [
+            ("kb_claim_hash", ToolResidencyShape::SingleTarget),
+            ("kb_impact", ToolResidencyShape::SingleTargetFilterable),
+            ("kb_suggestions", ToolResidencyShape::SingleTargetFilterable),
+        ] {
+            assert_eq!(classify_kb_tool(tool), Some(shape), "{tool}");
+        }
+    }
+
+    #[test]
+    fn eval_scheme_denies_each_propagation_primitive_while_a_kb_is_restricted() {
+        let editor = editor_with_restricted_primary();
+        for code in [
+            "(kb-impact \"n\" \"over references\")",
+            "(kb-claim-hash \"n\")",
+            "(kb-suggestions)",
+        ] {
+            let decision = check_kb_residency(
+                &editor,
+                "eval_scheme",
+                &serde_json::json!({ "code": code }),
+                Some("claude"),
+            );
+            assert!(
+                matches!(decision, ResidencyDecision::Deny(_)),
+                "{code}: {decision:?}"
+            );
+        }
     }
 
     #[test]

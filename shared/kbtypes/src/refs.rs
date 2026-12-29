@@ -7,7 +7,9 @@
 //! values in a type note. Values that live as the KB's own nodes (an open
 //! vocabulary such as `os`) are checked against those nodes by T3's report.
 
-use crate::compose::{err, lookup, prop_span, ComposeError, DeclClass, NameMatch, Schema, Unit};
+use crate::compose::{
+    err, included, lookup, prop_span, ComposeError, DeclClass, NameMatch, Schema, Unit,
+};
 use crate::error::DeclErrorKind as E;
 use crate::model::*;
 use crate::read::Reading;
@@ -24,6 +26,7 @@ pub(crate) fn check(
     let names = Names { schema, context };
     for k in &schema.kinds {
         names.kind_refs(&k.source, &k.item, errors);
+        names.inherited_state(&k.source, &k.item, errors);
     }
     for r in &schema.relations {
         for key in ["DOMAIN", "RANGE"] {
@@ -141,6 +144,37 @@ impl<'a> Names<'a> {
             return None;
         }
         Some(k)
+    }
+
+    /// ADR-127 D2: a `claim: yes` row and the `:STATE:` it is hashed apart
+    /// as may sit in different kinds of one `:INCLUDES:` chain. Either way
+    /// the row would be dropped, so it is refused. (A kind holding both is
+    /// refused where it is read.)
+    fn inherited_state(&self, source: &str, k: &Kind, errors: &mut Vec<ComposeError>) {
+        let inc = included(k, |name| match self.kind(name) {
+            Found::Kind(k) => Some(k),
+            _ => None,
+        });
+        // Two states are refused when a hash is asked for (AmbiguousState).
+        let (Some(state), 1) = (inc.states.first(), inc.states.len()) else {
+            return;
+        };
+        let is_state = |key: &str| key.trim().eq_ignore_ascii_case(state);
+        for (i, from) in inc.kinds.iter().enumerate() {
+            let own = from.state.as_deref().is_some_and(is_state);
+            if !own && from.properties.iter().any(|r| r.claim && is_state(&r.key)) {
+                errors.push(err(
+                    source,
+                    E::BadClaim,
+                    at(&k.decl, if i == 0 { "STATE" } else { "INCLUDES" }),
+                    format!(
+                        "{state:?} is the :STATE: of {:?}, which is hashed apart, but kind {:?} \
+                         declares it a claim",
+                        k.decl.name, from.decl.name
+                    ),
+                ));
+            }
+        }
     }
 
     fn kind_refs(&self, source: &str, k: &Kind, errors: &mut Vec<ComposeError>) {

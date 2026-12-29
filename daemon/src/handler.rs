@@ -522,18 +522,7 @@ pub async fn dispatch(
                     .map_err(|e| DaemonError::Internal(e.to_string()))?;
                 let items: Vec<Value> = suggestions
                     .iter()
-                    .map(|s| {
-                        json!({
-                            "node_id": s.node_id,
-                            "suggestion_id": s.suggestion_id,
-                            "category": s.category,
-                            "message": s.message,
-                            "suggested_action": s.suggested_action_json,
-                            "confidence": s.confidence,
-                            "status": s.status,
-                            "created_at": s.created_at,
-                        })
-                    })
+                    .map(mae_kb::hygiene::HygieneSuggestion::to_json)
                     .collect();
                 Ok(json!(items))
             })

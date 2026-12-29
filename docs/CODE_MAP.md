@@ -356,6 +356,7 @@ Source: `shared/kb/src/lib.rs`
 | `backup` | mod |
 | `capabilities` | mod |
 | `check` | mod |
+| `claim` | mod |
 | `data_dir` | mod |
 | `drawer_repair` | mod |
 | `edge_cache` | mod |
@@ -374,6 +375,7 @@ Source: `shared/kb/src/lib.rs`
 | `org` | mod |
 | `org_ingest` | mod |
 | `project_identity` | mod |
+| `propagation` | mod |
 | `resolve` | mod |
 | `store` | mod |
 | `system_kb` | mod |
@@ -784,6 +786,7 @@ Source: `shared/verify/src/lib.rs`
 | `kb-approve` | `scheme/src/runtime/kb_primitives.rs` |
 | `kb-block-count` | `scheme/src/runtime/kb_queries.rs` |
 | `kb-block-member` | `scheme/src/runtime/kb_primitives.rs` |
+| `kb-claim-hash` | `scheme/src/runtime/kb_propagation.rs` |
 | `kb-compose-meta` | `scheme/src/runtime/kb_primitives.rs` |
 | `kb-create` | `scheme/src/runtime/kb_crud.rs` |
 | `kb-delete` | `scheme/src/runtime/kb_crud.rs` |
@@ -802,6 +805,7 @@ Source: `shared/verify/src/lib.rs`
 | `kb-graph-view-toggle-overlay` | `scheme/src/runtime/kb_graph_view.rs` |
 | `kb-graph-view-zoom-to` | `scheme/src/runtime/kb_graph_view.rs` |
 | `kb-history` | `scheme/src/runtime/io_packages.rs` |
+| `kb-impact` | `scheme/src/runtime/kb_propagation.rs` |
 | `kb-join` | `scheme/src/runtime/kb_primitives.rs` |
 | `kb-join-p2p` | `scheme/src/runtime/kb_primitives.rs` |
 | `kb-join-ticket` | `scheme/src/runtime/kb_primitives.rs` |
@@ -834,6 +838,7 @@ Source: `shared/verify/src/lib.rs`
 | `kb-share-p2p` | `scheme/src/runtime/kb_primitives.rs` |
 | `kb-sharing-status` | `scheme/src/runtime/state_sync_inject_kb.rs` |
 | `kb-shortest-path` | `scheme/src/runtime/kb_queries.rs` |
+| `kb-suggestions` | `scheme/src/runtime/kb_propagation.rs` |
 | `kb-unblock-member` | `scheme/src/runtime/kb_primitives.rs` |
 | `kb-update` | `scheme/src/runtime/kb_crud.rs` |
 | `keymap-bindings` | `scheme/src/runtime/state_sync_inject_kb.rs` |

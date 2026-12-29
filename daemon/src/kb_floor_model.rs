@@ -188,19 +188,13 @@ async fn node_of(doc_store: &DocStore, kb_id: &str, id: &str) -> Option<Node> {
 }
 
 /// `node` read as a type note, when it is one: `Ok(None)` for another kind,
-/// `Err(())` for a type note with declaration errors. Its text is the node's
-/// org source as the editor writes it (`mae_kb::export::node_to_org`,
-/// ADR-092's edit surface), so a seeded and an editor-authored note read the
-/// same; `id` and `kind` written as properties are dropped first, so neither
-/// can be written twice.
+/// `Err(())` for a type note with declaration errors. The reading is
+/// `mae_kb::types::type_note_reading`, the one every reader of a KB's types
+/// shares (the claim hash reads it too, ADR-127).
 fn as_type(node: &Node) -> Result<Option<KbType>, ()> {
-    if !node.kind_str().trim().eq_ignore_ascii_case("kb-type") {
+    let Some(r) = mae_kb::types::type_note_reading(node) else {
         return Ok(None);
-    }
-    let mut n = node.clone();
-    n.properties
-        .retain(|k, _| !k.eq_ignore_ascii_case("id") && !k.eq_ignore_ascii_case("kind"));
-    let r = mae_kbtypes::read(&mae_kb::export::node_to_org(&n));
+    };
     if r.errors.is_empty() {
         Ok(Some(r.ty))
     } else {

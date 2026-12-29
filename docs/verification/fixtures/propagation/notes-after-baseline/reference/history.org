@@ -1,0 +1,6 @@
+:PROPERTIES:
+:ID: history-of-the-library
+:END:
+#+title: How the library began
+
+It opened with 300 books. The first rule was [[id:decision-loan-period][a loan period]] of a week.

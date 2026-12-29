@@ -53,6 +53,31 @@ impl EdgeSource for crate::CozoKbStore {
     }
 }
 
+/// Any [`crate::KbStore`], through its typed-edge reads (ADR-127 M1: the
+/// editor holds its stores as `dyn KbStore`). A backend that has none
+/// (`NotSupported`) cannot see relation types, so a typed spec is refused
+/// ([`TraverseError::Untyped`]), never answered untyped.
+pub struct StoreEdges<'a>(pub &'a dyn crate::KbStore);
+
+fn typed_or_none(
+    r: Result<Vec<TypedEdge>, KbStoreError>,
+) -> Result<Option<Vec<TypedEdge>>, KbStoreError> {
+    match r {
+        Ok(v) => Ok(Some(v)),
+        Err(KbStoreError::NotSupported(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+impl EdgeSource for StoreEdges<'_> {
+    fn out_edges(&self, id: &str) -> Result<Option<Vec<TypedEdge>>, KbStoreError> {
+        typed_or_none(self.0.typed_edges_from(id))
+    }
+    fn in_edges(&self, id: &str) -> Result<Option<Vec<TypedEdge>>, KbStoreError> {
+        typed_or_none(self.0.typed_edges_to(id))
+    }
+}
+
 /// The in-memory KB keeps no origin per edge and is not the store a typed
 /// read must come from (D8): it refuses.
 impl EdgeSource for crate::KnowledgeBase {
@@ -85,6 +110,12 @@ impl EdgeIndex {
 
     pub fn from_store(store: &crate::CozoKbStore) -> Result<Self, KbStoreError> {
         Ok(EdgeIndex::new(store.typed_edges_all()?))
+    }
+
+    /// [`Self::from_store`] over any store: `None` when it cannot see
+    /// relation types.
+    pub fn from_kb_store(store: &dyn crate::KbStore) -> Result<Option<Self>, KbStoreError> {
+        Ok(typed_or_none(store.typed_edges_all())?.map(EdgeIndex::new))
     }
 }
 
@@ -374,11 +405,37 @@ pub fn walk_store(
     start: &str,
     limits: Limits,
 ) -> Result<Walk, TraverseError> {
+    walk_kb_store(store, spec, start, limits)
+}
+
+/// [`walk_store`] over any [`crate::KbStore`], read the same way (per hop at
+/// depth 1, one read and an [`EdgeIndex`] deeper). A store that cannot see
+/// relation types refuses ([`TraverseError::Untyped`]).
+pub fn walk_kb_store(
+    store: &dyn crate::KbStore,
+    spec: &PathSpec,
+    start: &str,
+    limits: Limits,
+) -> Result<Walk, TraverseError> {
     if spec.depth <= 1 {
-        walk(store, spec, start, limits)
+        walk(&StoreEdges(store), spec, start, limits)
     } else {
-        walk(&EdgeIndex::from_store(store)?, spec, start, limits)
+        let ix = EdgeIndex::from_kb_store(store)?.ok_or(TraverseError::Untyped)?;
+        walk(&ix, spec, start, limits)
     }
+}
+
+/// [`impact`] over any [`crate::KbStore`], read as [`walk_kb_store`] reads it:
+/// what the editor's and the daemon's surfaces call (ADR-127 M1).
+pub fn impact_kb_store(
+    store: &dyn crate::KbStore,
+    spec: &PathSpec,
+    node: &str,
+    limits: Limits,
+) -> Result<Walk, TraverseError> {
+    let mut rev = spec.clone();
+    rev.inverse = !rev.inverse;
+    walk_kb_store(store, &rev, node, limits)
 }
 
 /// [`impact`] over a store, read as [`walk_store`] reads it.
@@ -388,9 +445,7 @@ pub fn impact_store(
     node: &str,
     limits: Limits,
 ) -> Result<Walk, TraverseError> {
-    let mut rev = spec.clone();
-    rev.inverse = !rev.inverse;
-    walk_store(store, &rev, node, limits)
+    impact_kb_store(store, spec, node, limits)
 }
 
 /// The reverse closure of `node` under `spec`: what reaches it.

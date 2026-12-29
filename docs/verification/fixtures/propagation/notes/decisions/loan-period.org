@@ -1,0 +1,8 @@
+:PROPERTIES:
+:ID: decision-loan-period
+:STATUS: decided
+:last-accessed: 2026-01-01
+:END:
+#+title: Decision: the loan period
+
+Books are lent for 21 days. Renewal is allowed once.

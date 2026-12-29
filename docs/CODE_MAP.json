@@ -822,6 +822,10 @@
           "kind": "mod"
         },
         {
+          "name": "claim",
+          "kind": "mod"
+        },
+        {
           "name": "data_dir",
           "kind": "mod"
         },
@@ -891,6 +895,10 @@
         },
         {
           "name": "project_identity",
+          "kind": "mod"
+        },
+        {
+          "name": "propagation",
           "kind": "mod"
         },
         {
@@ -2144,6 +2152,10 @@
       "source": "scheme/src/runtime/kb_primitives.rs"
     },
     {
+      "name": "kb-claim-hash",
+      "source": "scheme/src/runtime/kb_propagation.rs"
+    },
+    {
       "name": "kb-compose-meta",
       "source": "scheme/src/runtime/kb_primitives.rs"
     },
@@ -2214,6 +2226,10 @@
     {
       "name": "kb-history",
       "source": "scheme/src/runtime/io_packages.rs"
+    },
+    {
+      "name": "kb-impact",
+      "source": "scheme/src/runtime/kb_propagation.rs"
     },
     {
       "name": "kb-join",
@@ -2342,6 +2358,10 @@
     {
       "name": "kb-shortest-path",
       "source": "scheme/src/runtime/kb_queries.rs"
+    },
+    {
+      "name": "kb-suggestions",
+      "source": "scheme/src/runtime/kb_propagation.rs"
     },
     {
       "name": "kb-unblock-member",

@@ -259,6 +259,7 @@ fn read_kind(decl: Decl, h: &Headline, errors: &mut Vec<DeclError>) -> Kind {
         derived_facets: Vec::new(),
         identified_by: Vec::new(),
         includes: Vec::new(),
+        state: None,
         properties: Vec::new(),
         field_tables: Vec::new(),
         record_tables: Vec::new(),
@@ -286,6 +287,21 @@ fn read_kind(decl: Decl, h: &Headline, errors: &mut Vec<DeclError>) -> Kind {
             "FACET" => kind.ordered_facet = p.value.eq_ignore_ascii_case("ordered"),
             "IDENTIFIED_BY" => kind.identified_by = identified_by(p, errors),
             "INCLUDES" => kind.includes = words(&p.value),
+            "STATE" => {
+                let state = p.value.trim();
+                if crate::tables::NEVER_CLAIM_KEYS
+                    .iter()
+                    .any(|k| k.eq_ignore_ascii_case(state))
+                {
+                    errors.push(DeclError::new(
+                        E::ReservedClaim,
+                        p.span,
+                        format!("{state:?} is written by the engine or is a node field"),
+                    ));
+                } else if !state.is_empty() {
+                    kind.state = Some(state.to_string());
+                }
+            }
             _ => {
                 if let Some(f) = key.strip_prefix("DERIVED_FACET_") {
                     kind.derived_facets.push((f.to_string(), p.value.clone()));
@@ -296,6 +312,20 @@ fn read_kind(decl: Decl, h: &Headline, errors: &mut Vec<DeclError>) -> Kind {
         }
     }
     kind_tables(&mut kind, errors);
+    // ADR-127 D2: the state is hashed apart from the claim, never in both.
+    if let Some(state) = kind.state.as_deref() {
+        for row in kind.properties.iter().filter(|r| r.claim) {
+            if row.key.trim().eq_ignore_ascii_case(state) {
+                errors.push(DeclError::new(
+                    E::BadClaim,
+                    row.span,
+                    format!(
+                        "{state:?} is this kind's :STATE:, which is hashed apart, never a claim"
+                    ),
+                ));
+            }
+        }
+    }
     if kind.vocabulary.is_some() {
         for child in h.children() {
             if let Some(v) = vocab_value(&child, errors) {
