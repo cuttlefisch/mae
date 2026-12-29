@@ -4,7 +4,8 @@
 //! The code names its node (a code is never freed, so an old code of a
 //! renumbered node still does), and the node resolves to:
 //! - its revision in force (`view: "in_force"`), for every caller;
-//! - else, for a caller who may read drafts, its working copy
+//! - else, for a caller who may read this node's drafts (anyone but a reader,
+//!   a performer, or a draft reader of an unserved node), its working copy
 //!   (`view: "draft"`, with its open revision if it has one);
 //! - else its last derogated revision (`view: "derogated"`), which is
 //!   published;
@@ -22,8 +23,9 @@ use mae_mcp::protocol::McpError;
 use mae_sync::kb::KbNodeDoc;
 use serde_json::{json, Value};
 
+use super::served::Decided;
 use super::store::{self, Revision};
-use super::{gate, required_str, storage_fault, time, PUBLISHED_STATES};
+use super::{gate, required_str, storage_fault, time, Gated, PUBLISHED_STATES};
 use crate::collab_handler::published_view::Caller;
 use crate::doc_store::DocStore;
 use crate::oauth_self_issue::ValidatedPrincipal;
@@ -70,9 +72,48 @@ pub(super) async fn by_code(
         )
     })?;
     let rev = rev_param(params)?;
+    let asked = Asked {
+        code: code.clone(),
+        prefix: prefix.to_string(),
+        number,
+        rev,
+    };
     let caller = Caller::signed_in(who);
-    let drafts = !g.reader(caller) || g.lists_performer(caller);
-    let (kb, prefix) = (kb_id.to_string(), prefix.to_string());
+    if let Decided::Stands(v) = lookup(store, kb_id, &g, caller, &asked, false).await? {
+        return Ok(v);
+    }
+    // The node entered into force while its draft was read: as served.
+    match lookup(store, kb_id, &g, caller, &asked, true).await? {
+        Decided::Stands(v) => Ok(v),
+        Decided::Entered => Err(unknown_code()),
+    }
+}
+
+/// What a `by_code` asks for.
+struct Asked {
+    code: String,
+    prefix: String,
+    number: i64,
+    rev: Option<i64>,
+}
+
+/// One answer to [`by_code`]; `as_served` treats the node as served.
+async fn lookup(
+    store: &DocStore,
+    kb_id: &str,
+    g: &Gated,
+    caller: Caller<'_>,
+    asked: &Asked,
+    as_served: bool,
+) -> Result<Decided<Value>, McpError> {
+    let Asked {
+        code,
+        prefix,
+        number,
+        rev,
+    } = asked;
+    let (number, rev) = (*number, *rev);
+    let (kb, prefix) = (kb_id.to_string(), prefix.clone());
     let found = store
         .review_read(move |c| {
             let Some(node_id) = store::code_holder(c, &kb, &prefix, number)? else {
@@ -87,6 +128,13 @@ pub(super) async fn by_code(
         .await
         .map_err(storage_fault)?;
     let f = found.ok_or_else(unknown_code)?;
+    // Per node (ADR-113 Amendment 9 D4): a draft reader reads an unserved
+    // node's drafts, and a served node's published revisions only.
+    let served = as_served
+        || f.revs
+            .iter()
+            .any(|r| super::SERVED_STATES.contains(&r.state.as_str()));
+    let drafts = g.reads_drafts_of(caller, served) || g.lists_performer(caller);
     let published = |r: &&Revision| PUBLISHED_STATES.contains(&r.state.as_str());
     let (view, pick) = match rev {
         Some(n) => {
@@ -102,7 +150,11 @@ pub(super) async fn by_code(
                 .ok_or_else(unknown_revision)?;
             ("revision", Some(r))
         }
-        None => match f.revs.iter().find(|r| r.state == "in_force") {
+        None => match f
+            .revs
+            .iter()
+            .find(|r| super::SERVED_STATES.contains(&r.state.as_str()))
+        {
             Some(r) => ("in_force", Some(r)),
             None if drafts && g.coll.has_node(&f.node_id) => {
                 let open = f
@@ -127,7 +179,13 @@ pub(super) async fn by_code(
     } else {
         shown.as_ref().and_then(|s| s.title.clone())
     };
-    Ok(json!({
+    // A draft reader's answer that rested on the node being unserved is
+    // decided again, after the last read of its working content.
+    let by_grant = !served && g.draft_reader(caller) && !g.lists_performer(caller);
+    if by_grant && !super::served::stays_unserved(store, kb_id, &f.node_id).await {
+        return Ok(Decided::Entered);
+    }
+    Ok(Decided::Stands(json!({
         "kb_id": kb_id,
         "code": code,
         "current_code": f.current_code,
@@ -135,7 +193,7 @@ pub(super) async fn by_code(
         "view": view,
         "title": title,
         "revision": shown.as_ref().map(revision_json),
-    }))
+    })))
 }
 
 /// `rev`, a revision number: absent, or a non-negative integer.

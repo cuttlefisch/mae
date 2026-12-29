@@ -204,12 +204,23 @@ async fn kb_work(
         return Ok(Vec::new());
     };
     let caller = Caller::signed_in(who);
-    if g.reader(caller) && !g.lists_performer(caller) {
+    // A reader who acts on nothing sees nothing, unless it reads drafts: then
+    // the requests whose every member is unserved (ADR-113 Amendment 9 D4).
+    let drafts_only = g.reader(caller) && !g.lists_performer(caller);
+    if drafts_only && !g.draft_reader(caller) {
         return Ok(Vec::new());
     }
     let kb = kb_id.to_string();
     let open = store
-        .review_read(move |c| read_open(c, &kb))
+        .review_read(move |c| {
+            let open = read_open(c, &kb)?;
+            if !drafts_only {
+                return Ok(open);
+            }
+            let served = super::store::served_nodes(c, &kb)?;
+            let unserved = |o: &Open| o.members.iter().all(|m| !served.contains(&m.rev.node_id));
+            Ok(open.into_iter().filter(unserved).collect())
+        })
         .await
         .map_err(storage_fault)?;
     if open.is_empty() {

@@ -45,7 +45,8 @@
                 "approved_at": "2000-01-04T09:30:00.000Z",
                 "in_force_at": "2000-01-05T12:00:00.000Z"
               },
-              "version": "v-3f1c"
+              "version": "v-3f1c",
+              "served": "published"
             }
           ],
           "matched": 1,
@@ -83,7 +84,8 @@
                 "before": "Registering a new ",
                 "match": "supplier",
                 "after": " and raising an order."
-              }
+              },
+              "served": "working"
             }
           ],
           "matched": 1,
@@ -129,7 +131,8 @@
                 "approved_at": "2000-01-04T09:30:00.000Z",
                 "in_force_at": "2000-01-05T12:00:00.000Z"
               },
-              "version": "v-3f1c"
+              "version": "v-3f1c",
+              "served": "published"
             }
           ],
           "matched": 1,
@@ -180,7 +183,7 @@
     }
   ],
   "fields": {
-    "view": "\"published\" on an answer from the published view; absent when the answer is the working view's, including view:\"published\" on a KB with review off.",
+    "view": "\"published\" on an answer from the published view; absent when the answer is the working view's, including view:\"published\" on a KB with review off. \"drafts\" on a draft reader's answer (Amendment 9): the published view plus the unserved nodes' working copies.",
     "results[].revision": "The in-force revision the hit was read from, as kb/query.list {view: published} summarises it: revision_id (for kb/query.get {revision}), doc_code, rev, state, approved_at, in_force_at. `version` is that revision's node version.",
     "results[].title": "The frozen revision's title, never the working copy's.",
     "total": "Nodes with an in-force revision in this KB.",
@@ -189,7 +192,8 @@
     "results[].excerpt": "Plain text around the first match in the body, cut at spaces, with … where it is cut; the body's start when the page matched by its title or a tag only.",
     "results[].highlight": "The excerpt split as {before, match, after}; null when the page matched by its title or a tag only.",
     "matched": "Hits among the revisions examined, over every page of the answer.",
-    "next_offset": "The offset of the next page of hits; null on the last."
+    "next_offset": "The offset of the next page of hits; null on the last.",
+    "results[].served": "Which copy the hit was matched and excerpted from (ADR-113 Amendment 9 D3): \"published\" for a revision in force, \"working\" for a working copy. A draft reader's search (view \"drafts\") also matches the working copies of the KB's unserved nodes, marked \"working\"; a served node is matched by its revision in force only."
   },
   "refusals": [
     {

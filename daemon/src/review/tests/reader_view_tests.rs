@@ -181,6 +181,16 @@ async fn a_reader_queries_the_published_view_only() {
     )
     .await;
     assert_eq!(err_kind(working), "published_view_only");
+    for (m, extra) in [
+        ("kb/query.list", json!({})),
+        ("kb/query.search", json!({"query": "x"})),
+    ] {
+        let mut p = json!({"kb_id": KB, "view": "working"});
+        p.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        assert_eq!(err_kind(q(m, p).await), "published_view_only", "{m}");
+    }
     let list = q("kb/query.list", json!({"kb_id": KB})).await.unwrap();
     let ids: Vec<_> = list["nodes"]
         .as_array()
@@ -311,7 +321,7 @@ async fn no_method_shows_a_reader_the_draft() {
 }
 
 /// Every method the collab dispatcher routes, by name.
-const COLLAB_METHODS: &[&str] = &[
+pub(super) const COLLAB_METHODS: &[&str] = &[
     "sync/state_vector",
     "sync/update",
     "sync/awareness",
@@ -507,7 +517,7 @@ async fn a_stranger_is_refused_as_a_non_member_not_as_a_reader() {
 
 /// An answer as the fixture records it: a refusal's kind and data, or the
 /// result's stable fields (`keep`), never a fingerprint, time or hash.
-fn shape(v: &Value, keep: &[&str]) -> Value {
+pub(super) fn shape(v: &Value, keep: &[&str]) -> Value {
     if let Some(e) = v.get("error") {
         return json!({"error": {"kind": e["data"]["kind"], "data": e["data"]}});
     }

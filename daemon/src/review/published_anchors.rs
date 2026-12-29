@@ -305,7 +305,7 @@ pub(crate) async fn locate(
         // The holder's in-force revision now, as `published::get` serves it.
         let (kb, node) = (kb_id.to_string(), holder.clone());
         let now = store
-            .review_read(move |c| store::node_revisions_in(c, &kb, &node, &["in_force"]))
+            .review_read(move |c| store::node_revisions_in(c, &kb, &node, super::SERVED_STATES))
             .await
             .map_err(storage_fault)?;
         if let Some(r) = now.last().filter(|r| revs.contains(&r.revision_id)) {

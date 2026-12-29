@@ -603,6 +603,10 @@ async fn the_signed_pdf_and_revision_read_answer_in_their_fixtures_shape() {
     let read = call(&env, &env.owner, "kb/query.get", p).await.unwrap();
     let want = example_result(&fixture("query_get_revision"), 0);
     assert_shape("query_get_revision", &want["revision"], &read["revision"]);
+    // The read is of a revision in force: the fixture's second example.
+    let in_force = example_result(&fixture("query_get_revision"), 1);
+    assert_eq!(read["revision"]["state"], in_force["revision"]["state"]);
+    assert_eq!(read["served"], in_force["served"]);
     assert_eq!(read["revision"]["attachments"].as_array().unwrap().len(), 2);
 }
 

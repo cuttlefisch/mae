@@ -1,0 +1,452 @@
+# ADR-113 Amendment 9: the draft-read grant is decided per node. One mutant
+# per guard; each must be caught by daemon/src/review/tests/draft_reader_node_tests.rs.
+# A guard decided twice (before and after a read) is one mutant removing both:
+# the second decision is the race guard, and alone it is not observable.
+# Format: tools/mutate/README.md.
+
+[[mutant]]
+id = "daemon-review-draft-readers/list-makes-no-reader"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(no_method_shows_a_draft_reader_a_served_nodes_working_copy)"
+ref = "D2: a draft reader is a reader"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/published_view.rs"
+find = '''        Ok(p) if p.reads_drafts(caller) => Some(Reader::Drafts),'''
+replace = '''        Ok(p) if p.reads_drafts(caller) => None,'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/is-reader-excludes-drafts"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_is_sent_no_document)"
+ref = "D5: a draft reader is sent no CRDT"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/published_view.rs"
+find = '''    reader(doc_store, kb_id, caller, transport).await.is_some()'''
+replace = '''    reader(doc_store, kb_id, caller, transport).await == Some(Reader::Published)'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/gated-list-makes-no-reader"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_sees_review_state_of_unserved_nodes_only)"
+ref = "D2: the review reads count a draft reader a reader"
+[[mutant.edit]]
+file = "daemon/src/review/mod.rs"
+find = '''        self.policy.review_enabled && !self.role.includes(SyncRole::Editor)'''
+replace = '''        self.policy.review_enabled && !self.role.includes(SyncRole::Editor) && !self.policy.reads_drafts(_caller)'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/get-served-working"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_reads_an_unserved_node_and_only_as_published_a_served_one)"
+ref = "D4: get, resolve and node_fetch serve a served node as published"
+[[mutant.edit]]
+file = "daemon/src/kb_query_drafts.rs"
+find = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await {'''
+replace = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await && false {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/list-served-working"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_lists_served_nodes_published_and_the_rest_working)"
+ref = "D4: a draft reader's list holds no served node's working entry"
+[[mutant.edit]]
+file = "daemon/src/kb_query_drafts.rs"
+find = '''        .filter(|id| !served.contains(id) && after.is_none_or(|a| id.as_str() > a))'''
+replace = '''        .filter(|id| (!served.contains(id) || true) && after.is_none_or(|a| id.as_str() > a))'''
+[[mutant.edit]]
+file = "daemon/src/kb_query_drafts.rs"
+find = '''    if still.len() < read.len() {
+        return Ok(Decided::Entered);'''
+replace = '''    if still.len() < read.len() && false {
+        return Ok(Decided::Entered);'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/search-served-working"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_searches_published_and_unserved_working_text)"
+ref = "D4: a served node is matched by its published revision only"
+[[mutant.edit]]
+file = "daemon/src/review/published_search.rs"
+find = '''        .filter(|id| !served.contains(id))'''
+replace = '''        .filter(|id| !served.contains(id) || true)'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/blob-served-working"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_fetches_an_unserved_nodes_blob_only)"
+ref = "D4: a served node's working attachment is not a draft reader's"
+[[mutant.edit]]
+file = "daemon/src/review/published.rs"
+find = '''        if served.contains(&id) {'''
+replace = '''        if served.contains(&id) && false {'''
+[[mutant.edit]]
+file = "daemon/src/review/published.rs"
+find = '''        && !super::served::still_unserved(store, kb_id, holders)
+            .await
+            .is_empty()'''
+replace = '''        && (super::served::still_unserved(store, kb_id, holders)
+            .await
+            .is_empty()
+            || true)'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/history-per-kb"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_reads_the_history_of_an_unserved_node_only)"
+ref = "D4: history is opened for one unserved node only"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''        Some(Reader::Drafts) if unserved(doc_store, kb_id, node).await => recheck = true,'''
+replace = '''        Some(Reader::Drafts) => recheck = true,'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/status-served-node"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_sees_review_state_of_unserved_nodes_only)"
+ref = "D4: a served node's status is refused to a draft reader"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''        Seen::Reader { drafts: true, .. } if !is_served => Some(false),'''
+replace = '''        Seen::Reader { drafts: true, .. } => Some(false),'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/revisions-served-node"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_sees_review_state_of_unserved_nodes_only)"
+ref = "D4: a served node lists its published revisions only"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''    let reader = !g.reads_drafts_of(caller, served(&revs)) && !g.lists_performer(caller);'''
+replace = '''    let reader = !g.reads_drafts_of(caller, served(&revs) && false) && !g.lists_performer(caller);'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/revision-by-id-served-node"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_sees_review_state_of_unserved_nodes_only)"
+ref = "D4: a served node's draft revision answers as unknown"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''        if !g.reads_drafts_of(caller, served) {'''
+replace = '''        if !g.reads_drafts_of(caller, served && false) {'''
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''        if super::served::stays_unserved(store, kb_id, &node).await {
+            return read;'''
+replace = '''        if super::served::stays_unserved(store, kb_id, &node).await || true {
+            return read;'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/pending-served-node"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_sees_review_state_of_unserved_nodes_only)"
+ref = "D4: pending lists only requests of unserved nodes"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''                let shown = !drafts_only || members.iter().all(|m| !served.contains(&m.node_id));'''
+replace = '''                let shown = true || members.iter().all(|m| !served.contains(&m.node_id));'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/my-pending-served-node"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_who_authored_a_successor_is_not_shown_it)"
+ref = "D4: my_pending lists only requests of unserved nodes"
+[[mutant.edit]]
+file = "daemon/src/review/my_pending.rs"
+find = '''            Ok(open.into_iter().filter(unserved).collect())'''
+replace = '''            Ok(open.into_iter().filter(|o| unserved(o) || true).collect())'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/by-code-served-node"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(no_method_shows_a_draft_reader_a_served_nodes_working_copy)"
+ref = "D4: by_code gives a served node's draft revision to no draft reader"
+[[mutant.edit]]
+file = "daemon/src/review/by_code.rs"
+find = '''    let drafts = g.reads_drafts_of(caller, served) || g.lists_performer(caller);'''
+replace = '''    let drafts = g.reads_drafts_of(caller, served && false) || g.lists_performer(caller);'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/node-fetch-sends-state"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_reads_an_unserved_node_and_only_as_published_a_served_one)"
+ref = "D5: node_fetch sends a draft reader no document state"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_content.rs"
+find = '''    if let Some(kind) = super::published_view::reader(doc_store, &kb_id, caller, transport).await {'''
+replace = '''    let r = super::published_view::reader(doc_store, &kb_id, caller, transport).await;
+    if let Some(kind) = r.filter(|k| *k == super::published_view::Reader::Published) {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/served-set-empty"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_lists_served_nodes_published_and_the_rest_working)"
+ref = "D1: the served set holds every node with a revision in force"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''"SELECT DISTINCT node_id FROM kb_review_revisions WHERE kb_id = ?1 AND state IN ({states})"'''
+replace = '''"SELECT DISTINCT node_id FROM kb_review_revisions WHERE kb_id = ?1 AND state IN ({states}) AND 0"'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/node-never-served"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_sees_review_state_of_unserved_nodes_only)"
+# A node is decided twice, by one query before its read and another after it:
+# either alone still answers it as served, so both are broken here.
+ref = "D1: a node with a revision in force is served"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''    Ok(!node_revisions_in(conn, kb_id, node_id, super::SERVED_STATES)?.is_empty())'''
+replace = '''    let _ = node_revisions_in(conn, kb_id, node_id, super::SERVED_STATES)?;
+    Ok(false)'''
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''"SELECT DISTINCT node_id FROM kb_review_revisions WHERE kb_id = ?1 AND state IN ({states})"'''
+replace = '''"SELECT DISTINCT node_id FROM kb_review_revisions WHERE kb_id = ?1 AND state IN ({states}) AND 0"'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-get"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_get_is)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/kb_query_drafts.rs"
+find = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await {'''
+replace = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await && false {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-resolve"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_resolve)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/kb_query_drafts.rs"
+find = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await {'''
+replace = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await && false {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-node-fetch"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_node_fetch)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/kb_query_drafts.rs"
+find = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await {'''
+replace = '''    if !served::stays_unserved(doc_store, kb_id, node_id).await && false {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-list"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_list)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/kb_query_drafts.rs"
+find = '''    if still.len() < read.len() {
+        return Ok(Decided::Entered);'''
+replace = '''    if still.len() < read.len() && false {
+        return Ok(Decided::Entered);'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-search"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_search)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/review/published_search.rs"
+find = '''        if still.len() < counted.len() {'''
+replace = '''        if still.len() < counted.len() && false {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-history"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_history)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/collab_handler/kb_history.rs"
+find = '''    if g.recheck && !crate::review::served::stays_unserved(doc_store, kb_id, node).await {'''
+replace = '''    if g.recheck && !crate::review::served::stays_unserved(doc_store, kb_id, node).await && false {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-by-code"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_by_code)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/review/by_code.rs"
+find = '''    if by_grant && !super::served::stays_unserved(store, kb_id, &f.node_id).await {'''
+replace = '''    if by_grant && !super::served::stays_unserved(store, kb_id, &f.node_id).await && false {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-status"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_status)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''    if by_grant && !super::served::stays_unserved(store, kb_id, node_id).await {'''
+replace = '''    if by_grant && !super::served::stays_unserved(store, kb_id, node_id).await && false {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-blob"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_a_blob_download)"
+ref = "A9 D4: decided after the last read of working content"
+[[mutant.edit]]
+file = "daemon/src/review/published.rs"
+find = '''        && !super::served::still_unserved(store, kb_id, holders)
+            .await
+            .is_empty()'''
+replace = '''        && (super::served::still_unserved(store, kb_id, holders)
+            .await
+            .is_empty()
+            || true)'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/published-view-merges-drafts"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(the_published_view_of_a_draft_reader_is_a_readers)"
+ref = "A9: asked for the published view, a draft reader is a reader"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''    let asked_published = matches!(p, Ok(true));'''
+replace = '''    let asked_published = false && matches!(p, Ok(true));'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/targets-inherit-working"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_served_target_of_an_unserved_page)"
+ref = "A9: each link target is decided by its own node"
+[[mutant.edit]]
+file = "daemon/src/kb_query.rs"
+find = '''        .filter(|v| v.as_str() == Some("published"))'''
+replace = '''        .filter(|_| true)'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/revision-mark"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_revision_read_carries_the_served_mark)"
+ref = "A9 D3: a revision read says which copy it is"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''        false => crate::kb_query::WORKING,'''
+replace = '''        false => crate::kb_query::PUBLISHED,'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/blob-revision-sources"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_fetches_the_blobs_of_an_unserved_nodes_revisions)"
+ref = "A9 D4: the blobs of an unserved node revisions and versions"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''            .is_ok_and(|n| n.attachments.values().any(|a| a.sha256 == sha))'''
+replace = '''            .is_ok_and(|n| n.attachments.values().any(|a| a.sha256 == sha) && false)'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/blob-revision-attachments"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_fetches_the_blobs_of_an_unserved_nodes_revisions)"
+ref = "A9 D4: the blobs of an unserved node revisions and versions"
+[[mutant.edit]]
+file = "daemon/src/review/store.rs"
+find = '''WHERE a.kb_id = ?1 AND r.kb_id = ?1 AND a.sha256 = ?2",'''
+replace = '''WHERE a.kb_id = ?1 AND r.kb_id = ?1 AND a.sha256 = ?2 AND 0",'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/blob-versions"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_draft_reader_fetches_the_blobs_of_an_unserved_nodes_revisions)"
+ref = "A9 D4: the blobs of an unserved node revisions and versions"
+[[mutant.edit]]
+file = "daemon/src/review/published.rs"
+find = '''    any_stays_unserved(store, kb_id, versions).await
+}'''
+replace = '''    any_stays_unserved(store, kb_id, versions).await && false
+}'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/revision-mark-superseded"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_revision_read_carries_the_served_mark)"
+ref = "A9 D3: a superseded revision is published text, not a draft"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''    let served = match super::PUBLISHED_STATES.contains(&r.state.as_str()) {'''
+replace = '''    let served = match super::SERVED_STATES.contains(&r.state.as_str()) {'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/list-published-read-first"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_between_the_two_reads)"
+ref = "A9 D4: the served set is read before the published page"
+[[mutant.edit]]
+file = "daemon/src/kb_query_drafts.rs"
+find = '''    // Without the served set, the published view's page alone, and named so.
+'''
+replace = '''    let served = match merge {
+        true => served::served_set(doc_store, kb_id).await,
+        false => served,
+    };
+'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/search-published-read-first"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_between_the_two_reads)"
+ref = "A9 D4: the served set is read before the published revisions"
+[[mutant.edit]]
+file = "daemon/src/review/published_search.rs"
+find = '''    // Without the served set, the search stays the published view's, and is
+    // named so.
+'''
+replace = '''    let served = match merge {
+        true => super::served::served_set(store, kb_id).await,
+        false => served,
+    };
+'''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-revision"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_a_revision_read)"
+ref = "A9 D4: a revision read is decided after its last read"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''        if super::served::stays_unserved(store, kb_id, &node).await {
+            return read;'''
+replace = '''        if super::served::stays_unserved(store, kb_id, &node).await || true {
+            return read;'''

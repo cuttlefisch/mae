@@ -4,6 +4,10 @@
 //! A **reader** is a member whose role on a KB with publication review on is
 //! below `editor` (P1). A reader receives only content derived from published
 //! revisions, and nothing from which it could tell that a draft exists (P2).
+//! A reader the KB's draft-read list names is a *draft reader* ([`Reader::Drafts`],
+//! Amendment 9): a reader everywhere, who also reads an unserved node's working
+//! copy on the surfaces that decide per node (`kb/query` get, resolve, list and
+//! search, `kb/node_fetch`, history, blobs and the review reads).
 //!
 //! Deny by default (P3): every method the collab dispatcher routes declares,
 //! in [`reader_view`], how it honours the published view. The match is
@@ -166,31 +170,51 @@ pub(crate) async fn review_on(doc_store: &DocStore, kb_id: &str) -> bool {
     })
 }
 
-/// Whether `principal` is a reader of `kb_id` now (A5 P1): a MEMBER below
-/// `editor` whom the KB admits to read over `transport`, on a plaintext KB
-/// with review on, and not on its draft-read list (A6 G3). Anyone the KB does not admit (a non-member, a blocked or
-/// expired member, a transport the KB refuses) is not a reader: the access
-/// gates refuse it with their own kind, and answering it
-/// `published_view_only` would tell it the KB has review on. The loopback operator (no principal) is
-/// trusted for every KB and is not a reader. A collection that cannot be read
-/// makes no reader: every path that serves content needs the collection too,
-/// and refuses without it, with its own kind (`kb_not_found`, …).
+/// Which reader a caller is (A5 P1, Amendment 9 D2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reader {
+    /// Published revisions only.
+    Published,
+    /// On the KB's draft-read list: as [`Reader::Published`] for a served
+    /// node, and the working copy, read-only, for an unserved one. Every
+    /// surface that does not decide per node serves it as a plain reader.
+    Drafts,
+}
+
+/// Whether `principal` is a reader of `kb_id` now: [`reader`] is `Some`.
+/// Surfaces with no per-node decision use this, so a draft reader is a reader
+/// there (Amendment 9 D5).
 pub(crate) async fn is_reader(
     doc_store: &DocStore,
     kb_id: &str,
     caller: Caller<'_>,
     transport: Transport,
 ) -> bool {
-    let Some(principal) = caller.principal else {
-        return false;
-    };
-    let Ok(coll) = load_collection(doc_store, kb_id).await else {
-        return false;
-    };
+    reader(doc_store, kb_id, caller, transport).await.is_some()
+}
+
+/// Which reader `principal` is of `kb_id` now (A5 P1): a MEMBER below
+/// `editor` whom the KB admits to read over `transport`, on a plaintext KB
+/// with review on; [`Reader::Drafts`] when its draft-read list names it
+/// (Amendment 9 D2). Anyone the KB does not admit (a non-member, a blocked or
+/// expired member, a transport the KB refuses) is not a reader: the access
+/// gates refuse it with their own kind, and answering it
+/// `published_view_only` would tell it the KB has review on. The loopback operator (no principal) is
+/// trusted for every KB and is not a reader. A collection that cannot be read
+/// makes no reader: every path that serves content needs the collection too,
+/// and refuses without it, with its own kind (`kb_not_found`, …).
+pub(crate) async fn reader(
+    doc_store: &DocStore,
+    kb_id: &str,
+    caller: Caller<'_>,
+    transport: Transport,
+) -> Option<Reader> {
+    let principal = caller.principal?;
+    let coll = load_collection(doc_store, kb_id).await.ok()?;
     // A non-member is no reader: the access check below refuses it.
     let role = member_role(doc_store, kb_id, &coll, principal).await.0;
     if role.is_some_and(|r| r.includes(SyncRole::Editor)) {
-        return false;
+        return None;
     }
     let read = kb_access_with_coll(
         doc_store,
@@ -201,31 +225,33 @@ pub(crate) async fn is_reader(
         Some(&coll),
     );
     if !matches!(read.await, Ok(AccessDecision::Allow)) {
-        return false;
+        return None;
     }
     // E2E by the owner's signed switch only (#1111 review): this decision GRANTS
     // (a full member's view to a viewer), so the unsigned flag, which any writer
     // of the collection can set, must not make it. A KB review serves holds no
     // ciphertext the reader would need anyway.
     if doc_store.signed_e2e(kb_id, &coll).await {
-        return false;
+        return None;
     }
-    published_only(doc_store, kb_id, caller).await
+    reader_by_policy(doc_store, kb_id, caller).await
 }
 
-/// Whether review is on for `kb_id` and its draft-read list leaves `caller`
-/// off (A5 P1, A6 G3). A policy that cannot be read reads as on, with nobody
-/// on the list: fail closed.
-async fn published_only(doc_store: &DocStore, kb_id: &str, caller: Caller<'_>) -> bool {
+/// With review on for `kb_id`, which reader its draft-read list makes `caller`
+/// (A5 P1, Amendment 9 D2); `None` with review off. A policy that cannot be
+/// read reads as on, with nobody on the list: fail closed.
+async fn reader_by_policy(doc_store: &DocStore, kb_id: &str, caller: Caller<'_>) -> Option<Reader> {
     let kb = kb_id.to_string();
     let policy = doc_store
         .review_read(move |c| crate::review::store::policy(c, &kb))
         .await;
     match policy {
-        Ok(p) => p.review_enabled && !p.reads_drafts(caller),
+        Ok(p) if !p.review_enabled => None,
+        Ok(p) if p.reads_drafts(caller) => Some(Reader::Drafts),
+        Ok(_) => Some(Reader::Published),
         Err(e) => {
             warn!(kb_id, error = %e, "published view: review policy unreadable; read as on");
-            true
+            Some(Reader::Published)
         }
     }
 }

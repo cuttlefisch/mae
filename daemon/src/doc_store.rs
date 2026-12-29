@@ -282,6 +282,12 @@ pub(crate) struct Pauses {
     /// reading the events and reading the last one. A closure, not a
     /// [`Pause`]: a transaction cannot await.
     pub between_export_reads: std::sync::Mutex<Option<ReadHook>>,
+    /// A draft reader's working copy (ADR-113 Amendment 9), between the reads
+    /// of it and the second decision on its node (`review::served`).
+    pub after_working_read: std::sync::Mutex<Option<Pause>>,
+    /// A draft reader's list or search, after the read of the published view
+    /// and before the reads of the unserved nodes.
+    pub after_published_read: std::sync::Mutex<Option<Pause>>,
 }
 
 #[cfg(test)]

@@ -76,6 +76,40 @@ impl DocStore {
         self.pauses.between_export_reads.lock().unwrap().take()
     }
 
+    /// Set the one-shot pause [`Self::after_published_read`] takes.
+    #[cfg(test)]
+    pub(crate) fn pause_after_published_read(&self, pause: super::Pause) {
+        *self.pauses.after_published_read.lock().unwrap() = Some(pause);
+    }
+
+    /// The one-shot test pause of a draft reader's list or search, after its
+    /// read of the published view.
+    #[cfg(test)]
+    pub(crate) async fn after_published_read(&self) {
+        let pause = self.pauses.after_published_read.lock().unwrap().take();
+        if let Some(p) = pause {
+            p.reached.notify_one();
+            p.proceed.notified().await;
+        }
+    }
+
+    /// Set the one-shot pause [`Self::after_working_read`] takes.
+    #[cfg(test)]
+    pub(crate) fn pause_after_working_read(&self, pause: super::Pause) {
+        *self.pauses.after_working_read.lock().unwrap() = Some(pause);
+    }
+
+    /// The one-shot test pause between the reads of a working copy and the
+    /// decision made again after them.
+    #[cfg(test)]
+    pub(crate) async fn after_working_read(&self) {
+        let pause = self.pauses.after_working_read.lock().unwrap().take();
+        if let Some(p) = pause {
+            p.reached.notify_one();
+            p.proceed.notified().await;
+        }
+    }
+
     /// Run `op` over the review tables in one write transaction, as the
     /// store's one writer. `op`'s error rolls it back.
     pub async fn review_write<T: Send + 'static>(

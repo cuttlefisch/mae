@@ -1491,7 +1491,7 @@ alternatives were rejected:
     person.
   - The first build (G2 as first written) accepted members only, because the read paths did not
     carry sign-in groups. They now do, on every surface that serves a signed-in request.
-- **G3. The rule.** P1's reader becomes: a principal whose role is below `editor` on a KB with review
+- **G3. The rule** (*replaced by Amendment 9*: the grant is decided per document). P1's reader became: a principal whose role is below `editor` on a KB with review
   on, **and who is not on `draft_readers`.** Someone on the list is therefore served exactly as a
   viewer on a KB with review off: the working copy on every read path, drafts included, and the
   review status with its `draft` flag. A client can mark a draft «Borrador». Nothing else changes:
@@ -1698,6 +1698,94 @@ Each is shown to fail with its check disabled (a declared mutant, `mutants/revie
     frozen is the one the request applies.
 
 A store from an earlier release opens with the new columns at their defaults: classification off.
+
+## Amendment 9 (2026-12-29): the draft-read grant is decided per document
+
+**The case.** Amendment 6 G3 made someone on `draft_readers` a full member for reading: the working
+copy on every read path, of every node. A KB's working copy also holds the next revision of a
+document that is already in force. A draft reader therefore read that in-progress revision, which
+only its editors and the people asked to review it should see, in place of the version in force,
+and could follow it from the link meant for the version in force.
+
+The owner (2026-12-29) decided that the grant is for documents that have no version in force yet,
+and that a document that has one is read in that version by everyone who is not its editor.
+
+**Prior art.** ISO 9001:2015, 7.5.3 (control of documented information): the relevant version of a
+document is available at the point of use, and unintended use of any other version is prevented.
+A controlled document's draft of the next issue is not distributed to its users; a new document is
+circulated in draft only while there is no issue to use instead.
+
+**What changes.**
+
+- **D1. Served.** A node is *served* while it holds a revision in a served state: `in_force` (and,
+  once Amendment 8 is built, `unreviewed`). A node with none is *unserved*: never approved,
+  derogated, or withdrawn before it entered into force. The set of served states is one constant
+  (`review::SERVED_STATES`), the one the published view reads.
+- **D2. Who is a reader.** Amendment 6 G3 is replaced. A reader is again P1's: a principal whose
+  role is below `editor` on a KB with review on, whatever `draft_readers` says. Someone on the
+  list is a *draft reader*, a reader with one addition:
+  - for an **unserved** node, the working copy, read-only;
+  - for a **served** node, exactly what any reader gets: its published revision, or
+    `published_view_only`.
+
+  `draft_readers` keeps its name and its shape; what it grants narrows. A surface that does not
+  decide per node therefore serves a draft reader as a reader: the grant fails safe.
+- **D3. The mark.** Every reply that carries a node's content says which copy it is:
+  `served: "published"` (a published revision) or `served: "working"` (the working copy, or a
+  revision never in force).
+  It is on `kb/query.get`, `kb/query.resolve`, every `kb/query.list` entry, every
+  `kb/query.search` result, `kb/query.get {revision}` and `kb/node_fetch`, for every caller, so a
+  client marks a draft from the reply it renders rather than from a second call. On a revision
+  read it is "published" for a revision in force, superseded or derogated, whose `state` says which,
+  and "working" for any other.
+- **D4. Per surface, for a draft reader.**
+
+  | Surface | A served node | An unserved node |
+  |---|---|---|
+  | `kb/query.get`, `resolve`, `kb/node_fetch` | published (`view: "working"` refused) | the working copy; no headline-anchor lookup through other nodes; `kb/node_fetch` sends no document state |
+  | `kb/query.list` | its published entry | its working entry; one node-id order, paged as before |
+  | `kb/query.search` | matched on its published revision | matched on its working copy; `total` counts both |
+  | `kb/history.*` | `published_view_only` | its history; `verify` of the whole KB is refused |
+  | blobs | a blob a published revision references | also a blob its working copy, any of its revisions or a version of its history references |
+  | `kb/review.status` | `published_view_only` | its status, `draft` flag included |
+  | `kb/query.revisions`, `get {revision}`, `kb/review.by_code` | published revisions only | every revision |
+  | `kb/review.pending`, `my_pending` | not listed | a request whose every member is unserved |
+
+  A reply that carries working content for a draft reader decides the node after its last read of
+  working content, and everything in the reply, counts included, follows that decision: a node
+  that enters into force during the request is answered as served. Should nodes enter into force
+  throughout a list or a search, its reply is the published view's alone and says
+  `view: "published"`. Asked for `view: "published"`, `get`, `resolve`, `list` and `search` answer
+  a draft reader exactly as any reader, and a link target on a page is decided by the target's own
+  node.
+- **D5. What a draft reader is never sent.** Any CRDT: the collection document lists every node's
+  working title, and a node document is the working copy of a node that may enter into force at any
+  time. The join, `sync/*` and deliveries treat a draft reader as a reader (P4). The derived reads
+  (`graph`, `links`, `titles`, `neighborhood`, `agenda`, `health`, the floor model),
+  `kb/fetch_artifact` and `kb/list`'s `node_count` read every node's working copy, so they stay
+  closed to a draft reader as to a reader, until a per-node derivation exists.
+- **D6. Unchanged.** G1 (the list, its owner, its events), G2 (groups read from the sign-in), G4
+  (service accounts, and acts needing a person), G5 (one place: `published_view::reader` for collab,
+  `kb/query.*`, history and blobs, `Gated` for `kb/review.*`), and every write staying role-gated.
+
+**Release note.** A draft reader stops reading the working copy of a document in force (it reads
+the version in force), loses live sync of the KB, and loses the derived reads. A client that
+showed drafts to them reads unserved nodes through `kb/query.*` and marks them from `served`.
+`kb/query.capabilities` answers a reader, draft readers included, with `seed: null`. For a draft
+reader, a headline id inside an unserved node does not resolve: an unserved node is read by its
+own id.
+
+**Proven by** (`review::tests::draft_reader_node_tests`). One draft reader, one plain reader and one
+editor on a KB holding a node in force with an approved successor and a draft-only attachment, a
+node never approved, and a node never requested:
+- no method on any surface gives the draft reader the successor's text or attachment;
+- the draft reader reads the unserved nodes on every surface in D4, each reply marked;
+- the plain reader still sees no unserved node; the editor still sees every working copy;
+- the draft reader is sent no document and its deliveries close;
+- a node entering into force during a request is answered as served on every surface that reads a
+  working copy (`review::tests::draft_reader_race_tests`).
+
+Each guard has a declared mutant (`mutants/daemon-review-draft-readers.toml`).
 
 ## Build sequence (2026-11-16)
 

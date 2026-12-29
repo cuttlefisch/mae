@@ -12,13 +12,18 @@ filter = "test(a_reader_resolves_only_what_is_published)"
 ref = "a reader resolves among published revisions only"
 [[mutant.edit]]
 file = "daemon/src/kb_query.rs"
-find = '''            let get = crate::review::published::get;
-            match get(doc_store, kb_id, &id, principal, limits.max_body_bytes).await? {
-                Some(v) => Ok(resolved(&v)),
-                None => refused(),
-            }'''
-replace = '''            let reading = reading_param(params)?;
-            Ok(resolved(&get(doc_store, kb_id, &id, principal, limits.max_body_bytes, reading).await?))'''
+find = '''            let v = v.await?;
+            Ok(match method {'''
+replace = '''            let max = limits.max_body_bytes;
+            let v = match method {
+                "kb/query.resolve" => {
+                    drop(v);
+                    let reading = reading_param(params)?;
+                    get(doc_store, kb_id, &id, principal, max, reading).await?
+                }
+                _ => v.await?,
+            };
+            Ok(match method {'''
 
 [[mutant]]
 id = "kb-resolve/published-ignored-for-members"

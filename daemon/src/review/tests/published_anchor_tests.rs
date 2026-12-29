@@ -310,11 +310,17 @@ async fn a_reader_resolves_only_what_is_published() {
         let r = ask("kb/query.resolve", who.clone(), "sec-pub", view)
             .await
             .unwrap();
-        assert_eq!(r, json!({"node_id": "n1", "anchor": "sec-pub"}));
+        assert_eq!(
+            r,
+            json!({"node_id": "n1", "anchor": "sec-pub", "served": "published"})
+        );
         let r = ask("kb/query.resolve", who.clone(), "n1", view)
             .await
             .unwrap();
-        assert_eq!(r, json!({"node_id": "n1", "anchor": null}));
+        assert_eq!(
+            r,
+            json!({"node_id": "n1", "anchor": null, "served": "published"})
+        );
         let missing = ask("kb/query.resolve", who.clone(), "no-such", view)
             .await
             .unwrap_err();
@@ -361,5 +367,8 @@ async fn a_reader_resolves_only_what_is_published() {
     let r = ask("kb/query.resolve", env.editor.clone(), "sec-draft", None)
         .await
         .unwrap();
-    assert_eq!(r, json!({"node_id": "n2", "anchor": "sec-draft"}));
+    assert_eq!(
+        r,
+        json!({"node_id": "n2", "anchor": "sec-draft", "served": "working"})
+    );
 }
