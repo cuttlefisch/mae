@@ -4,6 +4,7 @@
 //! The `syntax_spans` parameter MUST match the spans used by `compute_layout()`
 //! for the same frame. See `crates/gui/src/RENDERING.md` for invariants.
 
+use mae_core::render_common::line_columns::LineColumns;
 use mae_core::wrap::{char_width, content_indent_len};
 use mae_core::{Editor, HighlightSpan, Mode, Window};
 use skia_safe::Color4f;
@@ -185,10 +186,11 @@ pub fn render_buffer_content(
         if !is_wrap_cont {
             let rope_line_char_start = buf.rope().line_to_char(line_idx);
             let rope_line_text = buf.rope().line(line_idx);
-            let rope_char_count = rope_line_text
+            let rope_chars: Vec<char> = rope_line_text
                 .chars()
                 .filter(|c| *c != '\n' && *c != '\r')
-                .count();
+                .collect();
+            let rope_char_count = rope_chars.len();
             let line_char_start = rope_line_char_start;
             let line_char_end = line_char_start + rope_char_count;
             let line_byte_start = buf.rope().char_to_byte(line_char_start);
@@ -212,6 +214,18 @@ pub fn render_buffer_content(
             );
 
             if needs_spans {
+                let effective_regions = mae_core::display_region::regions_with_cursor_reveal(
+                    &buf.display_regions,
+                    buf.display_reveal_cursor,
+                );
+                let columns = LineColumns {
+                    rope_chars: &rope_chars,
+                    line_byte_start,
+                    regions: &effective_regions,
+                    display_map: ll.display_map.as_deref().map(Vec::as_slice),
+                    display_len: full_count,
+                };
+
                 // Layer 1: Tree-sitter syntax spans.
                 if let Some(spans) = syntax_spans {
                     let start_idx = spans.partition_point(|s| s.byte_end <= line_byte_start);
@@ -272,11 +286,7 @@ pub fn render_buffer_content(
                 if let Some(ref dm) = ll.display_map {
                     let link_style = editor.theme.style("markup.link");
                     let link_fg = theme::color_or(link_style.fg, base_fg);
-                    let eff_regions = mae_core::display_region::regions_with_cursor_reveal(
-                        &buf.display_regions,
-                        buf.display_reveal_cursor,
-                    );
-                    for region in eff_regions.iter() {
+                    for region in effective_regions.iter() {
                         if region.byte_start >= line_byte_end || region.byte_end <= line_byte_start
                         {
                             continue;
@@ -351,11 +361,10 @@ pub fn render_buffer_content(
                 // Layer 4: Visual selection.
                 if let Some((br_min, br_max, bc_min, bc_max)) = block_rect {
                     if line_idx >= br_min && line_idx <= br_max {
-                        let s = bc_min.min(full_count);
-                        let e = (bc_max + 1).min(full_count);
                         let sel_fg = theme::color_or(selection_style.fg, text_fg);
                         let sel_bg = selection_style.bg.map(|c| theme::theme_color_to_skia(&c));
-                        for cs in char_styles[s..e].iter_mut() {
+                        // Block columns are inclusive BYTE columns (ADR-087 Rule 4).
+                        for cs in char_styles[columns.byte_range(bc_min, bc_max + 1)].iter_mut() {
                             cs.fg = sel_fg;
                             if let Some(bg) = sel_bg {
                                 cs.bg = Some(bg);
@@ -366,11 +375,10 @@ pub fn render_buffer_content(
                     && sel_start < line_char_end
                     && sel_end > line_char_start
                 {
-                    let s = sel_start.saturating_sub(line_char_start);
-                    let e = (sel_end - line_char_start).min(full_count);
+                    let range = columns.char_range(line_char_start, sel_start, sel_end);
                     let sel_fg = theme::color_or(selection_style.fg, text_fg);
                     let sel_bg = selection_style.bg.map(|c| theme::theme_color_to_skia(&c));
-                    for cs in char_styles[s..e].iter_mut() {
+                    for cs in char_styles[range].iter_mut() {
                         cs.fg = sel_fg;
                         if let Some(bg) = sel_bg {
                             cs.bg = Some(bg);
@@ -386,9 +394,8 @@ pub fn render_buffer_content(
                         if m.end <= line_char_start || m.start >= line_char_end {
                             continue;
                         }
-                        let ms = m.start.saturating_sub(line_char_start);
-                        let me = (m.end - line_char_start).min(full_count);
-                        for cs in char_styles[ms..me].iter_mut() {
+                        let range = columns.char_range(line_char_start, m.start, m.end);
+                        for cs in char_styles[range].iter_mut() {
                             cs.fg = search_fg;
                             if let Some(bg) = search_bg {
                                 cs.bg = Some(bg);

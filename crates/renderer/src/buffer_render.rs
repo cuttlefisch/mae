@@ -22,6 +22,7 @@ use mae_core::render_common::collab_cursor::{
 use mae_core::render_common::gutter::{
     self as gutter_common, collect_breakpoints, collect_line_severities, gutter_width,
 };
+use mae_core::render_common::line_columns::LineColumns;
 use mae_core::wrap::{content_indent_len, find_wrap_break};
 use mae_core::{Editor, HighlightSpan, Mode, Window};
 use ratatui::prelude::*;
@@ -233,6 +234,13 @@ pub(crate) fn render_buffer(
             let line_char_end = line_char_start + rope_char_count;
 
             let mut styles: Vec<Style> = vec![line_text_style; full_count];
+            let columns = LineColumns {
+                rope_chars: &rope_chars,
+                line_byte_start: line_byte_start_dr,
+                regions: &effective_regions,
+                display_map: has_display_regions.then_some(display_map_vec.as_slice()),
+                display_len: full_count,
+            };
 
             // Apply tree-sitter syntax highlights (lowest priority).
             if let Some(spans) = syntax_spans {
@@ -362,17 +370,15 @@ pub(crate) fn render_buffer(
             // Apply selection highlight (overrides syntax).
             if let Some((br_min, br_max, bc_min, bc_max)) = block_rect {
                 if line_idx >= br_min && line_idx <= br_max {
-                    let s = bc_min.min(full_count);
-                    let e = (bc_max + 1).min(full_count);
-                    for style in styles[s..e].iter_mut() {
+                    // Block columns are inclusive BYTE columns (ADR-087 Rule 4).
+                    for style in styles[columns.byte_range(bc_min, bc_max + 1)].iter_mut() {
                         *style = selection_style;
                     }
                 }
             } else if highlight_selection && sel_start < line_char_end && sel_end > line_char_start
             {
-                let s = sel_start.saturating_sub(line_char_start);
-                let e = (sel_end - line_char_start).min(full_count);
-                for style in styles[s..e].iter_mut() {
+                let range = columns.char_range(line_char_start, sel_start, sel_end);
+                for style in styles[range].iter_mut() {
                     *style = selection_style;
                 }
             }
@@ -383,9 +389,8 @@ pub(crate) fn render_buffer(
                     if m.end <= line_char_start || m.start >= line_char_end {
                         continue;
                     }
-                    let ms = m.start.saturating_sub(line_char_start);
-                    let me = (m.end - line_char_start).min(full_count);
-                    for style in styles[ms..me].iter_mut() {
+                    let range = columns.char_range(line_char_start, m.start, m.end);
+                    for style in styles[range].iter_mut() {
                         *style = search_style;
                     }
                 }
@@ -895,5 +900,68 @@ mod tests {
         apply_hex_color_preview(&chars, &mut styles);
         assert_eq!(styles[0].bg, Some(Color::Rgb(0, 0, 0)));
         assert_eq!(styles[8].bg, Some(Color::Rgb(255, 255, 255)));
+    }
+
+    // --- #574: highlights on a line with a concealed link ---
+
+    use mae_core::{Buffer, SearchMatch, VisualType};
+    use ratatui::{backend::TestBackend, Terminal};
+
+    const LINK_LINE: &str = "Check [the docs](https://example.com/a/b/c) now";
+
+    fn link_editor() -> Editor {
+        let mut buf = Buffer::new();
+        buf.insert_text_at(0, &format!("{LINK_LINE}\nnext\n"));
+        buf.recompute_display_regions(true, false, 4);
+        Editor::with_buffer(buf)
+    }
+
+    /// The text of screen row `y` whose cells carry `bg`.
+    fn highlighted(editor: &Editor, y: u16, theme_key: &str) -> String {
+        let bg = ts(editor, theme_key).bg.expect("theme bg");
+        let mut term = Terminal::new(TestBackend::new(60, 5)).unwrap();
+        term.draw(|f| {
+            render_buffer(
+                f,
+                f.area(),
+                &editor.buffers[0],
+                editor.window_mgr.focused_window(),
+                true,
+                editor,
+                None,
+            )
+        })
+        .unwrap();
+        let screen = term.backend().buffer();
+        (0..60u16)
+            .filter(|&x| screen[(x, y)].bg == bg)
+            .map(|x| screen[(x, y)].symbol())
+            .collect()
+    }
+
+    #[test]
+    fn search_match_after_concealed_link_highlights_the_match() {
+        let mut editor = link_editor();
+        let start = LINK_LINE.find("now").unwrap();
+        editor.search_state.matches = vec![SearchMatch {
+            start,
+            end: start + 3,
+        }];
+        editor.search_state.highlight_active = true;
+        editor.window_mgr.focused_window_mut().cursor_col = start;
+        assert_eq!(highlighted(&editor, 0, "ui.search.match"), "now");
+    }
+
+    #[test]
+    fn visual_selection_after_concealed_link_highlights_the_selection() {
+        let mut editor = link_editor();
+        editor.mode = Mode::Visual(VisualType::Char);
+        editor.vi.visual_anchor_row = 0;
+        editor.vi.visual_anchor_col = LINK_LINE.find("now").unwrap();
+        let win = editor.window_mgr.focused_window_mut();
+        win.cursor_row = 1;
+        win.cursor_col = 1;
+        assert_eq!(highlighted(&editor, 0, "ui.selection"), "now");
+        assert_eq!(highlighted(&editor, 1, "ui.selection"), "ne");
     }
 }
