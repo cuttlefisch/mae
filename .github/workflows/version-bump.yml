@@ -18,6 +18,9 @@ concurrency:
   group: version-bump-main
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 env:
   # Harden dependency fetching against transient network flakes (curl HTTP/2
   # framing errors mid-fetch). See ci.yml for the full rationale.
@@ -29,13 +32,11 @@ jobs:
   bump:
     if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
-          token: ${{ secrets.RELEASE_PAT }}
 
       - name: Determine version bump type
         id: bump-type
@@ -147,7 +148,7 @@ jobs:
       # Prebuilt binary from GitHub Releases, not `cargo install git-cliff`,
       # which compiled it from source on every single release: 4m13s of the
       # v0.14.90 bump job. Same action the repo already uses for nextest.
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         if: steps.bump-type.outputs.bump != 'none'
         with:
           tool: git-cliff
@@ -166,6 +167,8 @@ jobs:
 
       - name: Commit version bump
         if: steps.bump-type.outputs.bump != 'none'
+        env:
+          RELEASE_PAT: ${{ secrets.RELEASE_PAT }}
         run: |
           VERSION="v${{ steps.version.outputs.version }}"
           git config user.name "github-actions[bot]"
@@ -174,6 +177,13 @@ jobs:
             shared/kb/Cargo.toml shared/sync/Cargo.toml shared/mcp/Cargo.toml \
             daemon/Cargo.toml daemon/Cargo.lock assets/install.sh
           git commit -m "chore: bump version to ${{ steps.version.outputs.version }}"
+          # The token goes to git through the environment, for this step only:
+          # not in argv, and not in .git/config where other steps could read it.
+          basic=$(printf 'x-access-token:%s' "$RELEASE_PAT" | base64 -w0)
+          echo "::add-mask::$basic"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
           git push origin main
 
       - name: Wait for CI to pass on main
@@ -244,8 +254,17 @@ jobs:
 
       - name: Tag release
         if: steps.bump-type.outputs.bump != 'none'
+        env:
+          RELEASE_PAT: ${{ secrets.RELEASE_PAT }}
         run: |
           VERSION="v${{ steps.version.outputs.version }}"
+          # The token goes to git through the environment, for this step only:
+          # not in argv, and not in .git/config where other steps could read it.
+          basic=$(printf 'x-access-token:%s' "$RELEASE_PAT" | base64 -w0)
+          echo "::add-mask::$basic"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
           # Delete existing tag if present (handles re-runs after partial failure)
           git tag -d "$VERSION" 2>/dev/null || true
           git push origin ":refs/tags/$VERSION" 2>/dev/null || true

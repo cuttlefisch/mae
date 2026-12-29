@@ -2155,7 +2155,8 @@ mod tests {
 
     #[test]
     fn from_file_and_save_round_trip() {
-        let dir = std::env::temp_dir().join("mae_test_round_trip");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_test_round_trip");
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("test.txt");
         fs::write(&path, "hello\nworld\n").unwrap();
@@ -2786,7 +2787,8 @@ mod tests {
 
     #[test]
     fn test_buffer_mtime_set_on_load() {
-        let dir = std::env::temp_dir().join("mae_test_mtime_load");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_test_mtime_load");
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("mtime.txt");
         fs::write(&path, "hello").unwrap();
@@ -2799,7 +2801,8 @@ mod tests {
 
     #[test]
     fn test_buffer_mtime_updated_on_save() {
-        let dir = std::env::temp_dir().join("mae_test_mtime_save");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_test_mtime_save");
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("mtime_save.txt");
         fs::write(&path, "hello").unwrap();
@@ -2818,7 +2821,8 @@ mod tests {
 
     #[test]
     fn test_check_disk_changed_detects_external_edit() {
-        let dir = std::env::temp_dir().join("mae_test_disk_changed");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_test_disk_changed");
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("detect.txt");
         fs::write(&path, "original").unwrap();
@@ -2836,7 +2840,8 @@ mod tests {
 
     #[test]
     fn test_auto_reload_clean_buffer() {
-        let dir = std::env::temp_dir().join("mae_test_auto_reload");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_test_auto_reload");
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("reload.txt");
         fs::write(&path, "original").unwrap();
@@ -2859,7 +2864,8 @@ mod tests {
 
     #[test]
     fn test_no_reload_dirty_buffer() {
-        let dir = std::env::temp_dir().join("mae_test_no_reload_dirty");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_test_no_reload_dirty");
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("dirty.txt");
         fs::write(&path, "original").unwrap();
@@ -2884,7 +2890,8 @@ mod tests {
 
     #[test]
     fn file_buffer_is_text_kind() {
-        let dir = std::env::temp_dir().join("mae_test_kind");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_test_kind");
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("test.txt");
         fs::write(&path, "hello").unwrap();
@@ -2898,7 +2905,8 @@ mod tests {
 
     #[test]
     fn save_is_atomic_no_temp_file_left() {
-        let dir = std::env::temp_dir().join("mae_test_atomic_save");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_test_atomic_save");
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("atomic.txt");
         fs::write(&path, "original").unwrap();

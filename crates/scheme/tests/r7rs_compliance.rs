@@ -23,6 +23,14 @@ fn eval(code: &str) -> Value {
     vm.eval(code).unwrap()
 }
 
+/// A fresh directory, removed when the guard drops, and the path of `name` in
+/// it, spelled so that a Scheme string literal can hold it.
+fn scratch(name: &str) -> (tempfile::TempDir, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(name).to_str().unwrap().replace('\\', "/");
+    (dir, path)
+}
+
 fn eval_err(code: &str) -> String {
     let mut vm = Vm::new();
     stdlib::register_stdlib(&mut vm);
@@ -2155,7 +2163,14 @@ fn s4_3_1_syntax_error() {
 #[test]
 fn s6_13_file_io() {
     // Write and read back via file ports
-    let tmp = "/tmp/mae-scheme-test-file-io.txt";
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp_owned = tmp_guard
+        .path()
+        .join("mae-scheme-test-file-io.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let tmp = tmp_owned.as_str();
     eval(&format!(
         "(let ((p (open-output-file \"{tmp}\")))
            (write-string \"hello file\" p)
@@ -2176,7 +2191,14 @@ fn s6_13_file_io() {
 // §6.13 call-with-input-file / call-with-output-file
 #[test]
 fn s6_13_call_with_file() {
-    let tmp = "/tmp/mae-scheme-test-call-with.txt";
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp_owned = tmp_guard
+        .path()
+        .join("mae-scheme-test-call-with.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let tmp = tmp_owned.as_str();
     eval(&format!(
         "(call-with-output-file \"{tmp}\"
            (lambda (p) (write-string \"test data\" p)))"
@@ -2252,7 +2274,14 @@ fn s6_13_write_variants() {
 // §6.13 read from file port
 #[test]
 fn s6_13_read_char_from_file() {
-    let tmp = "/tmp/mae-scheme-test-read-char.txt";
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp_owned = tmp_guard
+        .path()
+        .join("mae-scheme-test-read-char.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let tmp = tmp_owned.as_str();
     eval(&format!(
         "(call-with-output-file \"{tmp}\"
            (lambda (p) (write-char #\\X p)))"
@@ -3926,7 +3955,8 @@ fn stress_boolean_semantics() {
 #[test]
 fn s5_6_include_basic() {
     // Write a temp file, include it
-    let dir = std::env::temp_dir();
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().to_path_buf();
     let path = dir.join("mae-test-include.scm");
     std::fs::write(&path, "(define include-test-val 42)").unwrap();
 
@@ -3947,7 +3977,8 @@ fn s5_6_include_basic() {
 #[test]
 fn s5_6_load_file() {
     // Write a temp file and load it
-    let dir = std::env::temp_dir();
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().to_path_buf();
     let path = dir.join("mae-test-load.scm");
     std::fs::write(&path, "(define load-test-result 99)").unwrap();
 
@@ -3963,7 +3994,8 @@ fn s5_6_load_file() {
 
 #[test]
 fn s6_13_with_output_to_file() {
-    let path = std::env::temp_dir().join("mae-test-with-output.txt");
+    let path_guard = tempfile::tempdir().unwrap();
+    let path = path_guard.path().join("mae-test-with-output.txt");
     let mut vm = Vm::new();
     stdlib::register_stdlib(&mut vm);
     // with-output-to-file just opens and calls thunk (simplified)
@@ -4106,17 +4138,18 @@ fn s6_file_exists() {
 #[test]
 fn s6_file_operations() {
     // Create, check exists, delete
-    is_true(
-        "(let ((path \"/tmp/mae-scheme-test-file-ops.txt\"))
+    let (_dir, path) = scratch("mae-scheme-test-file-ops.txt");
+    is_true(&format!(
+        "(let ((path \"{path}\"))
            (let ((p (open-output-file path)))
              (write-string \"hello\" p)
              (close-port p))
            (let ((exists (file-exists? path)))
              (delete-file path)
-             exists))",
-    );
+             exists))"
+    ));
     // After delete, should not exist
-    is_false("(file-exists? \"/tmp/mae-scheme-test-file-ops.txt\")");
+    is_false(&format!("(file-exists? \"{path}\")"));
 }
 
 // ============================================================================
@@ -4972,22 +5005,25 @@ fn s6_9_bytevector_list_conversion() {
 #[test]
 fn s6_13_binary_file_io() {
     // Write and read binary data
-    eval(
-        "(let ((p (open-binary-output-file \"/tmp/mae-scheme-binary-test.dat\")))
+    let (_dir, path) = scratch("mae-scheme-binary-test.dat");
+    eval(&format!(
+        "(let ((p (open-binary-output-file \"{path}\")))
            (write-u8 65 p)
            (write-u8 66 p)
            (write-u8 67 p)
-           (close-port p))",
-    );
+           (close-port p))"
+    ));
     is_int(
-        "(let ((p (open-binary-input-file \"/tmp/mae-scheme-binary-test.dat\")))
+        &format!(
+            "(let ((p (open-binary-input-file \"{path}\")))
            (let ((b (read-u8 p)))
              (close-port p)
-             b))",
+             b))"
+        ),
         65,
     );
     // Cleanup
-    eval("(delete-file \"/tmp/mae-scheme-binary-test.dat\")");
+    eval(&format!("(delete-file \"{path}\")"));
 }
 
 // §6.13 write-shared
@@ -5104,33 +5140,36 @@ fn s6_13_with_input_from_file() {
     // mae-scheme simplified: thunk runs but port is NOT redirected to
     // current-output-port (see SPEC_STANCES.md §8). Test with call-with-*
     // which explicitly passes the port — the common and portable pattern.
-    let result = eval(
+    let (_dir, wif) = scratch("mae-test-wif.txt");
+    let (_wof_dir, wof) = scratch("mae-test-wof.txt");
+    let result = eval(&format!(
         r#"(begin
-             (call-with-output-file "/tmp/mae-test-wif.txt"
+             (call-with-output-file "{wif}"
                (lambda (port) (write-string "hello from file" port)))
-             (call-with-input-file "/tmp/mae-test-wif.txt"
-               (lambda (port) (read-line port))))"#,
-    );
+             (call-with-input-file "{wif}"
+               (lambda (port) (read-line port))))"#
+    ));
     assert_eq!(result, Value::String(Rc::from("hello from file")));
 
     // with-output-to-file thunk receives zero args
     // (returns void since thunk can't write without port redirection)
-    eval(r#"(with-output-to-file "/tmp/mae-test-wof.txt" (lambda () #t))"#);
+    eval(&format!(r#"(with-output-to-file "{wof}" (lambda () #t))"#));
 
     // with-input-from-file thunk receives zero args
-    eval(r#"(with-input-from-file "/tmp/mae-test-wif.txt" (lambda () #t))"#);
+    eval(&format!(r#"(with-input-from-file "{wif}" (lambda () #t))"#));
 }
 
 #[test]
 fn s6_13_call_with_input_output_file() {
     // call-with-output-file + call-with-input-file roundtrip
-    let result = eval(
+    let (_dir, cwf) = scratch("mae-test-cwf.txt");
+    let result = eval(&format!(
         r#"(begin
-             (call-with-output-file "/tmp/mae-test-cwf.txt"
+             (call-with-output-file "{cwf}"
                (lambda (port) (write-string "roundtrip" port)))
-             (call-with-input-file "/tmp/mae-test-cwf.txt"
-               (lambda (port) (read-line port))))"#,
-    );
+             (call-with-input-file "{cwf}"
+               (lambda (port) (read-line port))))"#
+    ));
     assert_eq!(result, Value::String(Rc::from("roundtrip")));
 }
 
@@ -7268,7 +7307,8 @@ fn s6_13_with_output_to_file_redirect() {
     let mut vm = Vm::new();
     crate::stdlib::register_stdlib(&mut vm);
 
-    let tmp = std::env::temp_dir().join("mae_test_redirect_output.txt");
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().join("mae_test_redirect_output.txt");
     let path = tmp.to_str().unwrap();
 
     // with-output-to-file should redirect display output to the file
@@ -7290,7 +7330,8 @@ fn s6_13_with_input_from_file_redirect() {
     let mut vm = Vm::new();
     crate::stdlib::register_stdlib(&mut vm);
 
-    let tmp = std::env::temp_dir().join("mae_test_redirect_input.txt");
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().join("mae_test_redirect_input.txt");
     let path = tmp.to_str().unwrap();
     std::fs::write(&tmp, "42").unwrap();
 
@@ -7338,7 +7379,8 @@ fn s6_13_read_uses_current_input_port() {
     );
     // read-char from string port using with-input-from-file redirect
     // (we can test with-input-from-file + read together)
-    let tmp = std::env::temp_dir().join("mae_test_read_noarg.txt");
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().join("mae_test_read_noarg.txt");
     let path = tmp.to_str().unwrap().replace('\\', "/");
     std::fs::write(&tmp, "(+ 1 2)").unwrap();
     let mut vm = Vm::new();
@@ -7386,7 +7428,8 @@ fn s6_13_read_bytevector_bang() {
 
 #[test]
 fn s6_12_load_evaluates_file() {
-    let tmp = std::env::temp_dir().join("mae_test_load_eval.scm");
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().join("mae_test_load_eval.scm");
     let path = tmp.to_str().unwrap().replace('\\', "/");
     std::fs::write(&tmp, "(define load-test-val 42)").unwrap();
     let mut vm = Vm::new();
@@ -7403,7 +7446,8 @@ fn s6_12_load_evaluates_file() {
 
 #[test]
 fn s6_13_flush_output_port_file() {
-    let tmp = std::env::temp_dir().join("mae_test_flush.txt");
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().join("mae_test_flush.txt");
     let path = tmp.to_str().unwrap().replace('\\', "/");
     let mut vm = Vm::new();
     stdlib::register_stdlib(&mut vm);
@@ -7908,7 +7952,8 @@ fn s6_13_display_nested_list_of_chars() {
 #[test]
 fn s6_13_sequential_read_from_file_port() {
     // read should parse one s-expression at a time, not consume the whole file
-    let dir = std::env::temp_dir().join("mae_test_seq_read");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_seq_read");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("multi_sexp.scm");
     std::fs::write(&path, "(+ 1 2) (+ 3 4) (+ 5 6)").unwrap();
@@ -7939,7 +7984,8 @@ fn s6_13_sequential_read_from_file_port() {
 
 #[test]
 fn s6_13_sequential_read_char_from_file_port() {
-    let dir = std::env::temp_dir().join("mae_test_seq_readchar");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_seq_readchar");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("chars.txt");
     std::fs::write(&path, "abc").unwrap();
@@ -7969,7 +8015,8 @@ fn s6_13_sequential_read_char_from_file_port() {
 
 #[test]
 fn s6_13_mixed_read_and_read_char_on_file_port() {
-    let dir = std::env::temp_dir().join("mae_test_mixed_read");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_mixed_read");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("mixed.scm");
     std::fs::write(&path, "42 hello").unwrap();
@@ -7997,7 +8044,8 @@ fn s6_13_mixed_read_and_read_char_on_file_port() {
 
 #[test]
 fn s6_13_read_line_from_file_port() {
-    let dir = std::env::temp_dir().join("mae_test_readline");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_readline");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("lines.txt");
     std::fs::write(&path, "first\nsecond\nthird").unwrap();
@@ -8027,7 +8075,8 @@ fn s6_13_read_line_from_file_port() {
 
 #[test]
 fn s6_13_peek_char_does_not_advance_file_port() {
-    let dir = std::env::temp_dir().join("mae_test_peek_file");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_peek_file");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("peek.txt");
     std::fs::write(&path, "xy").unwrap();
@@ -8051,7 +8100,8 @@ fn s6_13_peek_char_does_not_advance_file_port() {
 
 #[test]
 fn s6_13_char_ready_on_file_port() {
-    let dir = std::env::temp_dir().join("mae_test_charready");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_charready");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("ready.txt");
     std::fs::write(&path, "a").unwrap();
@@ -8075,7 +8125,8 @@ fn s6_13_char_ready_on_file_port() {
 
 #[test]
 fn s6_13_read_string_from_file_port() {
-    let dir = std::env::temp_dir().join("mae_test_readstring");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_readstring");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("readstr.txt");
     std::fs::write(&path, "hello world").unwrap();
@@ -9307,7 +9358,8 @@ fn audit_stdin_char_ready() {
     // char-ready? on empty string port → #f (no data available)
     is_false("(char-ready? (open-input-string \"\"))");
     // char-ready? on file port → #t (regular files never block per POSIX)
-    let tmp = std::env::temp_dir().join("mae_char_ready_test.txt");
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().join("mae_char_ready_test.txt");
     std::fs::write(&tmp, "data").unwrap();
     let code = format!(
         "(let ((p (open-input-file \"{}\"))) (let ((r (char-ready? p))) (close-input-port p) r))",
@@ -9320,7 +9372,8 @@ fn audit_stdin_char_ready() {
 #[test]
 fn audit_stdin_port_redirection_read_char() {
     // call-with-input-file passes port to proc
-    let tmp = std::env::temp_dir().join("mae_stdin_test_read_char.txt");
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().join("mae_stdin_test_read_char.txt");
     std::fs::write(&tmp, "AB").unwrap();
     let code = format!(
         "(call-with-input-file \"{}\" (lambda (p) (read-char p)))",
@@ -9332,7 +9385,8 @@ fn audit_stdin_port_redirection_read_char() {
 
 #[test]
 fn audit_stdin_port_redirection_read_line() {
-    let tmp = std::env::temp_dir().join("mae_stdin_test_read_line.txt");
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().join("mae_stdin_test_read_line.txt");
     std::fs::write(&tmp, "hello world\nsecond line\n").unwrap();
     let code = format!(
         "(call-with-input-file \"{}\" (lambda (p) (read-line p)))",
@@ -9345,7 +9399,8 @@ fn audit_stdin_port_redirection_read_line() {
 #[test]
 fn audit_stdin_port_redirection_read() {
     // with-input-from-file redirects current-input-port (thunk, no args)
-    let tmp = std::env::temp_dir().join("mae_stdin_test_read.txt");
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().join("mae_stdin_test_read.txt");
     std::fs::write(&tmp, "(+ 1 2)").unwrap();
     let code = format!(
         "(with-input-from-file \"{}\" (lambda () (eval (read))))",
@@ -9703,7 +9758,8 @@ fn coverage_call_with_port_closes() {
 // --- call-with-output-file ---
 #[test]
 fn coverage_call_with_output_file() {
-    let tmp = std::env::temp_dir().join("mae_test_call_with_output.txt");
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().join("mae_test_call_with_output.txt");
     let code = format!(
         "(call-with-output-file \"{}\" (lambda (p) (write-string \"hello\" p)))",
         tmp.display()
@@ -9717,7 +9773,8 @@ fn coverage_call_with_output_file() {
 // --- with-output-to-file ---
 #[test]
 fn coverage_with_output_to_file() {
-    let tmp = std::env::temp_dir().join("mae_test_with_output_to.txt");
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().join("mae_test_with_output_to.txt");
     let code = format!(
         "(with-output-to-file \"{}\" (lambda () (display \"world\")))",
         tmp.display()
@@ -10075,7 +10132,8 @@ fn coverage_command_line() {
 // --- binary port operations ---
 #[test]
 fn coverage_open_binary_files() {
-    let tmp = std::env::temp_dir().join("mae_test_binary_io.bin");
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().join("mae_test_binary_io.bin");
     let write_code = format!(
         "(let ((p (open-binary-output-file \"{}\")))
            (write-u8 255 p)
@@ -10990,7 +11048,8 @@ fn branch_newline_to_port() {
 fn branch_file_exists() {
     is_false("(file-exists? \"/nonexistent/path/12345\")");
     // Create temp file, check, delete
-    let tmp = std::env::temp_dir().join("mae_file_exists_test.txt");
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().join("mae_file_exists_test.txt");
     std::fs::write(&tmp, "x").unwrap();
     let code = format!("(file-exists? \"{}\")", tmp.display());
     is_true(&code);
@@ -10999,7 +11058,8 @@ fn branch_file_exists() {
 
 #[test]
 fn branch_delete_file() {
-    let tmp = std::env::temp_dir().join("mae_delete_file_test.txt");
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp = tmp_guard.path().join("mae_delete_file_test.txt");
     std::fs::write(&tmp, "x").unwrap();
     let code = format!("(delete-file \"{}\")", tmp.display());
     eval(&code);
@@ -11232,7 +11292,14 @@ fn branch_read_line_no_trailing_newline() {
 #[test]
 fn branch_read_line_file_no_newline() {
     use std::io::Write;
-    let path = "/tmp/mae_test_readline_no_nl.txt";
+    let path_guard = tempfile::tempdir().unwrap();
+    let path_owned = path_guard
+        .path()
+        .join("mae_test_readline_no_nl.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let path = path_owned.as_str();
     let mut f = std::fs::File::create(path).unwrap();
     write!(f, "no newline here").unwrap();
     drop(f);
@@ -11247,7 +11314,14 @@ fn branch_read_line_file_no_newline() {
 #[test]
 fn branch_read_binary_file_port() {
     use std::io::Write;
-    let path = "/tmp/mae_test_read_binary.bin";
+    let path_guard = tempfile::tempdir().unwrap();
+    let path_owned = path_guard
+        .path()
+        .join("mae_test_read_binary.bin")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let path = path_owned.as_str();
     let mut f = std::fs::File::create(path).unwrap();
     f.write_all(b"\x00\x01\x02").unwrap();
     drop(f);
@@ -11359,7 +11433,14 @@ fn branch_write_to_bytevector_output_port() {
 #[test]
 fn branch_char_ready_file_port() {
     use std::io::Write;
-    let path = "/tmp/mae_test_char_ready.txt";
+    let path_guard = tempfile::tempdir().unwrap();
+    let path_owned = path_guard
+        .path()
+        .join("mae_test_char_ready.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let path = path_owned.as_str();
     let mut f = std::fs::File::create(path).unwrap();
     write!(f, "abc").unwrap();
     drop(f);
@@ -12348,7 +12429,14 @@ fn branch_display_vs_write_string() {
 #[test]
 fn branch_file_io_roundtrip() {
     use std::fs;
-    let path = "/tmp/mae_test_io_roundtrip.txt";
+    let path_guard = tempfile::tempdir().unwrap();
+    let path_owned = path_guard
+        .path()
+        .join("mae_test_io_roundtrip.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let path = path_owned.as_str();
     eval(&format!(
         "(let ((p (open-output-file \"{path}\")))
            (write-string \"hello world\" p)
@@ -12369,7 +12457,14 @@ fn branch_file_io_roundtrip() {
 #[test]
 fn branch_binary_file_io() {
     use std::fs;
-    let path = "/tmp/mae_test_binary_io.bin";
+    let path_guard = tempfile::tempdir().unwrap();
+    let path_owned = path_guard
+        .path()
+        .join("mae_test_binary_io.bin")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let path = path_owned.as_str();
     eval(&format!(
         "(let ((p (open-binary-output-file \"{path}\")))
            (write-bytevector #u8(1 2 3 4 5) p)
@@ -12390,7 +12485,14 @@ fn branch_binary_file_io() {
 #[test]
 fn branch_read_char_file_port() {
     use std::io::Write;
-    let path = "/tmp/mae_test_readchar_file.txt";
+    let path_guard = tempfile::tempdir().unwrap();
+    let path_owned = path_guard
+        .path()
+        .join("mae_test_readchar_file.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let path = path_owned.as_str();
     let mut f = std::fs::File::create(path).unwrap();
     write!(f, "AB").unwrap();
     drop(f);
@@ -12408,7 +12510,14 @@ fn branch_read_char_file_port() {
 #[test]
 fn branch_peek_char_file_port() {
     use std::io::Write;
-    let path = "/tmp/mae_test_peekchar_file.txt";
+    let path_guard = tempfile::tempdir().unwrap();
+    let path_owned = path_guard
+        .path()
+        .join("mae_test_peekchar_file.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let path = path_owned.as_str();
     let mut f = std::fs::File::create(path).unwrap();
     write!(f, "XY").unwrap();
     drop(f);
@@ -12427,7 +12536,14 @@ fn branch_peek_char_file_port() {
 #[test]
 fn branch_read_from_file_port() {
     use std::io::Write;
-    let path = "/tmp/mae_test_read_sexp.scm";
+    let path_guard = tempfile::tempdir().unwrap();
+    let path_owned = path_guard
+        .path()
+        .join("mae_test_read_sexp.scm")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let path = path_owned.as_str();
     let mut f = std::fs::File::create(path).unwrap();
     write!(f, "(+ 1 2)").unwrap();
     drop(f);

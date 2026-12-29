@@ -770,7 +770,14 @@ fn write_bytevector_to_port() {
 
 #[test]
 fn file_write_and_read_back() {
-    let tmp = "/tmp/mae-scheme-io-test-rw.txt";
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp_owned = tmp_guard
+        .path()
+        .join("mae-scheme-io-test-rw.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let tmp = tmp_owned.as_str();
     eval(&format!(
         "(let ((p (open-output-file \"{tmp}\")))
            (write-string \"hello world\" p)
@@ -790,7 +797,14 @@ fn file_write_and_read_back() {
 
 #[test]
 fn file_read_char_by_char() {
-    let tmp = "/tmp/mae-scheme-io-test-chars.txt";
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp_owned = tmp_guard
+        .path()
+        .join("mae-scheme-io-test-chars.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let tmp = tmp_owned.as_str();
     std::fs::write(tmp, "ABC").unwrap();
     assert_eq!(
         eval_str(&format!(
@@ -808,7 +822,14 @@ fn file_read_char_by_char() {
 
 #[test]
 fn file_write_char_by_char() {
-    let tmp = "/tmp/mae-scheme-io-test-wchars.txt";
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp_owned = tmp_guard
+        .path()
+        .join("mae-scheme-io-test-wchars.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let tmp = tmp_owned.as_str();
     eval(&format!(
         "(let ((p (open-output-file \"{tmp}\")))
            (write-char #\\X p)
@@ -822,14 +843,28 @@ fn file_write_char_by_char() {
 
 #[test]
 fn file_port_predicates() {
-    let tmp = "/tmp/mae-scheme-io-test-pred.txt";
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp_owned = tmp_guard
+        .path()
+        .join("mae-scheme-io-test-pred.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let tmp = tmp_owned.as_str();
     std::fs::write(tmp, "test").unwrap();
 
     is_true(&format!("(input-port? (open-input-file \"{tmp}\"))"));
     is_true(&format!("(port? (open-input-file \"{tmp}\"))"));
     is_false(&format!("(output-port? (open-input-file \"{tmp}\"))"));
 
-    let tmp2 = "/tmp/mae-scheme-io-test-pred2.txt";
+    let tmp2_guard = tempfile::tempdir().unwrap();
+    let tmp2_owned = tmp2_guard
+        .path()
+        .join("mae-scheme-io-test-pred2.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let tmp2 = tmp2_owned.as_str();
     is_true(&format!("(output-port? (open-output-file \"{tmp2}\"))"));
     is_false(&format!("(input-port? (open-output-file \"{tmp2}\"))"));
 
@@ -848,7 +883,14 @@ fn file_nonexistent_errors() {
 
 #[test]
 fn file_exists_predicate() {
-    let tmp = "/tmp/mae-scheme-io-test-exists.txt";
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp_owned = tmp_guard
+        .path()
+        .join("mae-scheme-io-test-exists.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let tmp = tmp_owned.as_str();
     std::fs::write(tmp, "exists").unwrap();
     is_true(&format!("(file-exists? \"{tmp}\")"));
     is_false("(file-exists? \"/tmp/mae-scheme-nonexistent-file-abc.txt\")");
@@ -857,7 +899,14 @@ fn file_exists_predicate() {
 
 #[test]
 fn file_delete() {
-    let tmp = "/tmp/mae-scheme-io-test-delete.txt";
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp_owned = tmp_guard
+        .path()
+        .join("mae-scheme-io-test-delete.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let tmp = tmp_owned.as_str();
     std::fs::write(tmp, "delete me").unwrap();
     assert!(std::path::Path::new(tmp).exists());
     eval(&format!("(delete-file \"{tmp}\")"));
@@ -870,7 +919,14 @@ fn file_delete() {
 
 #[test]
 fn with_output_to_file_basic() {
-    let tmp = "/tmp/mae-scheme-io-test-with-output.txt";
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp_owned = tmp_guard
+        .path()
+        .join("mae-scheme-io-test-with-output.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let tmp = tmp_owned.as_str();
     eval(&format!(
         "(with-output-to-file \"{tmp}\" (lambda () \"result\"))"
     ));
@@ -1102,7 +1158,14 @@ fn flush_output_port_no_error() {
 
 #[test]
 fn load_evaluates_file() {
-    let tmp = "/tmp/mae-scheme-io-test-load.txt";
+    let tmp_guard = tempfile::tempdir().unwrap();
+    let tmp_owned = tmp_guard
+        .path()
+        .join("mae-scheme-io-test-load.txt")
+        .to_str()
+        .unwrap()
+        .replace('\\', "/");
+    let tmp = tmp_owned.as_str();
     std::fs::write(tmp, "(define load-test-var 42)").unwrap();
     // Top-level load evaluates file in interaction environment
     let mut vm = Vm::new();

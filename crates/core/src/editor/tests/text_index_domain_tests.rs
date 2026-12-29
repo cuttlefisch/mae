@@ -37,6 +37,20 @@ fn corpus() -> Vec<(&'static str, &'static str)> {
     ]
 }
 
+/// `super::editor_with_text` without the built-in KB, which these tests never
+/// read: seeding it dominates a debug build, and the sweeps here build an
+/// editor per text and cursor position.
+fn editor_with_text(text: &str) -> Editor {
+    let mut editor = Editor::with_kb(Default::default());
+    for ch in text.chars() {
+        let win = editor.window_mgr.focused_window_mut();
+        editor.buffers[0].insert_char(win, ch);
+    }
+    editor.window_mgr.focused_window_mut().cursor_row = 0;
+    editor.window_mgr.focused_window_mut().cursor_col = 0;
+    editor
+}
+
 /// Byte offsets of every grapheme-cluster boundary in `s`, including `s.len()`.
 fn cluster_boundaries(s: &str) -> Vec<usize> {
     let mut out = vec![];

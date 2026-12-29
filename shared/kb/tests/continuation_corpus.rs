@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-fn org_files() -> Vec<PathBuf> {
+fn org_files(scratch: &Path) -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut out = Vec::new();
     for dir in ["kb/tests/fixtures", "org/tests"] {
@@ -17,14 +17,12 @@ fn org_files() -> Vec<PathBuf> {
             }
         }
     }
-    out.extend(shapes());
+    out.extend(shapes(scratch));
     out
 }
 
 /// The shapes measured on real KBs, written out where every run sees them.
-fn shapes() -> Vec<PathBuf> {
-    let dir = std::env::temp_dir().join(format!("mae-kb-continuation-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+fn shapes(dir: &Path) -> Vec<PathBuf> {
     let files = [
         // a plain heading after an ID'd child
         ":PROPERTIES:\n:ID: f1\n:END:\n#+title: F\n\nintro [[id:x1][x]]\n* Child\n:PROPERTIES:\n:ID: c1\n:END:\nchild\n* Plain\nafter the child [[id:x2][y]]\n",
@@ -58,7 +56,8 @@ fn within(spans: &[mae_org::Span], at: &mae_org::Span) -> bool {
 #[test]
 fn stored_edges_are_the_links_mae_org_attributes_to_the_body_and_continuation() {
     let mut checked = 0;
-    for path in org_files() {
+    let scratch = tempfile::tempdir().unwrap();
+    for path in org_files(scratch.path()) {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
@@ -105,7 +104,8 @@ fn stored_edges_are_the_links_mae_org_attributes_to_the_body_and_continuation() 
 #[test]
 fn a_node_stores_exactly_its_body_and_continuation() {
     let mut checked = 0;
-    for path in org_files() {
+    let scratch = tempfile::tempdir().unwrap();
+    for path in org_files(scratch.path()) {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
@@ -157,7 +157,8 @@ fn a_node_stores_exactly_its_body_and_continuation() {
 /// The measured shapes: the text after a nested node is its parent's.
 #[test]
 fn the_measured_shapes_leave_no_text_in_no_node() {
-    for path in shapes() {
+    let scratch = tempfile::tempdir().unwrap();
+    for path in shapes(scratch.path()) {
         let text = std::fs::read_to_string(&path).unwrap();
         let nodes = mae_kb::org_ingest::parse_file(&text).nodes;
         for needle in [

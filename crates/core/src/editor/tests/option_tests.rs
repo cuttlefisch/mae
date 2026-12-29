@@ -182,7 +182,8 @@ fn open_link_at_cursor_detects_url() {
 fn handle_link_click_navigates_to_line() {
     let mut editor = Editor::new();
     // Create a temp file
-    let dir = std::env::temp_dir().join("mae_test_link_click");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_link_click");
     let _ = std::fs::create_dir_all(&dir);
     let file = dir.join("test.txt");
     std::fs::write(&file, "line1\nline2\nline3\nline4\nline5\n").unwrap();
@@ -272,7 +273,8 @@ fn handle_link_click_relative_file_link_unaffected_by_kb_routing() {
     // Regression guard: a genuine (non-KB) relative file link must still go
     // through the ordinary file-open path, not get swallowed by the new
     // KB-aware branch.
-    let dir = std::env::temp_dir().join("mae_test_non_kb_link");
+    let dir_guard = tempfile::tempdir().unwrap();
+    let dir = dir_guard.path().join("mae_test_non_kb_link");
     let _ = std::fs::create_dir_all(&dir);
     let file = dir.join("plan.md");
     std::fs::write(&file, "# Plan\n").unwrap();

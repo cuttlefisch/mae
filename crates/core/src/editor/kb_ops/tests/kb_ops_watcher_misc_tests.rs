@@ -286,33 +286,45 @@ fn perf_stats_kb_fields_default_zero() {
 
 #[test]
 fn kb_register_does_not_clobber_user_dirs() {
-    // Resolve real user dirs the same way the production code does.
-    let home = std::env::var("HOME").unwrap();
-    let real_config = PathBuf::from(&home).join(".config/mae/kb-registry.toml");
-    let real_data = PathBuf::from(&home).join(".local/share/mae/kb-registry.toml");
+    // Stand-in user dirs: the ambient resolution must find these, never the
+    // real ones, and a register + unregister cycle must leave them alone.
+    let _env = mae_effect_sandbox::lock_env();
+    let home = tempfile::tempdir().unwrap();
+    let config_home = home.path().join(".config");
+    let data_home = home.path().join(".local/share");
+    let user_files = [
+        config_home.join("mae/kb-registry.toml"),
+        data_home.join("mae/kb-registry.toml"),
+    ];
+    for file in &user_files {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "# the user's own\n").unwrap();
+    }
+    let saved = ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"].map(|k| (k, std::env::var_os(k)));
+    std::env::set_var("HOME", home.path());
+    std::env::set_var("XDG_CONFIG_HOME", &config_home);
+    std::env::set_var("XDG_DATA_HOME", &data_home);
 
-    // Record mtimes before
-    let config_mtime = real_config.metadata().ok().and_then(|m| m.modified().ok());
-    let data_mtime = real_data.metadata().ok().and_then(|m| m.modified().ok());
-
-    // Run a register + unregister cycle with test dirs
     let dir = create_test_org_dir();
     let mut editor = Editor::new();
     let _test_dirs = with_test_dirs(&mut editor);
     let result = editor.kb_register("IsolationTest", dir.path()).unwrap();
     editor.kb_unregister(&result.uuid);
 
-    // Verify mtimes unchanged
-    let config_mtime_after = real_config.metadata().ok().and_then(|m| m.modified().ok());
-    let data_mtime_after = real_data.metadata().ok().and_then(|m| m.modified().ok());
-    assert_eq!(
-        config_mtime, config_mtime_after,
-        "config dir kb-registry.toml was modified by test"
-    );
-    assert_eq!(
-        data_mtime, data_mtime_after,
-        "data dir kb-registry.toml was modified by test"
-    );
+    for (key, value) in saved {
+        match value {
+            Some(v) => std::env::set_var(key, v),
+            None => std::env::remove_var(key),
+        }
+    }
+    for file in &user_files {
+        assert_eq!(
+            std::fs::read_to_string(file).unwrap(),
+            "# the user's own\n",
+            "{} was modified by test",
+            file.display()
+        );
+    }
 }
 
 /// CF1 (SECURITY_REVIEW §6.3): enabling E2E MUST surface the honesty advisory at

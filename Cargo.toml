@@ -69,6 +69,16 @@ tracing = "0.1"
 [patch.crates-io]
 yrs = { git = "https://github.com/cuttlefisch/y-crdt", rev = "40a08982b4e95fe8d06c84e4df5a5713eca11c25" }
 
+# Full debuginfo was 66-69% of each daemon test binary (line tables about 6%) and
+# a worktree's target/ about 38 GB. Line tables keep file:line in backtraces.
+# Debugger session: CONTRIBUTING.md, "Debug information". Pinned by
+# tools/audit-metrics/tests/build_profile.rs.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # mae-crypto's key-backup tests derive Argon2id keys (19 MiB, two passes) on
 # every case, and unoptimised that is seconds each. Only these two crates,
 # which nothing else in the workspace uses, are optimised in dev/test builds.

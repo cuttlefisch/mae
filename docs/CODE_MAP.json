@@ -1484,6 +1484,7 @@
     "mae-shell": {
       "path": "crates/shell/src/lib.rs",
       "dependencies": [
+        "mae-effect-sandbox",
         "mae-mcp"
       ],
       "public_items": [

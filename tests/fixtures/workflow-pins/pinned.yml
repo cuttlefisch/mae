@@ -1,0 +1,10 @@
+# Accepted by scripts/check-workflow-pins.sh. Not a real workflow.
+jobs:
+  ok:
+    steps:
+      - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567 # v1.2.3
+      - name: a sub-directory action, quoted
+        uses: "owner/repo/sub@0123456789abcdef0123456789abcdef01234567"
+      - uses: ./.github/actions/setup-rust
+      - { uses: owner/repo@0123456789abcdef0123456789abcdef01234567 }
+      # uses: owner/repo@v1 in a comment is not a step

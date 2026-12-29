@@ -89,7 +89,8 @@ mod tests {
 
     #[test]
     fn validate_path_inside_sandbox() {
-        let sandbox = std::env::temp_dir().join("mae-sandbox-test-valid");
+        let sandbox_guard = tempfile::tempdir().unwrap();
+        let sandbox = sandbox_guard.path().join("mae-sandbox-test-valid");
         std::fs::create_dir_all(&sandbox).unwrap();
         let inside = sandbox.join("test.txt");
         let result = validate_write_path(inside.to_str().unwrap(), &sandbox);
@@ -99,7 +100,8 @@ mod tests {
 
     #[test]
     fn validate_path_outside_sandbox_rejected() {
-        let sandbox = std::env::temp_dir().join("mae-sandbox-test-reject");
+        let sandbox_guard = tempfile::tempdir().unwrap();
+        let sandbox = sandbox_guard.path().join("mae-sandbox-test-reject");
         std::fs::create_dir_all(&sandbox).unwrap();
         let result = validate_write_path("/etc/passwd", &sandbox);
         assert!(result.is_err());
@@ -165,7 +167,8 @@ mod tests {
 
     #[test]
     fn filter_blocks_sudo() {
-        let sandbox = std::env::temp_dir().join("mae-sandbox-test-sudo");
+        let sandbox_guard = tempfile::tempdir().unwrap();
+        let sandbox = sandbox_guard.path().join("mae-sandbox-test-sudo");
         let result = filter_shell_command("sudo rm -rf /", &sandbox);
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("blocked"));
@@ -173,7 +176,8 @@ mod tests {
 
     #[test]
     fn filter_blocks_path_traversal() {
-        let sandbox = std::env::temp_dir().join("mae-sandbox-test-dotdot");
+        let sandbox_guard = tempfile::tempdir().unwrap();
+        let sandbox = sandbox_guard.path().join("mae-sandbox-test-dotdot");
         let result = filter_shell_command("cat ../../../etc/passwd", &sandbox);
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("path traversal"));
@@ -181,14 +185,16 @@ mod tests {
 
     #[test]
     fn filter_blocks_rm_rf_slash() {
-        let sandbox = std::env::temp_dir().join("mae-sandbox-test-rmrf");
+        let sandbox_guard = tempfile::tempdir().unwrap();
+        let sandbox = sandbox_guard.path().join("mae-sandbox-test-rmrf");
         let result = filter_shell_command("rm -rf /", &sandbox);
         assert!(result.is_err());
     }
 
     #[test]
     fn filter_allows_safe_command() {
-        let sandbox = std::env::temp_dir().join("mae-sandbox-test-safe");
+        let sandbox_guard = tempfile::tempdir().unwrap();
+        let sandbox = sandbox_guard.path().join("mae-sandbox-test-safe");
         let result = filter_shell_command("echo hello", &sandbox);
         assert!(result.is_ok());
         let cmd = result.unwrap();

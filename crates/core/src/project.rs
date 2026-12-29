@@ -470,7 +470,8 @@ mod tests {
 
     #[test]
     fn detect_project_root_finds_git() {
-        let dir = std::env::temp_dir().join("mae_proj_test_git");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_proj_test_git");
         let _ = fs::create_dir_all(&dir);
         let _ = fs::create_dir(dir.join(".git"));
         assert_eq!(detect_project_root(&dir), Some(dir.clone()));
@@ -479,7 +480,8 @@ mod tests {
 
     #[test]
     fn detect_project_root_finds_cargo_toml() {
-        let dir = std::env::temp_dir().join("mae_proj_test_cargo");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_proj_test_cargo");
         let sub = dir.join("sub");
         let _ = fs::create_dir_all(&sub);
         fs::write(dir.join("Cargo.toml"), "[package]").unwrap();
@@ -489,7 +491,8 @@ mod tests {
 
     #[test]
     fn detect_project_root_project_file_wins() {
-        let dir = std::env::temp_dir().join("mae_proj_test_prio");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_proj_test_prio");
         let _ = fs::create_dir_all(&dir);
         let _ = fs::create_dir(dir.join(".git"));
         fs::write(dir.join(".project"), "name = \"test\"\n").unwrap();
@@ -538,7 +541,8 @@ link = "README.org"
 
     #[test]
     fn project_from_root_with_config() {
-        let dir = std::env::temp_dir().join("mae_proj_test_fromroot");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_proj_test_fromroot");
         let _ = fs::create_dir_all(&dir);
         fs::write(dir.join(".project"), "name = \"My Project\"\n").unwrap();
         let project = Project::from_root(dir.clone());
@@ -549,7 +553,8 @@ link = "README.org"
 
     #[test]
     fn project_from_root_without_config() {
-        let dir = std::env::temp_dir().join("mae_proj_test_noconfig");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_proj_test_noconfig");
         let _ = fs::create_dir_all(&dir);
         let project = Project::from_root(dir.clone());
         assert_eq!(project.name, "mae_proj_test_noconfig");

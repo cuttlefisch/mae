@@ -22,3 +22,7 @@ reason = "adds two cfg(test) methods that set and take the export's test hook; t
 [[exemption]]
 file = "daemon/src/doc_store.rs"
 reason = "adds an in-memory OnceLock holding [audit] groups, with its setter and getter; no row is written and no schema changes"
+
+[[exemption]]
+file = "shared/kb/src/federation.rs"
+reason = "changes only the cfg(test) module: fixed temp-dir paths become tempfile guards; production code is unchanged and no note or node is read or written differently"

@@ -355,7 +355,8 @@ mod tests {
     /// case, which behaves inconsistently when tests run as root).
     #[test]
     fn execute_open_file_on_a_directory_is_err_with_the_real_io_error() {
-        let dir = std::env::temp_dir().join("mae_test_open_file_on_directory");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_test_open_file_on_directory");
         std::fs::create_dir_all(&dir).unwrap();
         let mut editor = Editor::new();
 
@@ -388,7 +389,8 @@ mod tests {
     /// return in `open_file_hidden`), not an error.
     #[test]
     fn execute_open_file_twice_on_the_same_file_both_succeed() {
-        let dir = std::env::temp_dir().join("mae_test_open_file_twice");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_test_open_file_twice");
         std::fs::create_dir_all(&dir).unwrap();
         let file_path = dir.join("reopen.txt");
         std::fs::write(&file_path, "hello\n").unwrap();
@@ -408,7 +410,8 @@ mod tests {
     /// as `Err`, not a status-string-sniffed success.
     #[test]
     fn execute_create_file_onto_an_existing_directory_is_err() {
-        let dir = std::env::temp_dir().join("mae_test_create_file_onto_directory");
+        let dir_guard = tempfile::tempdir().unwrap();
+        let dir = dir_guard.path().join("mae_test_create_file_onto_directory");
         std::fs::create_dir_all(&dir).unwrap();
         let mut editor = Editor::new();
 

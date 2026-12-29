@@ -3485,6 +3485,7 @@ name = "mae-make"
 version = "0.14.346"
 dependencies = [
  "regex",
+ "tempfile",
 ]
 
 [[package]]
@@ -3579,6 +3580,7 @@ dependencies = [
  "regex",
  "serde_json",
  "sha2 0.11.0",
+ "tempfile",
  "tracing",
  "unicode-normalization",
 ]
@@ -3597,6 +3599,7 @@ version = "0.14.346"
 dependencies = [
  "alacritty_terminal",
  "libc",
+ "mae-effect-sandbox",
  "mae-mcp",
  "portable-pty",
  "rustix-openpty",

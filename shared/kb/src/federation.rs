@@ -2654,9 +2654,11 @@ enabled = true
     #[test]
     fn registry_register_and_find() {
         let mut reg = KbRegistry::default();
-        let tmp = std::env::temp_dir().join("mae-test-fed-1");
+        let tmp_guard = tempfile::tempdir().unwrap();
+        let tmp = tmp_guard.path().join("mae-test-fed-1");
         let _ = std::fs::create_dir_all(&tmp);
-        let data = std::env::temp_dir().join("mae-test-fed-data");
+        let data_guard = tempfile::tempdir().unwrap();
+        let data = data_guard.path().join("mae-test-fed-data");
         let _ = std::fs::create_dir_all(&data);
 
         let uuid = reg
@@ -2784,9 +2786,11 @@ enabled = true
     #[test]
     fn registry_unregister() {
         let mut reg = KbRegistry::default();
-        let tmp = std::env::temp_dir().join("mae-test-fed-2");
+        let tmp_guard = tempfile::tempdir().unwrap();
+        let tmp = tmp_guard.path().join("mae-test-fed-2");
         let _ = std::fs::create_dir_all(&tmp);
-        let data = std::env::temp_dir().join("mae-test-fed-data-2");
+        let data_guard = tempfile::tempdir().unwrap();
+        let data = data_guard.path().join("mae-test-fed-data-2");
         let _ = std::fs::create_dir_all(&data);
 
         let _ = reg.register("Test".to_string(), tmp.clone(), &data, None);
@@ -3023,7 +3027,8 @@ enabled = true
 
     #[test]
     fn import_org_dir_populates_source_file() {
-        let tmp = std::env::temp_dir().join("mae-test-source-file");
+        let tmp_guard = tempfile::tempdir().unwrap();
+        let tmp = tmp_guard.path().join("mae-test-source-file");
         let _ = std::fs::create_dir_all(&tmp);
         std::fs::write(
             tmp.join("note.org"),
@@ -3052,7 +3057,8 @@ enabled = true
 
     #[test]
     fn sentinel_roundtrip() {
-        let tmp = std::env::temp_dir().join("mae-test-sentinel");
+        let tmp_guard = tempfile::tempdir().unwrap();
+        let tmp = tmp_guard.path().join("mae-test-sentinel");
         let _ = std::fs::create_dir_all(&tmp);
         let _ = std::fs::remove_file(tmp.join("eor-instance.org"));
 
