@@ -40,6 +40,7 @@
 //! (LSP-compatible) with automatic fallback to line-based framing for
 //! backward compatibility with existing `mae-mcp-shim` clients.
 
+pub mod atomic_file;
 pub mod auth;
 pub mod broadcast;
 pub mod client;
@@ -55,6 +56,7 @@ pub mod local_ipc;
 pub mod protocol;
 pub mod ready;
 pub mod session;
+pub mod socket_owner;
 pub mod tls;
 
 use std::path::{Path, PathBuf};
@@ -242,20 +244,26 @@ impl McpServer {
     /// session and tokio task. Content-Length framing is used for responses;
     /// reads auto-detect Content-Length vs line-based framing.
     pub async fn run(self, tool_definitions: Vec<ToolInfo>) {
-        // Clean up stale socket file (Unix only -- a Windows named pipe has no
-        // filesystem entry to remove; `local_ipc::LocalListener::bind` needs no
-        // pre-cleanup step there).
-        #[cfg(unix)]
-        let _ = std::fs::remove_file(&self.socket_path);
-
-        let mut listener = match local_ipc::LocalListener::bind(&self.socket_path) {
-            Ok(l) => l,
+        match self.bind() {
+            Ok(listener) => self.serve(listener, tool_definitions).await,
             Err(e) => {
                 error!(path = %self.socket_path.display(), error = %e, "failed to bind MCP socket");
-                return;
             }
-        };
+        }
+    }
 
+    /// Claim the socket, for a caller that must know it is listening before it
+    /// advertises the path. Pass the listener to [`Self::serve`].
+    pub fn bind(&self) -> std::io::Result<local_ipc::LocalListener> {
+        local_ipc::LocalListener::bind(&self.socket_path)
+    }
+
+    /// Accept and serve clients on `listener` (the second half of [`Self::run`]).
+    pub async fn serve(
+        self,
+        mut listener: local_ipc::LocalListener,
+        tool_definitions: Vec<ToolInfo>,
+    ) {
         info!(path = %self.socket_path.display(), "MCP server listening (multi-client)");
 
         let tool_defs = Arc::new(tool_definitions);
@@ -297,7 +305,9 @@ impl Drop for McpServer {
         // Unix only -- a Windows named pipe has no filesystem entry to remove; the
         // pipe namespace is cleaned up automatically when the last handle closes.
         #[cfg(unix)]
-        let _ = std::fs::remove_file(&self.socket_path);
+        if socket_owner::is_owned_entry(&self.socket_path, socket_owner::current_uid()) {
+            let _ = std::fs::remove_file(&self.socket_path);
+        }
     }
 }
 

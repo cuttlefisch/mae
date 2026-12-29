@@ -58,6 +58,19 @@ impl KeyPress {
             shift: false,
         }
     }
+
+    /// The one form a key takes in a keymap, applied to parsed bindings and
+    /// to frontend input so the two compare equal: a character carries its
+    /// Shift in itself, and Shift+Tab is `BackTab` with no Shift flag.
+    pub fn canonical(mut self) -> Self {
+        if self.key == Key::Tab && self.shift {
+            self.key = Key::BackTab;
+        }
+        if matches!(self.key, Key::Char(_) | Key::BackTab) {
+            self.shift = false;
+        }
+        self
+    }
 }
 
 /// Result of looking up a key sequence in a keymap.
@@ -245,8 +258,15 @@ impl Keymap {
 /// - "dd" → two char keys (multi-key sequence)
 /// - "C-r" → ctrl+r
 /// - "M-x" → alt+x
+/// - "M-Left", "C-Enter", "S-Tab", "C-M-x", "C-S-Left" → modified keys
+/// - "<M-Left>" → the same keys in bracket form
 /// - "escape" → escape key
 /// - "enter", "backspace", "tab", "up", "down", "left", "right" → special keys
+///
+/// `C-` and `M-` apply to the following key name if a whole one follows,
+/// otherwise to one character ("M-Lefty" is alt+L, then "efty"). `S-` is a
+/// modifier only before a key name; before a character it is literal text,
+/// since the character itself carries the Shift ("A", not "S-a").
 pub fn parse_key_seq(s: &str) -> Vec<KeyPress> {
     let mut result = Vec::new();
     let mut chars = s.chars().peekable();
@@ -273,32 +293,17 @@ pub fn parse_key_seq(s: &str) -> Vec<KeyPress> {
             continue;
         }
 
-        // Check for modifier prefix
-        let next_two: String = chars.clone().take(2).collect();
-        if next_two == "C-" {
-            chars.next(); // C
-            chars.next(); // -
-            if let Some(ch) = chars.next() {
-                result.push(KeyPress::ctrl(ch));
+        // Modifier prefixes (C-, M-, S-)
+        let remaining: String = chars.clone().collect();
+        if let Some((kp, len)) = parse_modified(&remaining, false) {
+            for _ in 0..remaining[..len].chars().count() {
+                chars.next();
             }
-            continue;
-        }
-        if next_two == "M-" {
-            chars.next(); // M
-            chars.next(); // -
-            if let Some(ch) = chars.next() {
-                result.push(KeyPress {
-                    key: Key::Char(ch),
-                    ctrl: false,
-                    alt: true,
-                    shift: false,
-                });
-            }
+            result.push(kp);
             continue;
         }
 
         // Check for named keys
-        let remaining: String = chars.clone().collect();
         let lower = remaining.to_lowercase();
         if let Some((key, len)) = match_named_key(&lower) {
             result.push(KeyPress::special(key));
@@ -331,37 +336,36 @@ pub fn parse_key_seq_spaced(s: &str) -> Vec<KeyPress> {
 /// Plain printable chars (except `<` and space) map to themselves.
 /// Everything else uses `<Token>` notation.
 pub fn serialize_keypress(kp: &KeyPress) -> String {
-    match (&kp.key, kp.ctrl, kp.alt) {
-        (Key::Char(ch), false, false) if *ch == ' ' => "<Space>".to_string(),
-        (Key::Char(ch), false, false) if *ch == '<' => "<lt>".to_string(),
-        (Key::Char(ch), false, false) => ch.to_string(),
-        (Key::Char(ch), true, false) => format!("<C-{}>", ch),
-        (Key::Char(ch), false, true) => format!("<M-{}>", ch),
-        (Key::Char(ch), true, true) => format!("<C-M-{}>", ch),
-        (Key::Escape, false, false) => "<Esc>".to_string(),
-        (Key::Enter, false, false) => "<CR>".to_string(),
-        (Key::Backspace, false, false) => "<BS>".to_string(),
-        (Key::Tab, false, false) => "<Tab>".to_string(),
-        (Key::BackTab, false, false) => "<S-Tab>".to_string(),
-        (Key::Up, false, false) => "<Up>".to_string(),
-        (Key::Down, false, false) => "<Down>".to_string(),
-        (Key::Left, false, false) => "<Left>".to_string(),
-        (Key::Right, false, false) => "<Right>".to_string(),
-        (Key::Home, false, false) => "<Home>".to_string(),
-        (Key::End, false, false) => "<End>".to_string(),
-        (Key::PageUp, false, false) => "<PageUp>".to_string(),
-        (Key::PageDown, false, false) => "<PageDown>".to_string(),
-        (Key::Delete, false, false) => "<Del>".to_string(),
-        (Key::F(n), false, false) => format!("<F{}>", n),
-        // Alt + special keys
-        (Key::Left, false, true) => "<M-Left>".to_string(),
-        (Key::Right, false, true) => "<M-Right>".to_string(),
-        (Key::Up, false, true) => "<M-Up>".to_string(),
-        (Key::Down, false, true) => "<M-Down>".to_string(),
-        // Special keys with modifiers (rare; emit as best-effort)
-        (Key::Escape, true, _) => "<C-Esc>".to_string(),
-        _ => String::new(),
-    }
+    let modified = kp.ctrl || kp.alt;
+    let name = match kp.key {
+        Key::Char(' ') => "Space".to_string(),
+        Key::Char('<') if !modified => "lt".to_string(),
+        Key::Char(ch) if !modified => return ch.to_string(),
+        Key::Char(ch) => ch.to_string(),
+        Key::Escape => "Esc".to_string(),
+        Key::Enter => "CR".to_string(),
+        Key::Backspace => "BS".to_string(),
+        Key::Tab | Key::BackTab => "Tab".to_string(),
+        Key::Up => "Up".to_string(),
+        Key::Down => "Down".to_string(),
+        Key::Left => "Left".to_string(),
+        Key::Right => "Right".to_string(),
+        Key::Home => "Home".to_string(),
+        Key::End => "End".to_string(),
+        Key::PageUp => "PageUp".to_string(),
+        Key::PageDown => "PageDown".to_string(),
+        Key::Delete => "Del".to_string(),
+        Key::F(n) => format!("F{n}"),
+    };
+    let shift = match kp.key {
+        Key::Char(_) => false,
+        Key::BackTab => true,
+        _ => kp.shift,
+    };
+    let c = if kp.ctrl { "C-" } else { "" };
+    let m = if kp.alt { "M-" } else { "" };
+    let s = if shift { "S-" } else { "" };
+    format!("<{c}{m}{s}{name}>")
 }
 
 /// Serialize a key sequence (macro body) to a compact string.
@@ -423,78 +427,106 @@ pub fn deserialize_macro(s: &str) -> Vec<KeyPress> {
     result
 }
 
-fn parse_macro_token(token: &str) -> Option<KeyPress> {
-    let lower = token.to_lowercase();
+/// Parse a modified key at the start of `s`: one or more of `C-`, `M-`, `S-`
+/// followed by a key. Returns the key and the number of bytes consumed, or
+/// `None` if `s` does not start with a modified key.
+///
+/// With `bracket`, `s` is the inside of a `<...>` token: prefixes are
+/// case-insensitive and the key must be the whole of the rest.
+fn parse_modified(s: &str, bracket: bool) -> Option<(KeyPress, usize)> {
+    parse_modified_with(s, bracket, true).or_else(|| parse_modified_with(s, bracket, false))
+}
 
-    // Modifier prefixes: C-M-, M-C-, C-, M-
-    if let Some(rest) = lower
-        .strip_prefix("c-m-")
-        .or_else(|| lower.strip_prefix("m-c-"))
-    {
-        let ch = rest.chars().next()?;
-        return Some(KeyPress {
-            key: Key::Char(ch),
-            ctrl: true,
-            alt: true,
-            shift: false,
-        });
-    }
-    if let Some(rest) = lower.strip_prefix("c-") {
-        let ch = rest.chars().next()?;
-        return Some(KeyPress {
-            key: Key::Char(ch),
-            ctrl: true,
-            alt: false,
-            shift: false,
-        });
-    }
-    if let Some(rest) = lower.strip_prefix("m-") {
-        // M-{special key}: M-Left, M-Right, M-Up, M-Down, etc.
-        if let Some((key, _)) = match_named_key(rest) {
-            return Some(KeyPress {
-                key,
-                ctrl: false,
-                alt: true,
-                shift: false,
-            });
+fn parse_modified_with(s: &str, bracket: bool, allow_shift: bool) -> Option<(KeyPress, usize)> {
+    let (mut ctrl, mut alt, mut shift) = (false, false, false);
+    let mut rest = s;
+    // A prefix counts only if something follows it ("C-M-" is ctrl+M, "-").
+    while rest.len() > 2 && rest.as_bytes()[1] == b'-' {
+        let mut letter = rest.as_bytes()[0] as char;
+        if bracket {
+            letter = letter.to_ascii_uppercase();
         }
-        let ch = rest.chars().next()?;
-        return Some(KeyPress {
-            key: Key::Char(ch),
-            ctrl: false,
-            alt: true,
-            shift: false,
-        });
+        match letter {
+            'C' => ctrl = true,
+            'M' => alt = true,
+            'S' if allow_shift => shift = true,
+            _ => break,
+        }
+        rest = &rest[2..];
+    }
+    if !(ctrl || alt || shift) {
+        return None;
     }
 
-    // Named specials (case-insensitive)
-    match lower.as_str() {
-        "esc" | "escape" => Some(KeyPress::special(Key::Escape)),
-        "cr" | "enter" | "return" => Some(KeyPress::special(Key::Enter)),
-        "bs" | "backspace" => Some(KeyPress::special(Key::Backspace)),
-        "tab" => Some(KeyPress::special(Key::Tab)),
-        "s-tab" | "backtab" => Some(KeyPress::special(Key::BackTab)),
-        "up" => Some(KeyPress::special(Key::Up)),
-        "down" => Some(KeyPress::special(Key::Down)),
-        "left" => Some(KeyPress::special(Key::Left)),
-        "right" => Some(KeyPress::special(Key::Right)),
-        "home" => Some(KeyPress::special(Key::Home)),
-        "end" => Some(KeyPress::special(Key::End)),
-        "pageup" => Some(KeyPress::special(Key::PageUp)),
-        "pagedown" => Some(KeyPress::special(Key::PageDown)),
-        "del" | "delete" => Some(KeyPress::special(Key::Delete)),
-        "space" => Some(KeyPress::char(' ')),
-        "lt" => Some(KeyPress::char('<')),
-        _ => {
-            // F-keys: "f1", "f12"
-            if let Some(n_str) = lower.strip_prefix('f') {
-                if let Ok(n) = n_str.parse::<u8>() {
-                    return Some(KeyPress::special(Key::F(n)));
-                }
+    let lower = rest.to_ascii_lowercase();
+    let named = if bracket {
+        named_token(&lower).map(|key| (key, rest.len()))
+    } else {
+        match_named_key(&lower).or_else(|| {
+            [("space", Key::Char(' ')), ("return", Key::Enter)]
+                .into_iter()
+                .find(|(name, _)| lower == *name)
+                .map(|(name, key)| (key, name.len()))
+        })
+    };
+    let (key, len) = match named {
+        Some(found) => found,
+        None => {
+            let ch = rest.chars().next()?;
+            if bracket && ch.len_utf8() != rest.len() {
+                return None;
             }
-            None
+            // `<C-X>` means C-x: neither frontend produces ctrl+uppercase.
+            let ch = if bracket && ctrl {
+                ch.to_ascii_lowercase()
+            } else {
+                ch
+            };
+            (Key::Char(ch), rest.chars().next()?.len_utf8())
         }
+    };
+    // Shift on a character is part of the character, not a modifier.
+    if shift && matches!(key, Key::Char(_)) {
+        return None;
     }
+    let kp = KeyPress {
+        key,
+        ctrl,
+        alt,
+        shift,
+    };
+    Some((kp.canonical(), s.len() - rest.len() + len))
+}
+
+/// The key named by a whole bracket token, without modifiers.
+fn named_token(lower: &str) -> Option<Key> {
+    Some(match lower {
+        "esc" | "escape" => Key::Escape,
+        "cr" | "enter" | "return" => Key::Enter,
+        "bs" | "backspace" => Key::Backspace,
+        "tab" => Key::Tab,
+        "backtab" => Key::BackTab,
+        "up" => Key::Up,
+        "down" => Key::Down,
+        "left" => Key::Left,
+        "right" => Key::Right,
+        "home" => Key::Home,
+        "end" => Key::End,
+        "pageup" => Key::PageUp,
+        "pagedown" => Key::PageDown,
+        "del" | "delete" => Key::Delete,
+        "space" | "spc" => Key::Char(' '),
+        "lt" => Key::Char('<'),
+        // F-keys: "f1", "f12"
+        _ => Key::F(lower.strip_prefix('f')?.parse().ok()?),
+    })
+}
+
+fn parse_macro_token(token: &str) -> Option<KeyPress> {
+    if let Some((kp, _)) = parse_modified(token, true) {
+        return Some(kp);
+    }
+    named_token(&token.to_ascii_lowercase()).map(KeyPress::special)
 }
 
 fn match_named_key(s: &str) -> Option<(Key, usize)> {
@@ -1148,5 +1180,147 @@ mod tests {
         let keys = parse_key_seq("<lt>");
         assert_eq!(keys.len(), 1);
         assert_eq!(keys[0], KeyPress::char('<'));
+    }
+
+    // --- Named keys under modifiers (#570) ---
+
+    /// Every non-character key, with the bare spelling `define-key` accepts.
+    fn named_keys() -> Vec<(Key, &'static str)> {
+        let mut keys = vec![
+            (Key::Escape, "Escape"),
+            (Key::Enter, "Enter"),
+            (Key::Backspace, "Backspace"),
+            (Key::Tab, "Tab"),
+            (Key::BackTab, "BackTab"),
+            (Key::Up, "Up"),
+            (Key::Down, "Down"),
+            (Key::Left, "Left"),
+            (Key::Right, "Right"),
+            (Key::Home, "Home"),
+            (Key::End, "End"),
+            (Key::PageUp, "PageUp"),
+            (Key::PageDown, "PageDown"),
+            (Key::Delete, "Delete"),
+        ];
+        for (n, name) in ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10"]
+            .iter()
+            .enumerate()
+        {
+            keys.push((Key::F(n as u8 + 1), name));
+        }
+        keys.push((Key::F(11), "F11"));
+        keys.push((Key::F(12), "F12"));
+        keys
+    }
+
+    /// What a modifier set on a named key means: Shift+Tab is `BackTab`, and
+    /// `BackTab` carries its Shift in the key itself.
+    fn expected(key: &Key, ctrl: bool, alt: bool, shift: bool) -> KeyPress {
+        let backtab = *key == Key::BackTab || (*key == Key::Tab && shift);
+        KeyPress {
+            key: if backtab { Key::BackTab } else { key.clone() },
+            ctrl,
+            alt,
+            shift: shift && !backtab,
+        }
+    }
+
+    #[test]
+    fn named_keys_parse_under_every_modifier_combination() {
+        for (key, name) in named_keys() {
+            for bits in 0..8u8 {
+                let (ctrl, alt, shift) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
+                let want = expected(&key, ctrl, alt, shift);
+                let mut mods = String::new();
+                for (on, m) in [(ctrl, "C-"), (alt, "M-"), (shift, "S-")] {
+                    if on {
+                        mods.push_str(m);
+                    }
+                }
+                let bare = format!("{mods}{name}");
+                assert_eq!(parse_key_seq(&bare), vec![want.clone()], "{bare}");
+                let bracket = format!("<{bare}>");
+                assert_eq!(parse_key_seq(&bracket), vec![want.clone()], "{bracket}");
+                // In a sequence, the keys around it are unaffected.
+                let spaced = format!("g {bare} S M");
+                assert_eq!(
+                    parse_key_seq_spaced(&spaced),
+                    vec![
+                        KeyPress::char('g'),
+                        want.clone(),
+                        KeyPress::char('S'),
+                        KeyPress::char('M')
+                    ],
+                    "{spaced}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn serialize_parse_round_trip() {
+        let mut keys = named_keys();
+        for c in ['a', 'x', 'z', '1', '-', '/', '\\', '<', ' ', 'é'] {
+            keys.push((Key::Char(c), ""));
+        }
+        for c in ['Q', 'S', 'M'] {
+            keys.push((Key::Char(c), "upper"));
+        }
+        for (key, tag) in keys {
+            for bits in 0..8u8 {
+                let (ctrl, alt, mut shift) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
+                // A character carries its Shift in itself; Ctrl+uppercase is
+                // never produced by either frontend.
+                if matches!(key, Key::Char(_)) {
+                    shift = false;
+                    if ctrl && tag == "upper" {
+                        continue;
+                    }
+                }
+                let kp = expected(&key, ctrl, alt, shift);
+                let s = serialize_keypress(&kp);
+                assert_eq!(parse_key_seq(&s), vec![kp.clone()], "parse {s:?} of {kp:?}");
+                assert_eq!(deserialize_macro(&s), vec![kp.clone()], "macro {s:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_names_under_a_modifier_are_not_mapped_to_a_named_key() {
+        let chars = |s: &str| s.chars().map(KeyPress::char).collect::<Vec<_>>();
+        // Bare form: the modifier takes one character, the rest are plain keys.
+        for (input, first, rest) in [
+            ("M-Lefty", 'L', "efty"),
+            ("M-Entr", 'E', "ntr"),
+            ("M-xy", 'x', "y"),
+        ] {
+            let mut want = vec![KeyPress {
+                key: Key::Char(first),
+                ctrl: false,
+                alt: true,
+                shift: false,
+            }];
+            want.extend(chars(rest));
+            assert_eq!(parse_key_seq(input), want, "{input}");
+        }
+        // Shift applies only to named keys; otherwise "S-" stays literal.
+        assert_eq!(parse_key_seq("S-a"), chars("S-a"));
+        assert_eq!(parse_key_seq("S-Lefty"), chars("S-Lefty"));
+        let mut want = vec![KeyPress::ctrl('S')];
+        want.extend(chars("-x"));
+        assert_eq!(parse_key_seq("C-S-x"), want);
+        assert_eq!(parse_key_seq("S"), chars("S"));
+        assert_eq!(parse_key_seq_spaced("g M"), chars("gM"));
+        // Bracket form: an unknown token is not a key at all. In a binding
+        // string its `<` stays literal and no named key comes out of it.
+        for token in ["<M-Lefty>", "<S-a>", "<C-xyz>"] {
+            assert_eq!(deserialize_macro(token), vec![], "{token}");
+            let keys = parse_key_seq(token);
+            assert_eq!(keys[0], KeyPress::char('<'), "{token}");
+            assert!(
+                keys.iter().all(|k| matches!(k.key, Key::Char(_))),
+                "{token}: {keys:?}"
+            );
+        }
     }
 }

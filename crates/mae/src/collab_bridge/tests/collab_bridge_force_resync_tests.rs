@@ -144,3 +144,87 @@ fn compute_client_id_never_repeats_for_the_same_buffer_index() {
         assert_ne!(id, 1);
     }
 }
+
+/// A full-state load is a whole-text replacement like a reload: state holding
+/// offsets into the old text is dropped.
+#[test]
+fn a_resync_drops_state_that_refers_to_the_old_text() {
+    let mut editor = Editor::new();
+    let state =
+        |text: &str, client| mae_sync::text::TextSync::with_client_id(text, client).encode_state();
+    handle_collab_event(
+        &mut editor,
+        CollabEvent::BufferJoined {
+            doc_id: "notes.txt".to_string(),
+            state_bytes: state("a long line of the old text\n", 1),
+        },
+    );
+    editor.vi.syntax_selection_stack.push((0, 20));
+    handle_collab_event(
+        &mut editor,
+        CollabEvent::BufferResynced {
+            doc_id: "notes.txt".to_string(),
+            state_bytes: state("new\n", 2),
+        },
+    );
+    let idx = editor.find_buffer_by_name("notes.txt").unwrap();
+    assert_eq!(editor.buffers[idx].text(), "new\n");
+    assert!(editor.vi.syntax_selection_stack.is_empty());
+}
+
+fn state_of(text: &str, client: u64) -> Vec<u8> {
+    mae_sync::text::TextSync::with_client_id(text, client).encode_state()
+}
+
+fn join(editor: &mut Editor, state_bytes: Vec<u8>) -> usize {
+    handle_collab_event(
+        editor,
+        CollabEvent::BufferJoined {
+            doc_id: "notes.txt".to_string(),
+            state_bytes,
+        },
+    );
+    editor.find_buffer_by_name("notes.txt").unwrap()
+}
+
+/// A block insert under way when the whole text is replaced is not replayed
+/// onto the rows of the new text.
+#[test]
+fn a_resync_drops_a_pending_block_insert() {
+    let mut editor = Editor::new();
+    let idx = join(&mut editor, state_of("aaaa\nbbbb\ncccc\n", 1));
+    editor.switch_to_buffer(idx);
+    editor.dispatch_builtin("enter-visual-block");
+    editor.window_mgr.focused_window_mut().cursor_row = 2;
+    editor.dispatch_builtin("block-visual-insert");
+    assert!(editor.vi.pending_block_insert.is_some());
+    handle_collab_event(
+        &mut editor,
+        CollabEvent::BufferResynced {
+            doc_id: "notes.txt".to_string(),
+            state_bytes: state_of("111111\n222222\n333333\n", 2),
+        },
+    );
+    editor.reconcile_insert_groups();
+    let win = editor.window_mgr.focused_window_mut();
+    editor.buffers[idx].insert_char(win, 'Y');
+    editor.dispatch_builtin("enter-normal-mode");
+    assert_eq!(editor.buffers[idx].text(), "Y111111\n222222\n333333\n");
+}
+
+/// A join that merges into a shared buffer replaces its text too.
+#[test]
+fn a_merged_join_state_drops_folds_narrowing_and_the_text_epoch() {
+    let mut editor = Editor::new();
+    let mut remote = mae_sync::text::TextSync::with_client_id("a\nb\nc\nd\ne\n", 1);
+    let idx = join(&mut editor, remote.encode_state());
+    editor.buffers[idx].folded_ranges.push((1, 3));
+    editor.buffers[idx].narrow_to(1, 4);
+    let epoch = editor.buffers[idx].text_epoch();
+    remote.delete(0, 8);
+    assert_eq!(join(&mut editor, remote.encode_state()), idx);
+    assert_eq!(editor.buffers[idx].text(), "e\n");
+    assert!(editor.buffers[idx].folded_ranges.is_empty());
+    assert_eq!(editor.buffers[idx].narrowed_range, None);
+    assert_ne!(editor.buffers[idx].text_epoch(), epoch);
+}

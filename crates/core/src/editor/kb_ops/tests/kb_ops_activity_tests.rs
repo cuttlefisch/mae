@@ -248,3 +248,29 @@ fn a_corrupt_activity_table_degrades_instead_of_failing() {
         "a corrupt table must load as empty rather than panicking or half-loading"
     );
 }
+
+/// #577: an activity table linked in from elsewhere stays linked when saved.
+#[cfg(unix)]
+#[test]
+fn saving_the_activity_table_keeps_a_symlink() {
+    let mut editor = Editor::new();
+    let tmp = with_test_dirs(&mut editor);
+    let data = tmp.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let kept = tmp.path().join("kept.json");
+    let link = data.join("kb-activity.json");
+    std::os::unix::fs::symlink(&kept, &link).unwrap();
+
+    editor.kb_record_access("a");
+    editor.kb_save_activity();
+
+    assert!(std::fs::symlink_metadata(&link)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    let mut reopened = Editor::new();
+    reopened.data_dir_override = Some(data.clone());
+    reopened.kb_load_activity();
+    assert!(reopened.kb.activity.contains_key("a"));
+    assert!(std::fs::read_to_string(&kept).unwrap().contains("\"a\""));
+}

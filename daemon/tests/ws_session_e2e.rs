@@ -324,6 +324,130 @@ async fn a_paged_join_fits_a_lowered_outbound_bound() {
     );
 }
 
+/// #1010: a KB whose collection state alone is over the socket's
+/// `max_outbound_bytes`. Every page of a paged join carried the whole
+/// collection, so the first page closed the socket `1011 response_too_large`
+/// and the KB could not be joined over it at any page size. With
+/// `collection_paged` the collection comes once, in parts after the nodes, and
+/// every frame fits. A client that does not ask still gets today's join, and
+/// so still the close.
+#[tokio::test]
+async fn a_collection_over_the_outbound_bound_joins_in_parts() {
+    const CAP: usize = 16 * 1024;
+    let d = spawn(Opts {
+        max_outbound_bytes: Some(CAP),
+        ..Opts::default()
+    })
+    .await;
+    let mut alice = connect_bearer(&d, &d.token("SHA256:alice", 3600)).await;
+    let nodes: Vec<(String, String, String)> = (0..30).map(|i| node(i, 300)).collect();
+    let refs: Vec<(&str, &str, &str)> = nodes
+        .iter()
+        .map(|(i, t, b)| (i.as_str(), t.as_str(), b.as_str()))
+        .collect();
+    assert!(ok(&alice
+        .call(1, "kb/share", kb_share("kcoll", &refs))
+        .await));
+    // Long titles, listed one at a time so no reply to the owner carries the
+    // whole collection: it grows past the cap only in the store.
+    let mut titles = std::collections::BTreeMap::new();
+    for (k, (id, _, _)) in nodes.iter().enumerate() {
+        let title = format!("{k}:{}", "a long title ".repeat(60 + k));
+        let add = json!({"kb_id": "kcoll", "node_id": id, "title": title});
+        let r = alice
+            .call(10 + k as u64, "kb/collection_node_add", add)
+            .await;
+        assert!(ok(&r), "{r}");
+        titles.insert(id.clone(), title);
+    }
+    let bob_in =
+        json!({"kb_id": "kcoll", "member": "SHA256:bob", "role": "viewer", "label": "bob"});
+    assert!(ok(&alice.call(2, "kb/add_member", bob_in).await));
+
+    let mut bob = connect_bearer(&d, &d.token("SHA256:bob", 3600)).await;
+    let (lens, served, collection) = paged_join_collection_parts(&mut bob, "kcoll").await;
+    for (k, len) in lens.iter().enumerate() {
+        assert!(*len <= CAP, "page {k} is {len} bytes, over the cap {CAP}");
+    }
+    assert!(
+        collection.len().div_ceil(3) * 4 > 2 * CAP,
+        "precondition: its base64 is over twice the cap: {}",
+        collection.len()
+    );
+    let coll = mae_sync::kb::KbCollectionDoc::from_bytes(&collection).unwrap();
+    let listed: std::collections::BTreeMap<String, String> =
+        coll.list_nodes().into_iter().collect();
+    assert_eq!(
+        listed, titles,
+        "every node, with the title it was listed with"
+    );
+    let mut want: Vec<(String, String)> = nodes.into_iter().map(|(i, _, b)| (i, b)).collect();
+    want.sort();
+    assert_eq!(served, want, "every node exactly once, with its content");
+
+    // The same socket answers on: no reply closed it.
+    assert!(ok(&bob.call(99, "$/ping", json!({})).await));
+    // An old client's join is unchanged, and still over the cap.
+    let mut old = connect_bearer(&d, &d.token("SHA256:bob", 3600)).await;
+    old.send(json!({"jsonrpc": "2.0", "id": 2, "method": "kb/join",
+        "params": {"kb_id": "kcoll", "paged": true}}))
+        .await;
+    assert_eq!(old.closed().await, (1011, "response_too_large".to_string()));
+}
+
+/// A paged join with `collection_paged`, from the wire contract (ADR-022
+/// Amendment 2): each page's raw length, every `(id, body)` served, and the
+/// collection state reassembled from its parts and checked against its digest.
+async fn paged_join_collection_parts(
+    ws: &mut Ws,
+    kb: &str,
+) -> (Vec<usize>, Vec<(String, String)>, Vec<u8>) {
+    let mut lens = Vec::new();
+    let mut served = Vec::new();
+    let mut after: Option<String> = None;
+    let (mut digest, mut total, mut held) = (None::<String>, 0usize, Vec::new());
+    for id in 100..400 {
+        let mut params = json!({"kb_id": kb, "paged": true, "collection_paged": true});
+        if let Some(a) = &after {
+            params["after"] = json!(a);
+        }
+        if let Some(dg) = &digest {
+            params["collection_from"] = json!({"digest": dg, "offset": held.len()});
+        }
+        let r = ws.call(id, "kb/join", params).await;
+        assert!(ok(&r), "page {id}: {r}");
+        lens.push(ws.log.last().unwrap().len());
+        let res = &r["result"];
+        assert_eq!(res["collection_paged"], true, "{res}");
+        for n in res["nodes"].as_array().unwrap() {
+            let state = base64_to_update(n["state"].as_str().unwrap()).unwrap();
+            let doc = mae_sync::kb::KbNodeDoc::from_bytes(&state).unwrap();
+            served.push((n["id"].as_str().unwrap().to_string(), doc.body()));
+        }
+        if let Some(p) = res.get("collection_part") {
+            let data = base64_to_update(p["data"].as_str().unwrap()).unwrap();
+            if p["offset"] == 0 {
+                digest = p["digest"].as_str().map(str::to_string);
+                total = p["total"].as_u64().unwrap() as usize;
+                held = data;
+            } else {
+                assert_eq!(p["offset"].as_u64(), Some(held.len() as u64), "{p}");
+                held.extend_from_slice(&data);
+            }
+        }
+        if let Some(n) = res["next_after"].as_str() {
+            after = Some(n.to_string());
+        }
+        if res["next_after"].is_null() && res["collection_more"].is_null() {
+            assert_eq!(held.len(), total);
+            let sum = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&held));
+            assert_eq!(Some(sum), digest);
+            return (lens, served, held);
+        }
+    }
+    panic!("paging did not terminate");
+}
+
 /// `count` nodes with seeded sizes from 200 bytes to 12 KB, plus one whose
 /// encoding nearly fills a page of `cap` on its own. Bodies differ per node.
 fn varied_nodes(seed: u64, count: usize, cap: usize) -> Vec<(String, String, String)> {

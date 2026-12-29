@@ -31,20 +31,7 @@ impl GeminiProvider {
                 json!({
                     "name": t.name,
                     "description": t.description,
-                    "parameters": {
-                        "type": t.parameters.schema_type,
-                        "properties": t.parameters.properties.iter().map(|(k, v)| {
-                            let mut prop = json!({
-                                "type": v.prop_type,
-                                "description": v.description,
-                            });
-                            if let Some(ref enums) = v.enum_values {
-                                prop["enum"] = json!(enums);
-                            }
-                            (k.clone(), prop)
-                        }).collect::<serde_json::Map<String, serde_json::Value>>(),
-                        "required": t.parameters.required,
-                    }
+                    "parameters": t.parameters,
                 })
             })
             .collect();
@@ -344,6 +331,14 @@ impl AgentProvider for GeminiProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_tool_schema_reaches_the_wire_whole() {
+        let wire = GeminiProvider::serialize_tools(&[nested_schema_tool()])[0]
+            ["function_declarations"][0]["parameters"]
+            .clone();
+        assert_nested_schema_intact(&wire);
+    }
     use std::collections::HashMap;
 
     fn sample_tools() -> Vec<ToolDefinition> {

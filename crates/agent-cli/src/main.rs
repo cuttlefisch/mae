@@ -229,12 +229,7 @@ async fn main() -> anyhow::Result<()> {
             anyhow::anyhow!("no live MAE MCP socket found in /tmp — is mae running?")
         })?,
     };
-    let psk = match &psk_path {
-        Some(p) => std::fs::read_to_string(p)
-            .ok()
-            .map(|s| s.trim().to_string()),
-        None => None,
-    };
+    let psk = mcp_client::load_psk(psk_path.as_deref(), mae_mcp::socket_owner::current_uid())?;
     let declared_provider = is_local_provider(&args.provider).then_some(args.provider.as_str());
 
     let mut mcp = McpClient::connect(&socket_path, psk.as_deref(), declared_provider).await?;
@@ -418,12 +413,7 @@ async fn run_check(args: &Args) -> anyhow::Result<()> {
         None => mcp_client::discover_connection()
             .ok_or_else(|| anyhow::anyhow!("no live MAE MCP socket found in /tmp"))?,
     };
-    let psk = match &psk_path {
-        Some(p) => std::fs::read_to_string(p)
-            .ok()
-            .map(|s| s.trim().to_string()),
-        None => None,
-    };
+    let psk = mcp_client::load_psk(psk_path.as_deref(), mae_mcp::socket_owner::current_uid())?;
     let declared_provider = is_local_provider(&args.provider).then_some(args.provider.as_str());
     let mut mcp = McpClient::connect(&socket_path, psk.as_deref(), declared_provider).await?;
     let tools = mcp.list_tools().await?;

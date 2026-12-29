@@ -90,6 +90,7 @@ impl super::Editor {
             "break_indent" => self.break_indent.to_string(),
             "show_break" => self.show_break.clone(),
             "org_hide_emphasis_markers" => self.org_hide_emphasis_markers.to_string(),
+            "org_todo_keywords" => self.org_todo_keywords.clone(),
             "show_fps" => self.show_fps.to_string(),
             "font_size" => self.gui_font_size.to_string(),
             "font_family" => self.gui_font_family.clone(),
@@ -522,6 +523,10 @@ impl super::Editor {
                 for buf in &mut self.buffers {
                     buf.visual_rows_cache = None;
                 }
+            }
+            "org_todo_keywords" => {
+                crate::editor::org_ops::parse_todo_keywords(value)?;
+                self.org_todo_keywords = value.trim().to_string();
             }
             "org_hide_emphasis_markers" => {
                 self.org_hide_emphasis_markers = parse_option_bool(value)?;
@@ -1297,17 +1302,19 @@ impl super::Editor {
                 self.kb.daemon_mode = mode;
                 // Keep the runtime connection gate in sync with the configured mode.
                 self.kb.daemon_enabled = mode.connects();
+                self.kb.daemon_alias.mode_explicit = true;
+                self.kb_report_daemon_alias();
             }
             "daemon_enabled" => {
-                // Back-compat alias: the bool maps onto the richer daemon_mode
-                // (true ⇒ on-demand, false ⇒ off) so both stay consistent.
+                // Back-compat alias (true ⇒ on-demand, false ⇒ off). It only
+                // decides while `daemon_mode` has not been set: #1309.
                 let enabled = parse_option_bool(value)?;
-                self.kb.daemon_enabled = enabled;
-                self.kb.daemon_mode = if enabled {
-                    crate::editor::kb_state::DaemonMode::OnDemand
-                } else {
-                    crate::editor::kb_state::DaemonMode::Off
-                };
+                self.kb.daemon_alias.value = Some(enabled);
+                if !self.kb.daemon_alias.mode_explicit {
+                    self.kb.daemon_enabled = enabled;
+                    self.kb.daemon_mode = crate::editor::kb_state::DaemonMode::from_alias(enabled);
+                }
+                self.kb_report_daemon_alias();
             }
             "daemon_default" => {
                 self.kb.daemon_default = parse_option_bool(value)?;
@@ -3127,6 +3134,89 @@ mod daemon_mode_tests {
         assert_eq!(editor.collab.daemon_start_grace_ms, before);
     }
 
+    /// Every way the two can be set: `:set` (both spellings) and `set_option`,
+    /// which is what `set-option!` and config.toml reach.
+    type Surface = fn(&mut Editor, &str, &str);
+    const SURFACES: [Surface; 2] = [
+        |e, name, value| {
+            e.set_option(name, value).unwrap();
+        },
+        |e, name, value| {
+            e.execute_command(&format!("set {} {value}", name.replace('_', "-")));
+        },
+    ];
+
+    fn daemon_warnings(editor: &Editor, needle: &str) -> usize {
+        editor
+            .message_log
+            .entries()
+            .iter()
+            .filter(|m| m.target == "daemon" && m.message.contains(needle))
+            .count()
+    }
+
+    /// #1309: an explicit `daemon_mode` survives the alias, whichever is set
+    /// first and whatever value the alias has.
+    #[test]
+    fn explicit_daemon_mode_wins_over_the_alias_in_every_order() {
+        for set in SURFACES {
+            for (mode, expected) in [
+                ("shared", DaemonMode::Shared),
+                ("on-demand", DaemonMode::OnDemand),
+                ("off", DaemonMode::Off),
+            ] {
+                for alias in ["true", "false"] {
+                    for mode_first in [true, false] {
+                        let mut editor = Editor::new();
+                        let mut order = [("daemon_mode", mode), ("daemon_enabled", alias)];
+                        if !mode_first {
+                            order.reverse();
+                        }
+                        for (name, value) in order {
+                            set(&mut editor, name, value);
+                        }
+                        let case = format!("{mode} / {alias} / mode first: {mode_first}");
+                        assert_eq!(editor.kb.daemon_mode, expected, "{case}");
+                        assert_eq!(editor.kb.daemon_enabled, expected.connects(), "{case}");
+                        let conflict = DaemonMode::from_alias(alias == "true") != expected;
+                        assert_eq!(
+                            daemon_warnings(&editor, "is ignored"),
+                            usize::from(conflict),
+                            "{case}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_alias_warnings_are_said_once() {
+        let mut editor = Editor::new();
+        editor.set_option("daemon_enabled", "true").unwrap();
+        editor.set_option("daemon_enabled", "true").unwrap();
+        assert_eq!(daemon_warnings(&editor, "is deprecated"), 1);
+        editor.set_option("daemon_mode", "shared").unwrap();
+        editor.set_option("daemon_enabled", "true").unwrap();
+        editor.set_option("daemon_enabled", "false").unwrap();
+        assert_eq!(editor.kb.daemon_mode, DaemonMode::Shared);
+        assert_eq!(daemon_warnings(&editor, "is ignored"), 1);
+        assert_eq!(daemon_warnings(&editor, "is deprecated"), 1);
+    }
+
+    /// The toggle command writes `daemon_mode`, so it still works once a mode
+    /// has been set explicitly.
+    #[test]
+    fn setup_daemon_toggles_an_explicit_mode() {
+        let mut editor = Editor::new();
+        // Persisting is refused under test, so no real init.scm is written.
+        editor.set_option("daemon_mode", "shared").unwrap();
+        editor.execute_command("setup-daemon");
+        assert_eq!(editor.kb.daemon_mode, DaemonMode::Off);
+        editor.execute_command("setup-daemon");
+        assert_eq!(editor.kb.daemon_mode, DaemonMode::OnDemand);
+    }
+
     #[test]
     fn legacy_daemon_enabled_aliases_daemon_mode() {
         let mut editor = Editor::new();
@@ -3140,6 +3230,9 @@ mod daemon_mode_tests {
         editor.set_option("daemon_enabled", "false").unwrap();
         assert_eq!(editor.kb.daemon_mode, DaemonMode::Off);
         assert_eq!(editor.get_option("daemon_enabled").unwrap().0, "false");
+        // Toggling it back still works while no mode was set explicitly.
+        editor.set_option("daemon_enabled", "true").unwrap();
+        assert_eq!(editor.kb.daemon_mode, DaemonMode::OnDemand);
 
         // Setting the mode reflects back through the legacy bool.
         editor.set_option("daemon_mode", "shared").unwrap();

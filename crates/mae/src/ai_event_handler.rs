@@ -1680,6 +1680,8 @@ pub fn drain_ai_scheme_evals(
         });
     }
     editor.ai.ai_dispatch_depth = editor.ai.ai_dispatch_depth.saturating_sub(1);
+    // Focus changes were not reconciled while the mark was up.
+    editor.reconcile_insert_groups();
     out
 }
 

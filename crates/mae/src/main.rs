@@ -33,6 +33,7 @@ mod kb_provisioning_cost;
 mod key_handling;
 mod lsp_bridge;
 mod manual_kb;
+mod mcp_listen;
 mod mdns_discovery;
 pub mod pkg;
 mod scheme_dap_bridge;
@@ -858,7 +859,7 @@ fn main() -> io::Result<()> {
         // MCP bridge: Unix socket for external agents (Claude Code, etc.)
         debug!("setting up MCP server");
         cleanup_stale_mcp_sockets();
-        let mcp_socket_path = format!("/tmp/mae-{}.sock", std::process::id());
+        let mut mcp_socket_path = format!("/tmp/mae-{}.sock", std::process::id());
         let (mcp_tool_tx, mcp_tool_rx) = tokio::sync::mpsc::channel::<mae_mcp::McpToolRequest>(16);
         let sync_broadcaster: mae_mcp::broadcast::SharedBroadcaster =
             std::sync::Arc::new(std::sync::Mutex::new(mae_mcp::broadcast::EventBroadcaster::new()));
@@ -1068,8 +1069,11 @@ fn main() -> io::Result<()> {
             if let Some(ref instructions) = mcp_instructions {
                 server = server.with_instructions(instructions.clone());
             }
-            tokio::spawn(server.run(mcp_tools.clone()));
-            info!(socket = %mcp_socket_path, "MCP server started");
+            // Empty when the bind failed: shells are then given no address.
+            mcp_socket_path = mcp_listen::start(server, mcp_tools.clone());
+            if !mcp_socket_path.is_empty() {
+                info!(socket = %mcp_socket_path, "MCP server started");
+            }
 
             // ADR-048: a SECOND, PSK-required socket dedicated to first-party
             // local-agent harnesses (e.g. `mae-agent-cli`) that want to declare an
@@ -1083,20 +1087,24 @@ fn main() -> io::Result<()> {
             let agent_socket_path = format!("/tmp/mae-{}-agent.sock", std::process::id());
             let psk_path = format!("/tmp/mae-{}.psk", std::process::id());
             let psk = mae_mcp::auth::generate_psk();
-            match mae_mcp::keystore::write_secure(std::path::Path::new(&psk_path), &psk) {
-                Ok(()) => {
-                    let mut agent_server = mae_mcp::McpServer::new(
-                        &agent_socket_path,
-                        mcp_tool_tx.clone(),
-                        sync_broadcaster.clone(),
-                    )
-                    .with_psk_auth(mae_mcp::auth::PskAuth::new(&psk));
-                    if let Some(ref instructions) = mcp_instructions {
-                        agent_server = agent_server.with_instructions(instructions.clone());
-                    }
-                    tokio::spawn(agent_server.run(mcp_tools.clone()));
-                    info!(socket = %agent_socket_path, psk_file = %psk_path, "MCP agent (PSK-required) server started");
+            let mut agent_server = mae_mcp::McpServer::new(
+                &agent_socket_path,
+                mcp_tool_tx.clone(),
+                sync_broadcaster.clone(),
+            );
+            if let Some(ref instructions) = mcp_instructions {
+                agent_server = agent_server.with_instructions(instructions.clone());
+            }
+            match mcp_listen::start_with_psk(
+                agent_server,
+                std::path::Path::new(&psk_path),
+                &psk,
+                mcp_tools.clone(),
+            ) {
+                Ok(listening) if !listening.is_empty() => {
+                    info!(socket = %agent_socket_path, psk_file = %psk_path, "MCP agent (PSK-required) server started")
                 }
+                Ok(_) => {}
                 Err(e) => {
                     tracing::warn!(error = %e, path = %psk_path, "failed to write PSK file — agent socket not started");
                 }
@@ -1121,8 +1129,9 @@ fn main() -> io::Result<()> {
                         if let Some(ref instructions) = mcp_instructions {
                             stable_server = stable_server.with_instructions(instructions.clone());
                         }
-                        tokio::spawn(stable_server.run(mcp_tools.clone()));
-                        info!(socket = %stable_path_str, "MCP headless stable socket started");
+                        if !mcp_listen::start(stable_server, mcp_tools.clone()).is_empty() {
+                            info!(socket = %stable_path_str, "MCP headless stable socket started");
+                        }
                     }
                     Ok(headless_loop::StableSocketClaim::AlreadyRunning(stable_path)) => {
                         // ADR-055's required adversarial test: a second

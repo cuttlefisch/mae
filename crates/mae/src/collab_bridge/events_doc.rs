@@ -271,7 +271,7 @@ fn handle_buffer_state_event(
             // now guarantees a fresh, collision-proof id per fabrication (see its
             // doc comment), not because this buffer's history is assumed real.
             info!(doc = %doc_id, "resync: merging state into existing buffer (preserving undo history)");
-            match buf.apply_sync_update(&state_bytes) {
+            match buf.merge_full_state(&state_bytes) {
                 Ok(()) => Ok(()),
                 Err(e) => {
                     warn!(doc = %doc_id, error = %e, "resync merge failed, falling back to full load");
@@ -300,6 +300,7 @@ fn handle_buffer_state_event(
     };
     match load_ok {
         Ok(()) => {
+            editor.text_replaced(idx);
             let text_preview: String = editor.buffers[idx].text().chars().take(200).collect();
             info!(doc = %doc_id, buf_idx = idx, text_len = editor.buffers[idx].text().len(),
                 text_preview = %text_preview, "buffer joined: sync state loaded");

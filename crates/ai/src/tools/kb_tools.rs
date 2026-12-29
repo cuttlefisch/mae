@@ -719,7 +719,7 @@ pub(super) fn kb_tool_definitions() -> Vec<ToolDefinition> {
             .prop(
                 "forward",
                 "boolean",
-                "true to cycle forward (TODO->DONE), false for backward",
+                "true (default) to cycle forward through the declared states, false for backward",
             )
             .permission(PermissionTier::Write)
             .build(),

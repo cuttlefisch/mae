@@ -1682,8 +1682,7 @@ impl Editor {
         };
         self.switch_to_buffer(target);
 
-        self.buffers.remove(idx);
-        self.notify_buffer_removed(idx);
+        self.remove_buffer(idx);
 
         // `target` was chosen against the PRE-removal `buffers`, so anything
         // after `idx` has since shifted down one. Audit #591.1: the

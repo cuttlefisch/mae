@@ -1,5 +1,6 @@
 //! Shared heading, fold, and narrow operations for org-mode and markdown.
 
+use super::org_ops::is_todo_keyword;
 use super::Editor;
 
 impl Editor {
@@ -742,13 +743,11 @@ impl Editor {
         }
 
         // 2. TODO heading cycle
-        static TODO_HEADING: OnceLock<Regex> = OnceLock::new();
-        let todo_heading = TODO_HEADING.get_or_init(|| {
-            Regex::new(r"^(?:\*+|#+) +(?:TODO|DONE|NEXT|WAIT|CANCELLED|DEFERRED)\b").unwrap()
-        });
-        if todo_heading.is_match(&line) {
-            self.org_todo_cycle();
-            return;
+        if let Some((_, word)) = self.heading_keyword_slot(buf_idx, &line) {
+            if is_todo_keyword(&self.todo_sequences(buf_idx), word) {
+                self.org_todo_cycle();
+                return;
+            }
         }
 
         // 3. Fall through to open-link-at-cursor (handles display regions, link_spans, etc.)
@@ -927,6 +926,8 @@ impl Editor {
 
         let mut total = 0usize;
         let mut checked = 0usize;
+        // Read once, and only if there is a child heading to classify.
+        let mut sequences = None;
 
         for line in self.buffers[buf_idx].rope().lines_at(parent + 1) {
             let owned;
@@ -963,12 +964,13 @@ impl Editor {
                     checked += 1;
                 }
             } else if is_heading && heading_re.is_match(l) {
-                // Count child headings with TODO/DONE keywords.
-                if trimmed.contains("TODO ") || trimmed.contains("DONE ") {
-                    total += 1;
-                    if trimmed.contains("DONE ") {
-                        checked += 1;
-                    }
+                // Count child headings in a TODO state.
+                if let Some((_, word)) = self.heading_keyword_slot(buf_idx, l) {
+                    let sequences = sequences.get_or_insert_with(|| self.todo_sequences(buf_idx));
+                    let done = sequences.iter().any(|s| s.done.iter().any(|k| k == word));
+                    let todo = sequences.iter().any(|s| s.todo.iter().any(|k| k == word));
+                    total += usize::from(done || todo);
+                    checked += usize::from(done);
                 }
             }
         }

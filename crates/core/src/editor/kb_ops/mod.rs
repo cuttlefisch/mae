@@ -45,7 +45,8 @@ pub struct KbWatcherStats {
     pub events_removed: u64,
     /// Events skipped due to debounce (too recent).
     pub suppressed_debounce: u64,
-    /// Events skipped due to 50ms timebox deadline.
+    /// Changes a tick left for a later one (time box or per-tick cap), summed
+    /// over ticks. None is dropped.
     pub suppressed_timebox: u64,
     /// Events suppressed by write-guard (MAE-initiated writes).
     pub events_suppressed: u64,
@@ -229,6 +230,7 @@ mod scoped;
 mod search;
 pub(crate) mod stale_archive;
 mod sync;
+pub(crate) mod watch_backlog;
 mod watchers;
 
 /// Result of a dailies chain-fill operation.

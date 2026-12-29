@@ -259,11 +259,12 @@
         "mae-kb",
         "mae-lookup",
         "mae-make",
+        "mae-mcp",
+        "mae-org",
         "mae-snippets",
         "mae-spell",
         "mae-sync",
-        "mae-syntax",
-        "mae-mcp"
+        "mae-syntax"
       ],
       "public_items": [
         {
@@ -1149,6 +1150,10 @@
       ],
       "public_items": [
         {
+          "name": "atomic_file",
+          "kind": "mod"
+        },
+        {
           "name": "auth",
           "kind": "mod"
         },
@@ -1206,6 +1211,10 @@
         },
         {
           "name": "session",
+          "kind": "mod"
+        },
+        {
+          "name": "socket_owner",
           "kind": "mod"
         },
         {
@@ -1586,6 +1595,10 @@
       "public_items": [
         {
           "name": "awareness",
+          "kind": "mod"
+        },
+        {
+          "name": "collection_paging",
           "kind": "mod"
         },
         {

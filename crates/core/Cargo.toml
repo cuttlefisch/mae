@@ -25,6 +25,7 @@ mae-format = { path = "../format" }
 mae-kb = { path = "../../shared/kb", features = ["storage-sqlite", "storage-sled", "crdt"] }
 mae-lookup = { path = "../lookup" }
 mae-make = { path = "../make" }
+mae-org = { path = "../../shared/org" }
 mae-snippets = { path = "../snippets" }
 mae-spell = { path = "../spell" }
 mae-sync = { path = "../../shared/sync" }
@@ -56,6 +57,9 @@ imagesize = "0.15"
 kamadak-exif = "0.6"
 hex = "0.4"
 parking_lot = "0.13"
+# file_lock::is_process_alive, the one PID-liveness check; and the ADR-067 test
+# fixtures, which need a real Ed25519 identity.
+mae-mcp = { path = "../../shared/mcp" }
 
 [dev-dependencies]
 tempfile = "3"
@@ -72,9 +76,6 @@ criterion = { version = "0.8", features = ["html_reports"] }
 # module covers ZWJ/combining-mark/flag/skin-tone cases proptest can't
 # reach on its own.
 proptest = "1"
-# ADR-067 Phase E test fixtures: constructing a real signed membership op-log
-# needs a real Ed25519 identity, same as the daemon crate's own test suite.
-mae-mcp = { path = "../../shared/mcp" }
 
 [[bench]]
 name = "buffer_ops"

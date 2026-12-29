@@ -3297,6 +3297,9 @@ dependencies = [
 [[package]]
 name = "mae-babel"
 version = "0.14.346"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "mae-canvas"
@@ -3325,6 +3328,7 @@ dependencies = [
  "mae-lookup",
  "mae-make",
  "mae-mcp",
+ "mae-org",
  "mae-snippets",
  "mae-spell",
  "mae-sync",

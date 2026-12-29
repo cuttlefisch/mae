@@ -520,6 +520,30 @@ mod tests {
         }
     }
 
+    /// Providers send the schema as declared, and Gemini accepts `enum` on
+    /// strings only.
+    #[test]
+    fn enums_are_declared_on_string_properties_only() {
+        fn check(tool: &str, name: &str, prop: &ToolProperty) {
+            assert!(
+                prop.enum_values.is_none() || prop.prop_type == "string",
+                "tool '{tool}': '{name}' has an enum on type '{}'",
+                prop.prop_type
+            );
+            if let Some(items) = &prop.items {
+                check(tool, name, items);
+            }
+            for (nested, prop) in prop.properties.iter().flatten() {
+                check(tool, nested, prop);
+            }
+        }
+        for tool in &ai_specific_tools(&OptionRegistry::new()) {
+            for (name, prop) in &tool.parameters.properties {
+                check(&tool.name, name, prop);
+            }
+        }
+    }
+
     #[test]
     fn tool_definitions_have_valid_required_params() {
         let tools = ai_specific_tools(&OptionRegistry::new());

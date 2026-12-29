@@ -130,37 +130,9 @@ fn contained_target(root: &std::path::Path, target: &str) -> Result<std::path::P
 
 /// Write `contents` to `path` by renaming a sibling temp file over it, so a
 /// link at `path` is replaced, never written through, even if it appeared after
-/// `contained_target` checked. The temp file is created exclusively under a
-/// random name: a pre-planted entry at a guessable name (a link, even a dangling
-/// one) makes the create fail instead of being followed. The existing file's
-/// permissions carry over. A crash between create and rename can leave a
-/// `.<name>.<random>.tmp` beside the target; never a partial target.
+/// `contained_target` checked (see `mae_core::atomic_file::replace_atomic`).
 pub(super) fn write_replacing(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
-    use std::io::Write as _;
-    let name = path.file_name().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, "path has no file name")
-    })?;
-    let tmp = path.with_file_name(format!(
-        ".{}.{}.tmp",
-        name.to_string_lossy(),
-        uuid::Uuid::new_v4().simple()
-    ));
-    let written = (|| {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)?;
-        f.write_all(contents.as_bytes())?;
-        if let Ok(meta) = std::fs::symlink_metadata(path) {
-            f.set_permissions(meta.permissions())?;
-        }
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    written
+    mae_core::atomic_file::replace_atomic(path, |out| out.write_all(contents.as_bytes()))
 }
 
 /// Export MAE's guidance context to a markdown file for external agents that

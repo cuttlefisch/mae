@@ -54,6 +54,16 @@ pub fn drain_agent_setup(editor: &mut Editor) {
     }
 }
 
+/// The MCP address a spawned shell inherits: none when the path is empty (the
+/// editor is not listening), so a client never dials a name we do not hold.
+fn mcp_env(mcp_socket_path: &str) -> HashMap<String, String> {
+    let mut env = HashMap::new();
+    if !mcp_socket_path.is_empty() {
+        env.insert("MAE_MCP_SOCKET".to_string(), mcp_socket_path.to_string());
+    }
+    env
+}
+
 /// Spawn any pending shell terminals and auto-write agent configs.
 pub fn spawn_pending_shells(
     editor: &mut Editor,
@@ -73,8 +83,7 @@ pub fn spawn_pending_shells(
     let color_entries = theme_color_entries(editor);
 
     let build_extra_env = |mcp_path: &str| -> HashMap<String, String> {
-        let mut env = HashMap::new();
-        env.insert("MAE_MCP_SOCKET".to_string(), mcp_path.to_string());
+        let mut env = mcp_env(mcp_path);
         env.insert(
             "COLORFGBG".to_string(),
             if is_dark { "15;0" } else { "0;15" }.to_string(),
@@ -280,8 +289,7 @@ pub fn manage_shell_lifecycle(
                 }
             }
 
-            editor.buffers.remove(buf_idx);
-            editor.notify_buffer_removed(buf_idx);
+            editor.remove_buffer(buf_idx);
             // Safety-net: retarget any windows still pointing at removed index,
             // and adjust indices above the removed buffer.
             for win in editor.window_mgr.iter_windows_mut() {
@@ -471,8 +479,7 @@ pub fn health_check(
                 }
             }
 
-            editor.buffers.remove(buf_idx);
-            editor.notify_buffer_removed(buf_idx);
+            editor.remove_buffer(buf_idx);
             for win in editor.window_mgr.iter_windows_mut() {
                 if win.buffer_idx == buf_idx {
                     win.buffer_idx = buf_idx.min(editor.buffers.len().saturating_sub(1));
@@ -500,5 +507,19 @@ pub fn health_check(
             editor.set_status("MCP lock cleared (no pending requests)");
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod mcp_env_tests {
+    use super::mcp_env;
+
+    #[test]
+    fn a_shell_is_given_no_mcp_address_when_nothing_is_listening() {
+        assert!(mcp_env("").is_empty());
+        assert_eq!(
+            mcp_env("/tmp/mae-1.sock")["MAE_MCP_SOCKET"],
+            "/tmp/mae-1.sock"
+        );
     }
 }

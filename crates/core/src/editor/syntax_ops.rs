@@ -119,6 +119,12 @@ impl Editor {
         };
         let buf_idx = self.active_buffer_idx();
         let rope = self.buffers[buf_idx].rope();
+        // A range recorded against a longer text, or another buffer.
+        if start > end || end > rope.len_chars() {
+            self.vi.syntax_selection_stack.clear();
+            self.set_status("No prior selection");
+            return false;
+        }
         let byte_start = rope.char_to_byte(start);
         let byte_end = rope.char_to_byte(end);
         self.set_visual_from_byte_range(byte_start, byte_end);

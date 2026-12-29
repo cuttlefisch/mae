@@ -7,6 +7,7 @@ mod buffer_tests;
 mod change_tests;
 mod command_tests;
 mod count_tests;
+mod dot_repeat_undo_tests;
 mod editing_tests;
 mod lsp_tests;
 mod misc_tests;
@@ -19,11 +20,15 @@ mod org_checkbox_tests;
 mod org_rendering_tests;
 mod performance_tests;
 mod project_tests;
+mod reload_tests;
 mod search_tests;
+mod setlocal_tests;
 mod shell_tests;
 mod table_tests;
 mod text_index_domain_tests;
 mod text_object_tests;
+mod tilde_tests;
+mod todo_cycle_tests;
 mod visual_tests;
 
 // Shared test helpers used across multiple test modules

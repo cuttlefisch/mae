@@ -69,6 +69,27 @@ impl DaemonMode {
     pub fn connects(&self) -> bool {
         !matches!(self, DaemonMode::Off)
     }
+
+    /// The mode the deprecated `daemon_enabled` bool stands for.
+    pub(crate) fn from_alias(enabled: bool) -> DaemonMode {
+        if enabled {
+            DaemonMode::OnDemand
+        } else {
+            DaemonMode::Off
+        }
+    }
+}
+
+/// The deprecated `daemon_enabled` alias beside `daemon_mode` (#1309). An
+/// explicit `daemon_mode` always wins; the rest is what has been said about it.
+#[derive(Debug, Default)]
+pub struct DaemonAlias {
+    /// The alias's last value, if it was ever set.
+    pub(crate) value: Option<bool>,
+    /// `daemon_mode` itself was set.
+    pub(crate) mode_explicit: bool,
+    pub(crate) deprecation_warned: bool,
+    pub(crate) conflict_warned: bool,
 }
 
 /// Synchronous daemon control-socket operations the editor needs but cannot
@@ -312,6 +333,8 @@ pub struct KbContext {
     /// it true at runtime when a daemon is detected hosting the primary
     /// (config-vs-runtime split — not persisted independently of `daemon_mode`).
     pub daemon_enabled: bool,
+    /// What the deprecated `daemon_enabled` alias and `daemon_mode` were told.
+    pub daemon_alias: DaemonAlias,
     /// Option (`daemon_default`): when a local daemon is connected, host the
     /// primary KB on it (CRDT source of truth) instead of the editor's on-disk
     /// store (Phase D, ADR-029). Opt-in; default off. Persisted via `set-save`.
@@ -362,6 +385,11 @@ pub struct KbContext {
     pub watcher_debounce_ms: u64,
     /// KB option: max events processed per idle tick.
     pub max_drain_events: usize,
+    /// Changes taken from a watcher and not yet applied, per instance (#1283).
+    pub watch_backlog: HashMap<String, super::kb_ops::watch_backlog::WatchBacklog>,
+    /// How long one tick may spend applying watcher changes, to protect the
+    /// frame. A field so a test can set it to zero.
+    pub drain_time_budget: std::time::Duration,
     /// KB option: largest body (UTF-8 bytes) an edit may give a node; 0 =
     /// unlimited (`kb_max_node_bytes`, ADR-109 D6).
     pub max_node_bytes: usize,
@@ -808,6 +836,7 @@ impl KbContext {
             last_search_incomplete: std::sync::Mutex::new(Vec::new()),
             daemon_mode: DaemonMode::Off,
             daemon_enabled: false,
+            daemon_alias: DaemonAlias::default(),
             daemon_default: false,
             daemon_hosts_primary: false,
             primary_thin: false,
@@ -819,6 +848,8 @@ impl KbContext {
             watcher_enabled: true,
             watcher_debounce_ms: 500,
             max_drain_events: 100,
+            watch_backlog: HashMap::new(),
+            drain_time_budget: std::time::Duration::from_millis(50),
             max_node_bytes: 1_048_576,
             search_excerpt_length: 500,
             search_max_results: 20,

@@ -211,6 +211,12 @@ impl OptionRegistry {
                      undefined (unicode-width returns None); MAE previously collapsed it to a \
                      silent 0. Does not affect tab (see tab_width) or newline handling.",
                     OptionKind::Int, "0", Some("editor.control_char_width"), &[]),
+                opt!("org_todo_keywords", &["org-todo-keywords"],
+                    "TODO states that heading commands cycle through, written like a #+TODO: \
+                     line: words separated by spaces, with | between the not-done and the done \
+                     states (without a |, the last word is the done state). A file's own \
+                     #+TODO: lines take precedence.",
+                    OptionKind::String, "TODO | DONE", Some("org.todo_keywords"), &[]),
                 opt!("org_hide_emphasis_markers", &["org-hide-emphasis-markers"],
                     "Hide *bold* and /italic/ markers in Org-mode",
                     OptionKind::Bool, "false", Some("editor.org_hide_emphasis_markers"), &[]),
@@ -1281,7 +1287,7 @@ impl OptionRegistry {
                     OptionKind::String, "off", Some("daemon.mode"),
                     &["off", "on-demand", "shared"]),
                 opt!("daemon_enabled", &["daemon-enabled"],
-                    "DEPRECATED alias for daemon_mode: true ⇒ on-demand, false ⇒ off. Prefer daemon_mode.",
+                    "DEPRECATED alias for daemon_mode: true ⇒ on-demand, false ⇒ off. Ignored once daemon_mode is set. Prefer daemon_mode.",
                     OptionKind::Bool, "false", Some("daemon.enabled"), &[]),
                 opt!("daemon_socket", &["daemon-socket"],
                     "Unix socket path for daemon communication (empty = auto: $XDG_RUNTIME_DIR/mae-daemon.sock, matching the daemon's bind path)",

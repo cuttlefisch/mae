@@ -1,12 +1,12 @@
 //! Babel execution engine — runs source blocks and captures output.
 
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::Duration;
 
 use super::backend::compiled::CompiledBackend;
 use super::backend::LanguageBackend;
+use super::bounded::{run_bounded, Captured};
 use super::session::SessionManager;
 use super::{expand_tilde, EvalPolicy, HeaderArgs, SrcBlock};
 use crate::posix_shell::resolve_posix_shell;
@@ -96,7 +96,7 @@ impl BabelExecutor {
                     {
                         Ok(session) => {
                             let timeout = Duration::from_secs(self.timeout_secs);
-                            match session.execute(&body, timeout) {
+                            match session.execute(&body, timeout, self.max_output_bytes) {
                                 Ok(output) => ExecResult::Output(output),
                                 Err(e) => ExecResult::Error(e),
                             }
@@ -137,18 +137,14 @@ impl BabelExecutor {
         let (cmd, cmd_args) = resolve_command(language, args);
 
         let mut command = Command::new(&cmd);
-        command
-            .args(&cmd_args)
-            .current_dir(working_dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        command.args(&cmd_args).current_dir(working_dir);
         crate::shell_env::apply_to(&mut command, self.shell_env_enabled);
         command.env("MAE_BABEL", "1");
-        let result = command.spawn();
 
-        let mut child = match result {
-            Ok(c) => c,
+        let limit = self.max_output_bytes;
+        let timeout = Duration::from_secs(self.timeout_secs);
+        let run = match run_bounded(&mut command, body.as_bytes(), timeout, limit) {
+            Ok(run) => run,
             Err(e) => {
                 return ExecResult::Error(format!(
                     "{} not found in PATH: {}. Install {} or set :cmd to override.",
@@ -156,89 +152,32 @@ impl BabelExecutor {
                 ));
             }
         };
-
-        // Write body to stdin
-        if let Some(mut stdin) = child.stdin.take() {
-            use std::io::Write;
-            if let Err(e) = stdin.write_all(body.as_bytes()) {
-                eprintln!("babel: failed writing block body to child stdin: {e}");
-            }
-            // stdin drops here, closing the pipe
-        }
-
-        // Drain stdout/stderr on background threads CONCURRENTLY with waiting,
-        // not after. wait_timeout() only polls try_wait() (see the WaitTimeout
-        // impl below) -- it never touches stdout/stderr -- so a child that
-        // writes more than the OS pipe buffer (~64KB) before exiting would
-        // otherwise block on write() forever, since nothing drains the pipe
-        // until after wait_timeout returns, and wait_timeout never returns
-        // until the child (blocked on write) exits. Each drain thread is also
-        // bounded to max_output_bytes so it can't buffer unbounded output into
-        // memory even for a process that legitimately produces a lot before
-        // exiting quickly.
-        let limit = self.max_output_bytes as u64;
-        let stdout_handle = child.stdout.take().map(|out| {
-            std::thread::spawn(move || {
-                let mut buf = Vec::new();
-                if let Err(e) = out.take(limit).read_to_end(&mut buf) {
-                    eprintln!("babel: failed reading child stdout: {e}");
-                }
-                buf
-            })
-        });
-        let stderr_handle = child.stderr.take().map(|err| {
-            std::thread::spawn(move || {
-                let mut buf = Vec::new();
-                if let Err(e) = err.take(limit).read_to_end(&mut buf) {
-                    eprintln!("babel: failed reading child stderr: {e}");
-                }
-                buf
-            })
-        });
-
-        let timeout = Duration::from_secs(self.timeout_secs);
-        let wait_result = child.wait_timeout(timeout);
-        if matches!(wait_result, Ok(None)) {
-            if let Err(e) = child.kill() {
-                eprintln!("babel: failed to kill timed-out child process: {e}");
-            }
-        }
-        let stdout_bytes = stdout_handle
-            .map(|h| h.join().unwrap_or_default())
-            .unwrap_or_default();
-        let stderr_bytes = stderr_handle
-            .map(|h| h.join().unwrap_or_default())
-            .unwrap_or_default();
-
-        match wait_result {
-            Ok(Some(status)) => {
-                let truncated = stdout_bytes.len() as u64 >= limit;
-                let mut stdout = String::from_utf8_lossy(&stdout_bytes).into_owned();
-                let stderr = String::from_utf8_lossy(&stderr_bytes).into_owned();
-
-                if truncated {
-                    stdout.push_str("\n... (output truncated)");
-                }
-
-                if !status.success() && !stderr.is_empty() {
-                    ExecResult::Error(format!("{}\n{}", stdout, stderr))
-                } else if !stderr.is_empty() {
-                    // Some programs write to stderr for warnings
-                    ExecResult::Output(format!("{}{}", stdout, stderr))
-                } else {
-                    ExecResult::Output(stdout)
-                }
-            }
-            Ok(None) => {
-                ExecResult::Error(format!("Execution timed out after {}s", self.timeout_secs))
-            }
-            Err(e) => ExecResult::Error(format!("Failed to wait for process: {}", e)),
-        }
+        captured_result(run, limit, self.timeout_secs)
     }
 
     /// Kill all active sessions.
     pub fn kill_sessions(&mut self) {
         self.sessions.kill_all();
+    }
+}
+
+/// Turn a bounded run into a block result: what the shell path and compiled
+/// binaries report.
+pub(crate) fn captured_result(run: Captured, limit: usize, timeout_secs: u64) -> ExecResult {
+    let Some(status) = run.status else {
+        return ExecResult::Error(format!("Execution timed out after {timeout_secs}s"));
+    };
+    let mut stdout = String::from_utf8_lossy(&run.stdout).into_owned();
+    if run.stdout.len() >= limit {
+        stdout.push_str("\n... (output truncated)");
+    }
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    if !status.success() && !stderr.is_empty() {
+        ExecResult::Error(format!("{stdout}\n{stderr}"))
+    } else {
+        // Some programs write warnings to stderr.
+        stdout.push_str(&stderr);
+        ExecResult::Output(stdout)
     }
 }
 

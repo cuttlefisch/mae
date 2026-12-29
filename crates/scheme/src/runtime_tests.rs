@@ -2651,3 +2651,103 @@ fn kb_restore_passes_its_kb_to_the_restore_command() {
     rt.apply_to_editor(&mut editor);
     assert!(editor.status_msg.contains("Nope"), "{}", editor.status_msg);
 }
+
+/// Loading a document state replaces the whole text: offsets into the old one
+/// are dropped with it.
+#[test]
+fn loading_a_sync_state_from_scheme_drops_state_of_the_old_text() {
+    let mut rt = new_runtime();
+    let mut editor = Editor::new();
+    editor.vi.syntax_selection_stack.push((0, 20));
+    let state = mae_sync::text::TextSync::with_client_id("new\n", 1).encode_state();
+    use base64::Engine as _;
+    let state = base64::engine::general_purpose::STANDARD.encode(&state);
+
+    rt.eval(&format!("(buffer-load-sync-state \"{state}\" 2)"))
+        .unwrap();
+    rt.apply_to_editor(&mut editor);
+
+    assert_eq!(editor.buffers[0].text(), "new\n");
+    assert!(editor.vi.syntax_selection_stack.is_empty());
+}
+
+/// The shipped module bindings that name a modified key resolve to that key
+/// after going through `define-key` (#570), and none of them takes over a
+/// binding of the parent keymap.
+#[test]
+fn shipped_named_modifier_bindings_resolve_and_do_not_shadow() {
+    use mae_core::{Key, KeyPress, LookupResult};
+    let mut rt = SchemeRuntime::new().unwrap();
+    let mut editor = Editor::new();
+    for src in [
+        include_str!("../../../modules/org/autoloads.scm"),
+        include_str!("../../../modules/markdown/autoloads.scm"),
+        include_str!("../../../modules/file-tree/autoloads.scm"),
+        include_str!("../../../modules/snippets/autoloads.scm"),
+    ] {
+        rt.eval(src).unwrap();
+        rt.apply_to_editor(&mut editor);
+    }
+    let shift = |key| KeyPress {
+        key,
+        ctrl: false,
+        alt: false,
+        shift: true,
+    };
+    let alt = |key| KeyPress {
+        key,
+        ctrl: false,
+        alt: true,
+        shift: false,
+    };
+    let backtab = || KeyPress::special(Key::BackTab);
+    let cases = [
+        ("org", backtab(), "org-global-cycle"),
+        ("org", shift(Key::Left), "org-todo-prev"),
+        ("org", shift(Key::Right), "org-todo-next"),
+        ("org", shift(Key::Up), "org-priority-up"),
+        ("org", shift(Key::Down), "org-priority-down"),
+        ("org", alt(Key::Left), "org-promote"),
+        ("org", alt(Key::Right), "org-demote"),
+        ("org", alt(Key::Up), "org-move-subtree-up"),
+        ("org", alt(Key::Down), "org-move-subtree-down"),
+        ("org", alt(Key::Enter), "org-insert-heading"),
+        ("markdown", backtab(), "md-global-cycle"),
+        ("markdown", alt(Key::Left), "md-promote"),
+        ("markdown", alt(Key::Right), "md-demote"),
+        ("markdown", alt(Key::Up), "md-move-subtree-up"),
+        ("markdown", alt(Key::Down), "md-move-subtree-down"),
+        ("markdown", alt(Key::Enter), "md-insert-heading"),
+        ("file-tree", backtab(), "file-tree-global-cycle"),
+        ("insert", backtab(), "snippet-prev-field"),
+    ];
+    let kernel = Editor::new();
+    for (map, key, command) in cases {
+        let km = &editor.keymaps[map];
+        assert_eq!(
+            km.lookup(std::slice::from_ref(&key)),
+            LookupResult::Exact(command),
+            "{map} {key:?}"
+        );
+        let mut parent = km.parent.clone();
+        while let Some(name) = parent {
+            let km = &kernel.keymaps[&name];
+            assert_eq!(
+                km.lookup(std::slice::from_ref(&key)),
+                LookupResult::None,
+                "{map} shadows {name} {key:?}"
+            );
+            parent = km.parent.clone();
+        }
+    }
+    // The misparsed forms used to make `S` and Alt+letter prefixes.
+    for map in ["org", "markdown", "insert"] {
+        for key in [KeyPress::char('S'), alt(Key::Char('S'))] {
+            assert_ne!(
+                editor.keymaps[map].lookup(std::slice::from_ref(&key)),
+                LookupResult::Prefix,
+                "{map} {key:?}"
+            );
+        }
+    }
+}

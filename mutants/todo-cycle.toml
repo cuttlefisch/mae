@@ -1,0 +1,146 @@
+# TODO cycling over the declared sequences (#463).
+
+[[mutant]]
+id = "todo-cycle/declared-ignored"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_files_todo_line_overrides_the_option)"
+ref = "the file's #+TODO sequence is the cycle"
+[[mutant.edit]]
+file = "crates/core/src/editor/org_ops.rs"
+find = '''mae_org::parse(&text, &options)'''
+replace = '''mae_org::parse("", &options)'''
+
+[[mutant]]
+id = "todo-cycle/option-ignored"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(the_option_sets_the_sequence)"
+ref = "org_todo_keywords is the cycle without #+TODO"
+[[mutant.edit]]
+file = "crates/core/src/editor/org_ops.rs"
+find = '''.with_todo_sequences(fallback.into_iter().collect());'''
+replace = '''.with_todo_sequences(fallback.into_iter().take(0).chain([TodoSequence::parse("TODO | DONE")]).collect());'''
+
+[[mutant]]
+id = "todo-cycle/undeclared-doubled"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_undeclared_state_keyword_is_replaced_by_its_done_ness)"
+ref = "an undeclared state is never doubled"
+[[mutant.edit]]
+file = "crates/core/src/editor/org_ops.rs"
+find = '''None if is_todo_keyword(&sequences, word) => {'''
+replace = '''None if is_todo_keyword(&sequences, word) && sequences.is_empty() => {'''
+
+[[mutant]]
+id = "todo-cycle/undeclared-done-ness-ignored"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_undeclared_state_keyword_is_replaced_by_its_done_ness)"
+ref = "done-ness decides where an undeclared state goes"
+[[mutant.edit]]
+file = "crates/core/src/editor/org_ops.rs"
+find = '''let done = DONE_STATES.contains(&word);'''
+replace = '''let done = false;'''
+
+[[mutant]]
+id = "todo-cycle/invalid-option-accepted"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(an_invalid_option_value_is_refused)"
+ref = "an invalid org_todo_keywords is refused when set"
+[[mutant.edit]]
+file = "crates/core/src/editor/option_ops.rs"
+find = '''crate::editor::org_ops::parse_todo_keywords(value)?;'''
+replace = '''let _ = crate::editor::org_ops::parse_todo_keywords(value);'''
+
+[[mutant]]
+id = "todo-cycle/wraps-past-none"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(default_sequence_is_todo_done)"
+ref = "the last state cycles to none"
+[[mutant.edit]]
+file = "crates/core/src/editor/org_ops.rs"
+find = '''Some(states.get(at + 1).cloned())'''
+replace = '''Some(Some(states[(at + 1) % states.len()].clone()))'''
+
+[[mutant]]
+id = "todo-cycle/backward-ignored"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(backward_is_the_inverse_of_forward)"
+ref = "backward reverses the states"
+[[mutant.edit]]
+file = "crates/core/src/editor/org_ops.rs"
+find = '''if !forward {'''
+replace = '''if !forward && false {'''
+
+[[mutant]]
+id = "todo-cycle/cookie-outside-unit"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(cycle_and_parent_cookie_undo_together)"
+ref = "the cookie undoes with the keyword"
+[[mutant.edit]]
+file = "crates/core/src/editor/org_ops.rs"
+find = '''
+        self.update_statistics_cookies(row);
+        self.buffers[buf_idx].end_undo_group();
+'''
+replace = '''
+        self.buffers[buf_idx].end_undo_group();
+        self.update_statistics_cookies(row);
+'''
+
+[[mutant]]
+id = "todo-cycle/enter-ignores-declared"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(enter_cycles_a_declared_keyword)"
+ref = "Enter cycles a declared keyword"
+[[mutant.edit]]
+file = "crates/core/src/editor/heading_ops.rs"
+find = '''if is_todo_keyword(&self.todo_sequences(buf_idx), word) {'''
+replace = '''if is_todo_keyword(&self.todo_sequences(buf_idx), word) && false {'''
+
+[[mutant]]
+id = "todo-cycle/priority-before-keyword"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(priority_stays_behind_a_declared_keyword)"
+ref = "the priority follows a declared keyword"
+[[mutant.edit]]
+file = "crates/core/src/editor/org_ops.rs"
+find = '''let before = if keyword { slot + word.len() } else { slot };'''
+replace = '''let before = slot;'''
+
+[[mutant]]
+id = "todo-cycle/comment-is-heading"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_comment_line_in_an_org_buffer_is_not_a_heading)"
+ref = "# is a comment in org"
+[[mutant.edit]]
+file = "crates/core/src/editor/org_ops.rs"
+find = '''Some(Language::Org) => '*','''
+replace = '''Some(Language::Org) if line.is_empty() => '*','''
+
+[[mutant]]
+id = "todo-cycle/no-boundary-before-group"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_direct_todo_step_does_not_merge_into_the_edit_before_it)"
+ref = "a group starts its own undo step on a shared buffer"
+[[mutant.edit]]
+file = "crates/core/src/buffer.rs"
+find = '''
+            self.sync_undo_boundary();
+        }
+        self.undo_group_depth += 1;
+'''
+replace = '''
+        }
+        self.undo_group_depth += 1;
+'''
