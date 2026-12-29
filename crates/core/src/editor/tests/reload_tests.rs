@@ -179,10 +179,12 @@ fn a_babel_commit_after_recover_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let (mut editor, path) = visiting(dir.path(), "a.org", ORG);
     let (source, edit) = edit_block(&mut editor);
+    // The block itself survives: only the replacement refuses the commit.
+    let recovered = format!("* a new heading\n\n{ORG}");
     assert!(editor.switch_to_buffer(source));
-    recover(&mut editor, dir.path(), &path, "short\n");
+    recover(&mut editor, dir.path(), &path, &recovered);
     assert!(editor.switch_to_buffer(edit));
-    assert_commit_refused(&mut editor, source, "short\n");
+    assert_commit_refused(&mut editor, source, &recovered);
 }
 
 #[test]
