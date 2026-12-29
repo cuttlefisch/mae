@@ -914,10 +914,12 @@ fn main() -> io::Result<()> {
                 .iter()
                 .map(|t| {
                     // ADR-050 D2: annotations are mechanically derived from
-                    // the tool's own PermissionTier, never hand-authored --
-                    // see mae_ai::annotations_for_tier for the single source
-                    // of truth. A tool with no declared tier gets no
-                    // annotations at all (never guess readOnlyHint: true).
+                    // the tool's own PermissionTier (and, for openWorldHint,
+                    // its name/category), never hand-authored -- see
+                    // mae_ai::annotations_for_tier / mae_ai::tool_open_world_hint
+                    // for the single sources of truth. A tool with no declared
+                    // tier gets no annotations at all (never guess
+                    // readOnlyHint: true).
                     let annotations = t.permission.map(|tier| {
                         let (read_only_hint, destructive_hint, idempotent_hint) =
                             mae_ai::annotations_for_tier(tier);
@@ -926,6 +928,7 @@ fn main() -> io::Result<()> {
                             read_only_hint: Some(read_only_hint),
                             destructive_hint: Some(destructive_hint),
                             idempotent_hint: Some(idempotent_hint),
+                            open_world_hint: mae_ai::tool_open_world_hint(&t.name),
                         }
                     });
                     mae_mcp::protocol::ToolInfo {

@@ -446,6 +446,46 @@ pub fn annotations_for_tier(tier: PermissionTier) -> (bool, bool, bool) {
     }
 }
 
+/// The MCP `openWorldHint` for a tool: `Some(true)` if it reaches entities
+/// *outside* MAE and the user's own machine (the open internet, an arbitrary
+/// shell, a remote service); `Some(false)` if it provably touches only local,
+/// in-process or local-process state (LSP servers, DAP adapters, the debugger);
+/// `None` otherwise, leaving the client on the MCP spec's own default (`true`,
+/// i.e. assume open world) rather than asserting a closed world we are not
+/// certain of.
+///
+/// Single source of truth, like [`annotations_for_tier`] — the mapping lives
+/// here and `open_world_hint_*` tests pin it, never hand-authored per tool.
+/// The bias is deliberately toward `true`/absent: a wrong `false` would tell a
+/// client (e.g. VS Code's Copilot) that a network/shell tool is safe to run
+/// unattended, the same failure mode a wrong `read_only_hint: true` has. Tier
+/// cannot express this (a `Privileged` tool may be purely local; a `Shell` tool
+/// reaches the world), so it is classified by name/category here.
+pub fn tool_open_world_hint(name: &str) -> Option<bool> {
+    // Explicit open-world set + families. `classify_tool_category` returns
+    // `None` for `shell_exec`, so the shell family is matched by name, not
+    // category.
+    let open_world = matches!(
+        name,
+        "web_fetch"
+            | "lookup_online"
+            | "github_pr_status"
+            | "kb_enrich"
+            | "kb_export_subgraph_html"
+    ) || name.starts_with("shell_")
+        || name.starts_with("org_export")
+        || classify_tool_category(name) == Some(ToolCategory::Web);
+    if open_world {
+        return Some(true);
+    }
+    // Provably local: a language server, a debug adapter and the debugger are
+    // local processes, not external internet entities.
+    match classify_tool_category(name) {
+        Some(ToolCategory::Lsp | ToolCategory::Dap | ToolCategory::Debug) => Some(false),
+        _ => None,
+    }
+}
+
 /// Policy for auto-approving or prompting for tool calls.
 ///
 /// ADR-090: the check ([`PermissionPolicy::decide`]) is three-state. There is

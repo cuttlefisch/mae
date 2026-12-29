@@ -1412,6 +1412,7 @@ mod tests {
                 read_only_hint: Some(true),
                 destructive_hint: Some(false),
                 idempotent_hint: Some(true),
+                open_world_hint: None,
             }),
         }];
         let msg = r#"{"jsonrpc":"2.0","id":5,"method":"tools/list"}"#;

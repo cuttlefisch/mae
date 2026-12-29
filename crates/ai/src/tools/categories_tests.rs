@@ -64,6 +64,58 @@ mod annotation_tests {
             );
         }
     }
+
+    /// The tools whose purpose reaches outside MAE and the machine must be
+    /// flagged open-world. `shell_exec` is the sharp case: `classify_tool_category`
+    /// returns `None` for it, so a category-only rule would miss the single most
+    /// open-world tool — the name-based fallback must catch it.
+    #[test]
+    fn network_and_shell_tools_are_open_world() {
+        for name in [
+            "web_fetch",
+            "lookup_online",
+            "github_pr_status",
+            "shell_exec",
+            "kb_enrich",
+            "kb_export_subgraph_html",
+            "org_export",
+        ] {
+            assert_eq!(
+                tool_open_world_hint(name),
+                Some(true),
+                "{name} reaches an external entity and must be openWorldHint: true"
+            );
+        }
+    }
+
+    /// Provably-local tools are closed-world; a wrong `true` here is merely
+    /// over-cautious, but a wrong `false` elsewhere is the dangerous direction,
+    /// so only the unambiguous local categories assert `false`.
+    #[test]
+    fn local_process_tools_are_closed_world() {
+        for name in ["lsp_hover", "dap_start", "debug_state"] {
+            assert_eq!(
+                tool_open_world_hint(name),
+                Some(false),
+                "{name} touches only a local process and must be openWorldHint: false"
+            );
+        }
+    }
+
+    /// The ambiguous middle is deliberately left `None` (the MCP spec's own
+    /// `true` default) rather than guessing a closed world. The attacker case:
+    /// a tool that *might* shell out or reach the network must never be asserted
+    /// `false`, so we never claim more safety than we can prove.
+    #[test]
+    fn ambiguous_tools_are_left_to_the_spec_default_not_asserted_closed() {
+        for name in ["kb_search", "buffer_write", "execute_command", "git_status"] {
+            assert_ne!(
+                tool_open_world_hint(name),
+                Some(false),
+                "{name} must not be asserted closed-world (never claim unproven safety)"
+            );
+        }
+    }
 }
 
 #[cfg(test)]
