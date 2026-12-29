@@ -184,7 +184,9 @@ trait Disk {
         fs::rename(from, to)
     }
 
-    /// The in-place copy of the temporary into the target.
+    /// The in-place copy of the temporary into the target (Unix only: elsewhere
+    /// a save always renames).
+    #[cfg(unix)]
     fn copy(&self, from: &mut fs::File, to: &mut fs::File) -> io::Result<u64> {
         io::copy(from, to)
     }
@@ -348,7 +350,7 @@ fn attributes_any(path: &Path, pick: impl Fn(&[u8]) -> bool) -> bool {
 
 /// Elsewhere only hard links are detected: macOS ACLs are not attributes, and
 /// its `com.apple.*` attributes are on most files.
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(unix, not(target_os = "linux")))]
 fn has_extended_attributes(_path: &Path) -> bool {
     false
 }
