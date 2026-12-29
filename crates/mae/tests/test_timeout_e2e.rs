@@ -78,7 +78,9 @@ fn a_timeout_that_is_not_a_positive_number_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let f = probe(dir.path());
     for bad in ["0", "-1", "soon"] {
+        let tmpdir = tempfile::tempdir().unwrap();
         let out = Command::new(env!("CARGO_BIN_EXE_mae"))
+            .env("TMPDIR", tmpdir.path())
             .arg("--test")
             .arg(&f)
             .arg("--clean")
@@ -86,5 +88,13 @@ fn a_timeout_that_is_not_a_positive_number_is_refused() {
             .output()
             .unwrap();
         assert_eq!(out.status.code(), Some(2), "--test-timeout {bad}");
+        let left: Vec<_> = std::fs::read_dir(tmpdir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(
+            left.is_empty(),
+            "a refused run left its sandbox behind: {left:?}"
+        );
     }
 }
