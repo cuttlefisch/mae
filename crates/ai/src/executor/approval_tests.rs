@@ -256,18 +256,25 @@ fn reads_still_dispatch_without_a_prompt_under_the_shipped_default() {
     }
 }
 
-/// The sharp edge that bit `request_tools` when the default dropped: a tool
-/// **absent** from `all_tools` has no declared tier, so dispatch falls back to
-/// `Write` — which under the shipped default is askable, not automatic.
+/// A tool **absent** from `all_tools` has no declared tier, so dispatch takes
+/// the untiered floor — `UNTIERED_FLOOR` (Privileged), fail-closed, matching
+/// the interactive path (`decide_and_present`) and the session gate's
+/// `an_untiered_tool_is_treated_as_privileged_not_trusted`. It is NOT the
+/// tool's own declared tier, and no longer the old `Write` default.
 ///
-/// That fallback is correct (an unknown tool is not a trusted one), but it
-/// means any tool that is *dispatchable by name* must also be *present in the
-/// dispatch list*, or its own declared tier is silently ignored. `request_tools`
-/// declares `ReadOnly` and was only ever appended to the **advertised** list;
-/// pure discovery consequently started requiring approval. Asserted here so the
-/// fallback's blast radius is written down rather than rediscovered.
+/// The attacker case this closes (#590): on a non-interactive surface with a
+/// generous ceiling — external MCP with `auto_approve_tier = shell`, the
+/// Copilot-CRUD setup — the old `Write` floor would have *auto-approved* an
+/// untiered tool; `Privileged` gates it instead. The discovery concern the old
+/// `Write` default served (a `ReadOnly` meta-tool staying askable rather than
+/// denied) is handled the right way — by keeping the meta-tools *in* the
+/// dispatch list, not by weakening every untiered tool to `Write` — which the
+/// second half asserts: still present, still `ReadOnly`, still no prompt.
+///
+/// So: any tool dispatchable by name must be present in the dispatch list, or
+/// it fails closed to Privileged. Written down rather than rediscovered.
 #[test]
-fn a_tool_missing_from_the_dispatch_list_falls_back_to_write_not_to_its_own_tier() {
+fn an_absent_tool_fails_closed_to_privileged_not_its_own_tier() {
     let mut editor = Editor::new();
     let tools_without_it: Vec<ToolDefinition> = all_tools()
         .into_iter()
@@ -278,22 +285,24 @@ fn a_tool_missing_from_the_dispatch_list_falls_back_to_write_not_to_its_own_tier
         Some(PermissionTier::ReadOnly),
         "precondition: the discovery meta-tools declare ReadOnly"
     );
+    // Absent from the list AND a generous (Shell) ceiling: the old `Write`
+    // floor would have auto-approved; the `Privileged` floor must still gate.
     match execute_tool(
         &mut editor,
         &call("search_tools", serde_json::json!({"query": "buffer"})),
         &tools_without_it,
-        &PermissionPolicy::default(),
+        &ceiling(PermissionTier::Shell),
     ) {
         ExecuteResult::NeedsApproval(req) => assert_eq!(
             req.tier,
-            PermissionTier::Write,
-            "an absent tool takes the Write fallback, NOT its own declared tier"
+            PermissionTier::Privileged,
+            "an absent tool must fail closed to Privileged, not Write or its own tier"
         ),
-        other => panic!("expected the Write fallback to ask, got {other:?}"),
+        other => panic!("an absent tool must be gated, not auto-approved: {other:?}"),
     }
-    // ...and with the tool present, its own `ReadOnly` is honoured and no
-    // approval is needed. This is the pair that makes the assertion above a
-    // statement about the *list*, not about `search_tools`.
+    // ...and with the tool present, its own `ReadOnly` is honoured and nothing
+    // is asked even under the shipped default — the discovery path is preserved
+    // by list membership, not by a weak dispatch default.
     match execute_tool(
         &mut editor,
         &call("search_tools", serde_json::json!({"query": "buffer"})),

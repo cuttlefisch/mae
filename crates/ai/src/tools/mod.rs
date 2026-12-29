@@ -459,13 +459,15 @@ mod tests {
     /// Every registered tool must declare a `PermissionTier` explicitly.
     ///
     /// `execute_tool_dispatch_body` resolves an absent tier with
-    /// `.unwrap_or(PermissionTier::Write)` — so a tool added without
-    /// `.permission(...)` is not refused, it is silently granted write access.
-    /// That is the fail-open shape ADR-084 D4 removes elsewhere, and AOSP's
-    /// AIDL compiler is the precedent for the fix: an unannotated interface is
-    /// a build failure, and "no permission required" has to be *chosen* rather
-    /// than defaulted into. All 208 tools satisfy this today; this test is what
-    /// keeps the 209th from quietly not.
+    /// `.unwrap_or(PermissionTier::UNTIERED_FLOOR)` (Privileged, fail-closed
+    /// since #590) — so a tool added without `.permission(...)` is no longer
+    /// silently granted write access. But relying on the default is still
+    /// wrong in the other direction: a tool that *should* be usable would be
+    /// gated at Privileged and effectively unreachable on most surfaces. Either
+    /// way the tier must be a *choice*, not a default. AOSP's AIDL compiler is
+    /// the precedent: an unannotated interface is a build failure, and the
+    /// permission has to be chosen rather than defaulted into. All 208 tools
+    /// satisfy this today; this test is what keeps the 209th from quietly not.
     #[test]
     fn every_registered_tool_declares_a_permission_tier() {
         let tools = ai_specific_tools(&OptionRegistry::new());

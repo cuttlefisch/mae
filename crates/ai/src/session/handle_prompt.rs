@@ -28,9 +28,10 @@ impl AgentSession {
             .iter()
             .find(|t| t.name == call.name)
             .and_then(|t| t.permission)
-            // An untiered tool is not a trusted tool. Same fail-closed
-            // default `mae-agent`'s executors use.
-            .unwrap_or(PermissionTier::Privileged);
+            // An untiered tool is not a trusted tool. Fails closed to the one
+            // shared floor `tool_dispatch`'s enforcement point also uses (#590),
+            // so the tier shown here is the tier enforced there.
+            .unwrap_or(PermissionTier::UNTIERED_FLOOR);
         // `effective_tier` only ever raises (decision #6: `set_option` on the
         // permission-tier option, `execute_command`'s real blast radius), and
         // it is the same function the dispatch enforcement point applies, so
