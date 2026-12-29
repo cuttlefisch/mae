@@ -220,12 +220,11 @@ impl Editor {
             }
             "revert-buffer" => {
                 let idx = self.active_buffer_idx();
-                if let Some(path) = self.buffers[idx].file_path().map(|p| p.to_path_buf()) {
+                if self.buffers[idx].file_path().is_some() {
                     self.fire_hook("before-revert");
-                    match Buffer::from_file(&path) {
-                        Ok(buf) => {
-                            let name = buf.name.clone();
-                            self.replace_buffer(idx, buf);
+                    match self.reload_buffer(idx) {
+                        Ok(()) => {
+                            let name = self.buffers[idx].name.clone();
                             self.window_mgr.focused_window_mut().cursor_row = 0;
                             self.window_mgr.focused_window_mut().cursor_col = 0;
                             self.fire_hook("after-revert");

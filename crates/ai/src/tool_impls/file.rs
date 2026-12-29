@@ -19,22 +19,17 @@ pub fn execute_open_file(editor: &mut Editor, args: &serde_json::Value) -> Resul
 
     // Check if file is already open in a buffer
     let file_path = PathBuf::from(&path);
-    let canonical = file_path.canonicalize().ok();
-    let existing_idx = editor.buffers.iter().enumerate().find_map(|(i, buf)| {
-        buf.file_path().and_then(|bp| {
-            if bp == file_path || canonical.as_deref() == bp.canonicalize().ok().as_deref() {
-                Some(i)
-            } else {
-                None
-            }
-        })
-    });
-    if let Some(idx) = existing_idx {
+    if let Some(idx) = editor.buffer_visiting(&file_path) {
         let name = editor.buffers[idx].name.clone();
         editor.display_buffer_for_agent(idx);
+        let missing = if file_path.exists() {
+            ""
+        } else {
+            "; the file is not on disk, the buffer holds the text last loaded"
+        };
         return Ok(format!(
-            "Switched to existing buffer '{}' (already open)",
-            name
+            "Switched to existing buffer '{}' (already open){}",
+            name, missing
         ));
     }
 
@@ -268,14 +263,15 @@ pub fn execute_create_file(
 
     // Writing under an open buffer with unsaved changes would make the reload
     // below discard them: refuse before anything is written.
-    if let Some(idx) = editor.buffer_visiting(file_path) {
-        if editor.buffers[idx].modified {
-            return Err(format!(
-                "'{}' is open in buffer '{}' with unsaved changes; save or revert it \
-                 before replacing the file",
-                path, editor.buffers[idx].name
-            ));
-        }
+    let unsaved = editor
+        .buffers_visiting(file_path)
+        .find(|&i| editor.buffers[i].modified);
+    if let Some(idx) = unsaved {
+        return Err(format!(
+            "'{}' is open in buffer '{}' with unsaved changes; save or revert it \
+             before replacing the file",
+            path, editor.buffers[idx].name
+        ));
     }
 
     // Create parent directories if needed
@@ -314,7 +310,7 @@ fn surface_created_file(
     // buffer content behind a reported success.
     // Matched by path, not by buffer name: a same-named buffer of another
     // directory is a different file and is left alone.
-    if let Some(existing) = editor.buffer_visiting(file_path) {
+    for existing in editor.buffers_visiting(file_path).collect::<Vec<_>>() {
         if let Err(e) = editor.reload_buffer(existing) {
             return Err(format!(
                 "Created '{}' ({} bytes) on disk, but the already-open buffer '{}' failed to \
@@ -935,5 +931,46 @@ mod sandbox_effect_tests {
         let args = serde_json::json!({ "path": inside.display().to_string() });
         execute_ai_save(&mut s.editor, &args).expect("a save inside the sandbox");
         assert!(inside.exists());
+    }
+
+    /// Every buffer visiting the path counts, not only the first one.
+    #[test]
+    fn create_file_is_refused_when_any_buffer_visiting_the_path_has_unsaved_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("twice.txt");
+        std::fs::write(&path, "on disk\n").unwrap();
+        let mut editor = Editor::new();
+        editor.open_file(&path);
+        let mut second = mae_core::Buffer::from_file(&path).unwrap();
+        second.insert_text_at(0, "unsaved ");
+        editor.buffers.push(second);
+
+        let result = execute_create_file(
+            &mut editor,
+            &serde_json::json!({"path": path.to_str().unwrap(), "content": "new\n"}),
+        );
+
+        let err = result.expect_err("unsaved changes in a second buffer");
+        assert!(err.contains("unsaved changes"), "{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "on disk\n");
+        assert_eq!(editor.buffers.last().unwrap().text(), "unsaved on disk\n");
+    }
+
+    /// The buffer outlives its file: the result says the file is not there.
+    #[test]
+    fn open_file_on_a_deleted_file_says_it_is_not_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gone.txt");
+        std::fs::write(&path, "kept\n").unwrap();
+        let mut editor = Editor::new();
+        let args = serde_json::json!({"path": path.to_str().unwrap()});
+        execute_open_file(&mut editor, &args).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let dotted = dir.path().join("./gone.txt");
+        for spelling in [&path, &dotted] {
+            let args = serde_json::json!({"path": spelling.to_str().unwrap()});
+            let result = execute_open_file(&mut editor, &args).unwrap();
+            assert!(result.contains("not on disk"), "{result}");
+        }
     }
 }

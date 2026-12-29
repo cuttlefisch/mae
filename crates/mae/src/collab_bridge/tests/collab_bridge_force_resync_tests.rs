@@ -144,3 +144,30 @@ fn compute_client_id_never_repeats_for_the_same_buffer_index() {
         assert_ne!(id, 1);
     }
 }
+
+/// A full-state load is a whole-text replacement like a reload: state holding
+/// offsets into the old text is dropped.
+#[test]
+fn a_resync_drops_state_that_refers_to_the_old_text() {
+    let mut editor = Editor::new();
+    let state =
+        |text: &str, client| mae_sync::text::TextSync::with_client_id(text, client).encode_state();
+    handle_collab_event(
+        &mut editor,
+        CollabEvent::BufferJoined {
+            doc_id: "notes.txt".to_string(),
+            state_bytes: state("a long line of the old text\n", 1),
+        },
+    );
+    editor.vi.syntax_selection_stack.push((0, 20));
+    handle_collab_event(
+        &mut editor,
+        CollabEvent::BufferResynced {
+            doc_id: "notes.txt".to_string(),
+            state_bytes: state("new\n", 2),
+        },
+    );
+    let idx = editor.find_buffer_by_name("notes.txt").unwrap();
+    assert_eq!(editor.buffers[idx].text(), "new\n");
+    assert!(editor.vi.syntax_selection_stack.is_empty());
+}

@@ -394,7 +394,20 @@ impl Editor {
             }
         }
 
-        // 7. Signal the binary to rekey its own maps
+        // 7. Babel edit buffers follow their source; a removed one is gone
+        for ctx in self
+            .buffers
+            .iter_mut()
+            .filter_map(|b| b.babel_edit_source.as_mut())
+        {
+            ctx.source_buffer = match ctx.source_buffer {
+                Some(i) if i == removed_idx => None,
+                Some(i) if i > removed_idx => Some(i - 1),
+                other => other,
+            };
+        }
+
+        // 8. Signal the binary to rekey its own maps
         self.pending_buffer_removals.push(removed_idx);
     }
 

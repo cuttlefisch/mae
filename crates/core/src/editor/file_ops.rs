@@ -1445,11 +1445,21 @@ impl Editor {
     /// one name in different directories are different buffers, and a buffer
     /// still visits its path when the file or its directory has left the disk.
     pub fn buffer_visiting(&self, path: &Path) -> Option<usize> {
+        self.buffers_visiting(path).next()
+    }
+
+    /// Every buffer visiting `path` (see [`Editor::buffer_visiting`]): more than
+    /// one can, e.g. after a save-as onto a file that is already open.
+    pub fn buffers_visiting<'a>(&'a self, path: &Path) -> impl Iterator<Item = usize> + 'a {
         let resolved = crate::workspace_trust::resolve(path);
-        self.buffers.iter().position(|b| {
-            b.file_path()
-                .is_some_and(|p| crate::workspace_trust::resolve(p) == resolved)
-        })
+        self.buffers
+            .iter()
+            .enumerate()
+            .filter(move |(_, b)| {
+                b.file_path()
+                    .is_some_and(|p| crate::workspace_trust::resolve(p) == resolved)
+            })
+            .map(|(i, _)| i)
     }
 
     /// Opens a file and returns its buffer index without modifying the window manager focus.

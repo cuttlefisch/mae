@@ -300,6 +300,7 @@ fn handle_buffer_state_event(
     };
     match load_ok {
         Ok(()) => {
+            editor.text_replaced(idx);
             let text_preview: String = editor.buffers[idx].text().chars().take(200).collect();
             info!(doc = %doc_id, buf_idx = idx, text_len = editor.buffers[idx].text().len(),
                 text_preview = %text_preview, "buffer joined: sync state loaded");

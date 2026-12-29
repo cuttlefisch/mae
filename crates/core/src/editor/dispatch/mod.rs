@@ -298,8 +298,7 @@ impl Editor {
                         .unwrap_or_default();
                     match mae_format::format_with_external(&fmt, &content, &path) {
                         Ok(result) if result.changed => {
-                            self.buffers[idx]
-                                .replace_rope(ropey::Rope::from_str(&result.formatted));
+                            self.replace_buffer_rope(idx, ropey::Rope::from_str(&result.formatted));
                             self.set_status("Formatted with external formatter");
                         }
                         Ok(_) => self.set_status("Already formatted"),
@@ -325,8 +324,7 @@ impl Editor {
                         .unwrap_or_default();
                     if let Ok(result) = mae_format::format_with_external(&fmt, &content, &path) {
                         if result.changed {
-                            self.buffers[idx]
-                                .replace_rope(ropey::Rope::from_str(&result.formatted));
+                            self.replace_buffer_rope(idx, ropey::Rope::from_str(&result.formatted));
                         }
                     }
                 }

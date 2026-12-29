@@ -374,26 +374,37 @@ impl Editor {
         self.vi.last_edit = None;
     }
 
-    /// Reload a buffer from its file, in place. An insert session on it goes
-    /// on, but what it recorded of the old text is dropped: its undo actions,
-    /// its offsets and block rows, and the change `.` would repeat. So are the
-    /// expanded selections and the search matches, and a babel edit buffer
-    /// opened from it can no longer commit.
+    /// Reload a buffer from its file, in place.
     pub fn reload_buffer(&mut self, idx: usize) -> std::io::Result<()> {
         self.buffers[idx].reload_from_disk()?;
+        self.text_replaced(idx);
+        Ok(())
+    }
+
+    /// Put `rope` in place of a buffer's text (recover, format). The result is
+    /// not what was loaded or saved, so the buffer is modified.
+    pub(crate) fn replace_buffer_rope(&mut self, idx: usize, rope: ropey::Rope) {
+        self.buffers[idx].replace_rope(rope);
+        self.buffers[idx].modified = true;
+        self.text_replaced(idx);
+    }
+
+    /// The text of buffer `idx` was replaced as a whole. Every such replacement
+    /// of a buffer a user edits ends here. An insert session on it goes on, but
+    /// what it recorded of the old text is dropped: its offsets and block rows,
+    /// and the change `.` would repeat. So are the expanded selections; cursors
+    /// and selections are clamped, search matches recomputed, and a language
+    /// server is sent the new text. A babel edit buffer opened from it can no
+    /// longer commit (see [`Buffer::text_epoch`]).
+    pub fn text_replaced(&mut self, idx: usize) {
         if self.buffers[idx].has_insert_group() {
             self.forget_change_in_progress();
         }
         self.vi.syntax_selection_stack.clear();
-        for ctx in self
-            .buffers
-            .iter_mut()
-            .filter_map(|b| b.babel_edit_source.as_mut())
-        {
-            ctx.source_reloaded |= ctx.source_buffer == idx;
-        }
+        self.clamp_all_cursors();
+        // Matches belong to the buffer on screen, which `idx` may not be.
         self.recompute_search_matches();
-        Ok(())
+        self.lsp_notify_did_change_for_buffer(idx);
     }
 
     /// The dot-repeat record a normal insert exit would leave, for a session

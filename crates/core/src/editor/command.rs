@@ -392,17 +392,14 @@ impl Editor {
             }
             "recover" => {
                 let idx = self.active_buffer_idx();
-                let custom_dir = if self.swap_directory.is_empty() {
-                    None
-                } else {
-                    Some(std::path::Path::new(&self.swap_directory))
-                };
+                let swap_directory = self.swap_directory.clone();
+                let custom_dir =
+                    (!swap_directory.is_empty()).then(|| std::path::Path::new(&swap_directory));
                 if let Some(fp) = self.buffers[idx].file_path().map(|p| p.to_path_buf()) {
                     let swap_path = crate::swap::swap_path_for(&fp, custom_dir);
                     match crate::swap::read_swap(&swap_path) {
                         Ok((_header, rope)) => {
-                            self.buffers[idx].replace_rope(rope);
-                            self.buffers[idx].modified = true;
+                            self.replace_buffer_rope(idx, rope);
                             let _ = crate::swap::delete_swap(&fp, custom_dir);
                             self.buffers[idx].swap = crate::swap::SwapState::default();
                             self.set_status(

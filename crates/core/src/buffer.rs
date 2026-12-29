@@ -372,21 +372,30 @@ pub struct Buffer {
     /// ~50 bytes each ≈ 500 bytes). A warning fires if this exceeds 1000 entries,
     /// which indicates the drain loop is stalled or disconnected.
     pub pending_sync_updates: Vec<Vec<u8>>,
+    /// Names this buffer's text as a whole: unique across buffers, and
+    /// renewed by every whole-text replacement (not by edits).
+    text_epoch: u64,
+}
+
+fn next_text_epoch() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Context for a babel edit-special buffer (Emacs `C-c '` / `org-edit-special`).
 /// Tracks the source buffer and block location so changes can be written back.
 #[derive(Debug, Clone)]
 pub struct BabelEditContext {
-    /// Buffer index of the source org file.
-    pub source_buffer: usize,
+    /// Buffer index of the source org file; `None` once it has been removed.
+    pub source_buffer: Option<usize>,
     /// Line range of the src block in the source buffer (begin_src..end_src, inclusive).
     pub block_line_range: (usize, usize),
     /// Character range (ropey char-index, not byte offset) of the body
     /// within the source buffer.
     pub body_char_range: (usize, usize),
-    /// The source was reloaded from disk since: the ranges above are stale.
-    pub source_reloaded: bool,
+    /// The source's [`Buffer::text_epoch`] when the block was opened: a
+    /// different one means the ranges above are stale.
+    pub source_epoch: u64,
     /// Block name (for status display).
     pub block_name: Option<String>,
     /// Language (for restoring context).
@@ -416,6 +425,7 @@ impl Default for Buffer {
 impl Buffer {
     pub fn new() -> Self {
         Buffer {
+            text_epoch: next_text_epoch(),
             rope: Rope::new(),
             file_path: None,
             modified: false,
@@ -774,11 +784,15 @@ impl Buffer {
     }
 
     /// Replace the entire rope content (used by `:recover` from swap file).
-    pub fn replace_rope(&mut self, rope: Rope) {
+    ///
+    /// Callers go through [`crate::Editor::replace_buffer_rope`].
+    pub(crate) fn replace_rope(&mut self, rope: Rope) {
         self.rope = rope;
         // Rebuild sync doc and queue broadcast if enabled.
         self.sync_rebuild_from_rope();
-        self.generation += 1;
+        self.bump_generation();
+        self.renew_text_epoch();
+        self.drop_line_ranges();
         self.undo_stack.clear();
         self.redo_stack.clear();
     }
@@ -861,6 +875,8 @@ impl Buffer {
         // Rebuild sync doc if enabled — keeps yrs in sync with rope.
         self.sync_rebuild_from_rope();
         self.bump_generation();
+        self.renew_text_epoch();
+        self.drop_line_ranges();
         self.modified = false;
         self.changed_lines.clear();
         self.file_mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
@@ -890,8 +906,24 @@ impl Buffer {
         // Rebuild sync doc and queue broadcast if enabled.
         self.sync_rebuild_from_rope();
         self.bump_generation();
+        self.renew_text_epoch();
         self.undo_stack.clear();
         self.redo_stack.clear();
+    }
+
+    /// See the `text_epoch` field.
+    pub fn text_epoch(&self) -> u64 {
+        self.text_epoch
+    }
+
+    fn renew_text_epoch(&mut self) {
+        self.text_epoch = next_text_epoch();
+    }
+
+    /// Folds and narrowing name lines of a text that is gone.
+    fn drop_line_ranges(&mut self) {
+        self.folded_ranges.clear();
+        self.narrowed_range = None;
     }
 
     // --- Text extraction ---
@@ -1420,6 +1452,8 @@ impl Buffer {
         self.modified = false;
         self.saved_content_hash = None; // join path, not yet saved locally
         self.bump_generation();
+        self.renew_text_epoch();
+        self.drop_line_ranges();
         Ok(())
     }
 

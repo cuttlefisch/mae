@@ -373,10 +373,10 @@ impl Editor {
         }
 
         let ctx = crate::buffer::BabelEditContext {
-            source_buffer: buf_idx,
+            source_buffer: Some(buf_idx),
             block_line_range: block.line_range,
             body_char_range: block.body_char_range,
-            source_reloaded: false,
+            source_epoch: self.buffers[buf_idx].text_epoch(),
             block_name: block.name.clone(),
             language: block.language.clone(),
         };
@@ -417,27 +417,26 @@ impl Editor {
             }
         };
 
-        if ctx.source_reloaded {
+        let refusal = match ctx.source_buffer.and_then(|i| self.buffers.get(i)) {
+            None => Some("Not committed: the source buffer no longer exists"),
+            Some(source) if source.text_epoch() != ctx.source_epoch => Some(
+                "Not committed: the source was reloaded or replaced since this block was \
+                 opened. Copy your changes, kill this buffer and open the block again",
+            ),
+            Some(_) => None,
+        };
+        let (None, Some(source_idx)) = (refusal, ctx.source_buffer) else {
             // Kept, so the edits can be copied out of it.
             self.buffers[buf_idx].babel_edit_source = Some(ctx);
-            self.set_status(
-                "Not committed: the source was reloaded since this block was opened. \
-                 Copy your changes, kill this buffer and open the block again",
-            );
+            self.set_status(refusal.unwrap_or_default());
             return;
-        }
+        };
 
         // Read the edited content
         let new_body = self.buffers[buf_idx].rope().to_string();
 
-        // Validate source buffer still exists
-        if ctx.source_buffer >= self.buffers.len() {
-            self.set_status("Source buffer no longer exists");
-            return;
-        }
-
         // Replace body in source buffer
-        let src_buf = &mut self.buffers[ctx.source_buffer];
+        let src_buf = &mut self.buffers[source_idx];
         src_buf.begin_undo_group();
         if ctx.body_char_range.0 < ctx.body_char_range.1 {
             src_buf.delete_range(ctx.body_char_range.0, ctx.body_char_range.1);
@@ -446,7 +445,6 @@ impl Editor {
         src_buf.end_undo_group();
 
         // Kill edit buffer and switch back to source
-        let source_idx = ctx.source_buffer;
         self.kill_buffer_at(buf_idx);
 
         // Adjust source_idx if needed (kill might shift indices)
