@@ -201,7 +201,7 @@ replace = '''"SELECT DISTINCT node_id FROM kb_review_revisions WHERE kb_id = ?1 
 id = "daemon-review-draft-readers/node-never-served"
 runner = "daemon"
 targets = ["--lib"]
-filter = "test(a_draft_reader_reads_an_unserved_node_and_only_as_published_a_served_one)"
+filter = "test(a_draft_reader_sees_review_state_of_unserved_nodes_only)"
 ref = "D1: a node with a revision in force is served"
 [[mutant.edit]]
 file = "daemon/src/review/store.rs"

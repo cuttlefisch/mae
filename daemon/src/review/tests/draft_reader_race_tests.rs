@@ -333,6 +333,17 @@ async fn a_draft_reader_fetches_the_blobs_of_an_unserved_nodes_revisions_and_ver
     assert!(may(versioned.clone()).await, "n2's version");
     assert!(may(rendered.clone()).await, "n2's revision attachment");
     assert!(!may(successor_blob()).await, "a served node's draft");
+    // With the versions' content gone, as pruning leaves them, the revision
+    // alone holds open.png, and nothing holds the version's blob.
+    env.store
+        .review_write(|c| {
+            c.execute("UPDATE kb_node_history SET content = NULL WHERE node_id = 'n2'")?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert!(may(open_blob()).await, "n2's revision alone");
+    assert!(!may(versioned.clone()).await, "a pruned version");
     without_grant(&env).await;
     for sha in [open_blob(), versioned, rendered] {
         assert!(!may(sha).await, "a plain reader");
