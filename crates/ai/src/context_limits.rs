@@ -356,6 +356,45 @@ const TABLE: &[(&str, u64, usize, ModelTier)] = &[
 mod tests {
     use super::*;
 
+    /// Isolate exam-data I/O for a test: hold the process-wide env lock and point
+    /// `MAE_EXAM_RESULTS_DIR` at a fresh EMPTY tempdir, so `lookup()` reads no on-disk exam runs
+    /// and resolves `verification` purely from the static prefix table. Restores the previous
+    /// value and drops the tempdir on `Drop` — including on an assertion panic, unlike a manual
+    /// restore at the end of a test body.
+    ///
+    /// Without this, a real saved exam run in the developer's or CI's shared data dir
+    /// (`~/.local/share/mae/exam-results/`, e.g. a stale `deepseek-chat` *Fail* from a past
+    /// `model_exam` run) is genuinely consulted by `lookup()` and overrides the prefix table,
+    /// flaking the prefix-fallback assertions below. `exam_results_dir()` honours
+    /// `MAE_EXAM_RESULTS_DIR` ahead of `XDG_DATA_HOME`, so an empty tempdir forces the fallback.
+    ///
+    /// Field order matters: the explicit `Drop` runs before the fields drop, so the env var is
+    /// restored while `_lock` is still held; `_lock` (declared first) then releases last-but-one.
+    struct IsolatedExamDir {
+        _lock: std::sync::MutexGuard<'static, ()>,
+        prev: Option<String>,
+        _tmp: tempfile::TempDir,
+    }
+
+    impl IsolatedExamDir {
+        fn empty() -> Self {
+            let _lock = mae_effect_sandbox::lock_env();
+            let _tmp = tempfile::tempdir().expect("create exam-results tempdir");
+            let prev = std::env::var("MAE_EXAM_RESULTS_DIR").ok();
+            std::env::set_var("MAE_EXAM_RESULTS_DIR", _tmp.path());
+            Self { _lock, prev, _tmp }
+        }
+    }
+
+    impl Drop for IsolatedExamDir {
+        fn drop(&mut self) {
+            match &self.prev {
+                Some(v) => std::env::set_var("MAE_EXAM_RESULTS_DIR", v),
+                None => std::env::remove_var("MAE_EXAM_RESULTS_DIR"),
+            }
+        }
+    }
+
     #[test]
     fn claude_sonnet_limits() {
         let l = lookup("claude-sonnet-4-5");
@@ -665,6 +704,7 @@ mod tests {
 
     #[test]
     fn verified_models() {
+        let _exam = IsolatedExamDir::empty();
         assert_eq!(
             lookup("claude-opus-4-6").verification,
             ModelVerification::Verified
@@ -685,6 +725,7 @@ mod tests {
 
     #[test]
     fn testing_models() {
+        let _exam = IsolatedExamDir::empty();
         assert_eq!(
             lookup("gemini-2.5-pro").verification,
             ModelVerification::Testing
@@ -698,6 +739,7 @@ mod tests {
 
     #[test]
     fn untested_models() {
+        let _exam = IsolatedExamDir::empty();
         assert_eq!(
             lookup("qwen3-235b").verification,
             ModelVerification::Untested
@@ -740,13 +782,10 @@ mod tests {
         // point of wiring real exam runs in for exactly the Ollama models nobody has added
         // rows for yet. This model name deliberately matches nothing in TABLE.
         use crate::executor::model_exam::{save_exam_run, ExamResult, ExamRun, ExamVerdict};
-        let _lock = mae_effect_sandbox::lock_env();
-
-        let tmp_guard = tempfile::tempdir().unwrap();
-        let tmp = tmp_guard.path().join("results");
-        std::fs::create_dir_all(&tmp).unwrap();
-        let prev = std::env::var("MAE_EXAM_RESULTS_DIR").ok();
-        std::env::set_var("MAE_EXAM_RESULTS_DIR", &tmp);
+        // Same isolation as the prefix-fallback tests, but here we also WRITE into the dir:
+        // `save_exam_run` creates and writes under `MAE_EXAM_RESULTS_DIR` (the guard's tempdir),
+        // and the guard restores the env + drops the tempdir on scope exit.
+        let _exam = IsolatedExamDir::empty();
 
         let model_name = "totally-unrecognized-local-model-xyz";
         // No exam data yet -> falls all the way to Untested (not just TABLE-fallback).
@@ -784,16 +823,11 @@ mod tests {
         let limits = lookup(model_name);
         assert_eq!(limits.context_window, default_limits.context_window);
         assert_eq!(limits.max_rounds, default_limits.max_rounds);
-
-        match prev {
-            Some(v) => std::env::set_var("MAE_EXAM_RESULTS_DIR", v),
-            None => std::env::remove_var("MAE_EXAM_RESULTS_DIR"),
-        }
-        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]
     fn unknown_model_untested() {
+        let _exam = IsolatedExamDir::empty();
         assert_eq!(
             lookup("totally-unknown-model").verification,
             ModelVerification::Untested
