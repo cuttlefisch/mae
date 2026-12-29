@@ -32,7 +32,12 @@ fn a_reload_drops_the_expanded_selections() {
     assert!(editor.syntax_expand_selection());
     assert!(editor.syntax_expand_selection());
 
-    reload_with(&mut editor, &path, "\n");
+    // Longer than before, so the old ranges would still fit the new text.
+    reload_with(
+        &mut editor,
+        &path,
+        "struct Other { field: u32, more: u32 }\n",
+    );
 
     assert!(!editor.syntax_contract_selection());
     assert!(
@@ -152,6 +157,7 @@ fn contracting_after_revert_buffer_to_a_shorter_file_selects_nothing() {
     std::fs::write(&path, "\n").unwrap();
     editor.set_mode(Mode::Normal);
     editor.dispatch_builtin("revert-buffer");
+    assert!(editor.vi.syntax_selection_stack.is_empty());
     assert!(!editor.syntax_contract_selection());
 }
 

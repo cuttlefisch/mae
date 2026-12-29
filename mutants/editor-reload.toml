@@ -25,40 +25,6 @@ find = '''        self.vi.syntax_selection_stack.clear();
 replace = ''''''
 
 [[mutant]]
-id = "editor-reload/babel-not-marked"
-runner = "editor"
-targets = ["-p", "mae-core", "--lib"]
-filter = "test(a_babel_commit_after_the_source_was_reloaded_is_refused)"
-ref = "a reload marks the edit buffers opened from it"
-[[mutant.edit]]
-file = "crates/core/src/editor/edit_ops.rs"
-find = '''ctx.source_reloaded |= ctx.source_buffer == idx;'''
-replace = '''ctx.source_reloaded |= false;'''
-
-[[mutant]]
-id = "editor-reload/babel-commits-stale"
-runner = "editor"
-targets = ["-p", "mae-core", "--lib"]
-filter = "test(a_babel_commit_after_the_source_was_reloaded_is_refused)"
-ref = "a marked edit buffer does not commit"
-[[mutant.edit]]
-file = "crates/core/src/editor/babel_ops.rs"
-find = '''if ctx.source_reloaded {'''
-replace = '''if false {'''
-
-[[mutant]]
-id = "editor-reload/search-matches-stale"
-runner = "editor"
-targets = ["-p", "mae-core", "--lib"]
-filter = "test(a_reload_recomputes_the_search_matches)"
-ref = "a reload recomputes the search matches"
-[[mutant.edit]]
-file = "crates/core/src/editor/edit_ops.rs"
-find = '''        self.recompute_search_matches();
-        Ok(())'''
-replace = '''        Ok(())'''
-
-[[mutant]]
 id = "editor-reload/topic-drive-spec"
 runner = "editor"
 targets = ["-p", "mae-core", "--lib"]
@@ -105,3 +71,186 @@ ref = "a NUL is never part of a topic"
 file = "crates/core/src/editor/command.rs"
 find = '''['/', '\\', '\0']'''
 replace = '''['/', '\\']'''
+
+[[mutant]]
+id = "editor-reload/babel-commits-stale"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_babel_commit_after_the_source_was_reloaded_is_refused)"
+ref = "an edit buffer does not commit into another text"
+[[mutant.edit]]
+file = "crates/core/src/editor/babel_ops.rs"
+find = '''source.text_epoch() != ctx.source_epoch'''
+replace = '''false'''
+
+[[mutant]]
+id = "editor-reload/reload-keeps-the-epoch"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_babel_commit_after_the_source_was_reloaded_is_refused)"
+ref = "a reload renews the text epoch"
+[[mutant.edit]]
+file = "crates/core/src/buffer.rs"
+find = '''self.renew_text_epoch();
+        self.drop_line_ranges();
+        self.modified = false;
+        self.changed_lines.clear();'''
+replace = '''self.drop_line_ranges();
+        self.modified = false;
+        self.changed_lines.clear();'''
+
+[[mutant]]
+id = "editor-reload/rope-keeps-the-epoch"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_babel_commit_after_recover_is_refused)"
+ref = "a recover or format renews the text epoch"
+[[mutant.edit]]
+file = "crates/core/src/buffer.rs"
+find = '''self.bump_generation();
+        self.renew_text_epoch();
+        self.drop_line_ranges();
+        self.undo_stack.clear();'''
+replace = '''self.bump_generation();
+        self.drop_line_ranges();
+        self.undo_stack.clear();'''
+
+[[mutant]]
+id = "editor-reload/line-ranges-survive"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_reload_drops_folds_and_narrowing)"
+ref = "folds and narrowing go with the old text"
+[[mutant.edit]]
+file = "crates/core/src/buffer.rs"
+find = '''self.folded_ranges.clear();
+        self.narrowed_range = None;
+    }'''
+replace = '''}'''
+
+[[mutant]]
+id = "editor-reload/search-matches-stale"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_reload_recomputes_the_search_matches)"
+ref = "a replacement recomputes the search matches"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''        self.recompute_search_matches();
+        self.lsp_notify_did_change_for_buffer(idx);'''
+replace = '''        self.lsp_notify_did_change_for_buffer(idx);'''
+
+[[mutant]]
+id = "editor-reload/server-not-told"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_reload_tells_the_language_server_about_the_new_text)"
+ref = "a language server is sent the new text"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''        self.recompute_search_matches();
+        self.lsp_notify_did_change_for_buffer(idx);'''
+replace = '''        self.recompute_search_matches();'''
+
+[[mutant]]
+id = "editor-reload/revert-skips-the-step"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(contracting_after_revert_buffer_to_a_shorter_file_selects_nothing)"
+ref = "revert-buffer takes the replacement step"
+[[mutant.edit]]
+file = "crates/core/src/editor/dispatch/file.rs"
+find = '''match self.reload_buffer(idx) {'''
+replace = '''match self.buffers[idx].reload_from_disk() {'''
+
+[[mutant]]
+id = "editor-reload/recover-skips-the-step"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(recover_drops_the_expanded_selections_and_clamps_the_cursor)"
+ref = "recover takes the replacement step"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''        self.buffers[idx].modified = true;
+        self.text_replaced(idx);'''
+replace = '''        self.buffers[idx].modified = true;'''
+
+[[mutant]]
+id = "editor-reload/replaced-rope-not-modified"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(formatting_the_source_refuses_the_babel_commit_and_marks_it_modified)"
+ref = "a formatted buffer is modified"
+[[mutant.edit]]
+file = "crates/core/src/editor/edit_ops.rs"
+find = '''        self.buffers[idx].modified = true;
+        self.text_replaced(idx);'''
+replace = '''        self.text_replaced(idx);'''
+
+[[mutant]]
+id = "editor-reload/contract-unchecked"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(contracting_to_a_range_outside_the_buffer_is_refused)"
+ref = "a range outside the buffer is refused"
+[[mutant.edit]]
+file = "crates/core/src/editor/syntax_ops.rs"
+find = '''if start > end || end > rope.len_chars() {'''
+replace = '''if false {'''
+
+[[mutant]]
+id = "editor-reload/source-not-rekeyed"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_babel_commit_writes_to_its_source_after_a_lower_buffer_is_killed)"
+ref = "an edit buffer follows its source"
+[[mutant.edit]]
+file = "crates/core/src/editor/window_ops.rs"
+find = '''Some(i) if i > removed_idx => Some(i - 1),'''
+replace = ''''''
+
+[[mutant]]
+id = "editor-reload/removed-source-kept"
+runner = "editor"
+targets = ["-p", "mae-core", "--lib"]
+filter = "test(a_babel_commit_after_the_source_was_killed_writes_nowhere)"
+ref = "a removed source is gone"
+[[mutant.edit]]
+file = "crates/core/src/editor/window_ops.rs"
+find = '''Some(i) if i == removed_idx => None,'''
+replace = ''''''
+
+[[mutant]]
+id = "editor-reload/only-first-buffer-checked"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(create_file_is_refused_when_any_buffer_visiting_the_path_has_unsaved_changes)"
+ref = "every buffer visiting the path is checked"
+[[mutant.edit]]
+file = "crates/ai/src/tool_impls/file.rs"
+find = '''.find(|&i| editor.buffers[i].modified);'''
+replace = '''.next()
+        .filter(|&i| editor.buffers[i].modified);'''
+
+[[mutant]]
+id = "editor-reload/missing-file-unsaid"
+runner = "editor"
+targets = ["-p", "mae-ai", "--lib"]
+filter = "test(open_file_on_a_deleted_file_says_it_is_not_on_disk)"
+ref = "a buffer whose file is gone is reported as such"
+[[mutant.edit]]
+file = "crates/ai/src/tool_impls/file.rs"
+find = '''let missing = if file_path.exists() {'''
+replace = '''let missing = if true {'''
+
+[[mutant]]
+id = "editor-reload/resync-skips-the-step"
+runner = "editor"
+targets = ["-p", "mae", "--bin", "mae"]
+filter = "test(a_resync_drops_state_that_refers_to_the_old_text)"
+ref = "a full-state load takes the replacement step"
+[[mutant.edit]]
+file = "crates/mae/src/collab_bridge/events_doc.rs"
+find = '''            editor.text_replaced(idx);
+'''
+replace = ''''''

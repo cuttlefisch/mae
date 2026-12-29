@@ -543,8 +543,8 @@ filter = "test(create_file_over_a_buffer_with_unsaved_changes_is_refused)"
 ref = "an agent's create_file never replaces a file whose open buffer has unsaved changes"
 [[mutant.edit]]
 file = "crates/ai/src/tool_impls/file.rs"
-find = '''        if editor.buffers[idx].modified {'''
-replace = '''        if false {'''
+find = '''.find(|&i| editor.buffers[i].modified);'''
+replace = '''.find(|_| false);'''
 
 [[mutant]]
 id = "buffer-save/create-file-reloads-by-name"
@@ -554,6 +554,6 @@ filter = "test(create_file_leaves_a_same_named_buffer_of_another_directory_alone
 ref = "create_file reloads the buffer visiting that path, not one of the same name"
 [[mutant.edit]]
 file = "crates/ai/src/tool_impls/file.rs"
-find = '''    if let Some(existing) = editor.buffer_visiting(file_path) {'''
+find = '''    for existing in editor.buffers_visiting(file_path).collect::<Vec<_>>() {'''
 replace = '''    if let Some(existing) = editor.find_buffer_by_name(file_path.file_name().and_then(|n| n.to_str()).unwrap_or(path)) {'''
 
