@@ -75,15 +75,20 @@ deployment; that path cannot prompt, so `ask` and `deny` look the same from the 
 > agent can edit a `Makefile` and then ask you to build. For genuinely untrusted input, run MAE in a
 > container. See ADR-084's "What this does *not* fix" for the full, deliberately unflattering list.
 
-**Setting the tier.** Only two surfaces reach the enforced policy:
-- `MAE_AI_PERMISSIONS=readonly|write|shell|privileged` (environment variable), or
-- `auto_approve_tier` in `config.toml`'s `[ai]` section. Parsing is case-insensitive and accepts the
-  documented aliases (`standard`, `trusted`, `full`, `read-only`); an unrecognised value is a startup
-  error naming the bad value and the valid ones, rather than failing open.
+**Setting the tier.** The enforced value is the `ai_tier` option (config key `ai.auto_approve_tier`),
+reachable from every ordinary option surface, with the environment variable overriding all of them:
+- `MAE_AI_PERMISSIONS=readonly|write|shell|privileged` (environment variable) — highest precedence; or
+- the `ai_tier` option itself: `(set-option! "ai-tier" …)` / `:set ai-tier …` / `:set-save` (writes
+  `init.scm`), or `auto_approve_tier` in `config.toml`'s `[ai]` section. Parsing is case-insensitive and
+  accepts the documented aliases (`standard`, `trusted`, `full`, `read-only`); an unrecognised value is
+  a startup error naming the bad value and the valid ones, rather than failing open.
 
-The `ai_tier` editor option (`(set-option! "ai_tier" …)` / `:set ai-tier …`) currently changes only the
-status-bar badge and does **not** alter the enforced policy (ADR-084 D7, still open). Earlier revisions
-of this document referred to an option named `permission_tier`; no such option exists.
+A runtime `:set ai-tier …` (or `(set-option! …)`) **does** alter the enforced policy, taking effect on
+the next tool call: ADR-084 D7's live cell carries the option's current value into
+`effective_permission_policy` (`crates/mae/src/ai_event_handler.rs`). An earlier revision of this
+document claimed the option changed only the status-bar badge and left the enforced policy alone — that
+is no longer true, and it contradicted the precedence table above. (Earlier revisions also referred to
+an option named `permission_tier`; no such option exists.)
 
 **Workspace trust** — A project-local `.mae/init.scm` is arbitrary Scheme, and Scheme can spawn processes, so evaluating one is equivalent to running the project's code. MAE evaluates it **only** from a directory listed in `~/.config/mae/trusted-projects` (one absolute path per line; `#` comments allowed). Untrusted directories are skipped with a message naming the file and the line to add. Trust is exact-match: it is deliberately **not** inherited by subdirectories, so trusting a project does not trust a vendored dependency cloned inside it. A missing, unreadable, or malformed trust list trusts nothing.
 
