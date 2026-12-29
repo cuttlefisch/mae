@@ -16,9 +16,9 @@ use super::*;
 use crate::collab_handler::published_view::{refusal, Reader};
 use crate::review::served::{self, Decided};
 
-/// `served` for a revision in a served state.
+/// `served` for a published revision: in force, or once in force.
 pub(crate) const PUBLISHED: &str = "published";
-/// `served` for a working copy.
+/// `served` for a working copy, or a revision never in force.
 pub(crate) const WORKING: &str = "working";
 
 /// Mark a node-content reply with the copy it carries (D3). A refusal or a
@@ -117,7 +117,7 @@ async fn working_if_unserved(
 /// after `after`, `limit` at a time. `None` when the published view is the
 /// working copy, which a reader never reaches. A node that entered into force
 /// while the page was built has the page built again; should that happen
-/// twice, the published view's page alone is answered.
+/// twice, the published view's page alone is answered, as `view: "published"`.
 pub(super) async fn list(
     doc_store: &DocStore,
     kb_id: &str,
@@ -151,15 +151,14 @@ async fn list_once(
         true => served::served_set(doc_store, kb_id).await,
         false => None,
     };
-    #[cfg(test)]
-    doc_store.after_served_set().await;
     let published = crate::review::published::list(doc_store, kb_id, after, limit, principal);
     let Some(mut out) = published.await? else {
         return Ok(Decided::Stands(None));
     };
-    // With the served set unreadable, the published view's page alone.
+    #[cfg(test)]
+    doc_store.after_published_read().await;
+    // Without the served set, the published view's page alone, and named so.
     let Some(served) = served else {
-        out["view"] = json!("drafts");
         return Ok(Decided::Stands(Some(out)));
     };
     let (coll, encryption) = load_gated(doc_store, kb_id, principal).await?;

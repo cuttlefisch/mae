@@ -137,8 +137,14 @@ filter = "test(a_draft_reader_sees_review_state_of_unserved_nodes_only)"
 ref = "D4: a served node's draft revision answers as unknown"
 [[mutant.edit]]
 file = "daemon/src/review/reads.rs"
-find = '''            super::PUBLISHED_STATES.contains(&state.as_str()) || g.reads_drafts_of(caller, served)'''
-replace = '''            super::PUBLISHED_STATES.contains(&state.as_str()) || g.reads_drafts_of(caller, served && false)'''
+find = '''        if !g.reads_drafts_of(caller, served) {'''
+replace = '''        if !g.reads_drafts_of(caller, served && false) {'''
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''        if super::served::stays_unserved(store, kb_id, &node).await {
+            return read;'''
+replace = '''        if super::served::stays_unserved(store, kb_id, &node).await || true {
+            return read;'''
 
 [[mutant]]
 id = "daemon-review-draft-readers/pending-served-node"
@@ -401,7 +407,7 @@ filter = "test(a_node_entering_force_between_the_two_reads)"
 ref = "A9 D4: the served set is read before the published page"
 [[mutant.edit]]
 file = "daemon/src/kb_query_drafts.rs"
-find = '''    // With the served set unreadable, the published view's page alone.
+find = '''    // Without the served set, the published view's page alone, and named so.
 '''
 replace = '''    let served = match merge {
         true => served::served_set(doc_store, kb_id).await,
@@ -417,10 +423,24 @@ filter = "test(a_node_entering_force_between_the_two_reads)"
 ref = "A9 D4: the served set is read before the published revisions"
 [[mutant.edit]]
 file = "daemon/src/review/published_search.rs"
-find = '''    // With the served set unreadable, the search stays the published view's.
+find = '''    // Without the served set, the search stays the published view's, and is
+    // named so.
 '''
 replace = '''    let served = match merge {
         true => super::served::served_set(store, kb_id).await,
         false => served,
     };
 '''
+
+[[mutant]]
+id = "daemon-review-draft-readers/race-revision"
+runner = "daemon"
+targets = ["--lib"]
+filter = "test(a_node_entering_force_during_a_revision_read)"
+ref = "A9 D4: a revision read is decided after its last read"
+[[mutant.edit]]
+file = "daemon/src/review/reads.rs"
+find = '''        if super::served::stays_unserved(store, kb_id, &node).await {
+            return read;'''
+replace = '''        if super::served::stays_unserved(store, kb_id, &node).await || true {
+            return read;'''

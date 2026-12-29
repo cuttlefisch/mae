@@ -76,17 +76,17 @@ impl DocStore {
         self.pauses.between_export_reads.lock().unwrap().take()
     }
 
-    /// Set the one-shot pause [`Self::after_served_set`] takes.
+    /// Set the one-shot pause [`Self::after_published_read`] takes.
     #[cfg(test)]
-    pub(crate) fn pause_after_served_set(&self, pause: super::Pause) {
-        *self.pauses.after_served_set.lock().unwrap() = Some(pause);
+    pub(crate) fn pause_after_published_read(&self, pause: super::Pause) {
+        *self.pauses.after_published_read.lock().unwrap() = Some(pause);
     }
 
-    /// The one-shot test pause between a draft reader's read of the served
-    /// set and the read of the published view.
+    /// The one-shot test pause of a draft reader's list or search, after its
+    /// read of the published view.
     #[cfg(test)]
-    pub(crate) async fn after_served_set(&self) {
-        let pause = self.pauses.after_served_set.lock().unwrap().take();
+    pub(crate) async fn after_published_read(&self) {
+        let pause = self.pauses.after_published_read.lock().unwrap().take();
         if let Some(p) = pause {
             p.reached.notify_one();
             p.proceed.notified().await;

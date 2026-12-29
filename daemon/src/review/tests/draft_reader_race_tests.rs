@@ -166,9 +166,10 @@ async fn a_node_entering_force_during_search_is_searched_as_served() {
     assert_eq!(s["results"][0]["id"], "n3", "{s}");
 }
 
-/// Entering force between the two reads a list or a search is made of, `n2`
-/// is in the answer once, as served: in neither read, it would be missing;
-/// in both, it would be counted twice.
+/// Entering force once the published view is read, `n2` is not in it. The
+/// answer holds `n2` once all the same, as served, because the unserved are
+/// told from a served set read before: read after, it would hold `n2` in
+/// neither part.
 #[tokio::test]
 async fn a_node_entering_force_between_the_two_reads_is_answered_once() {
     for (method, params) in [
@@ -179,7 +180,7 @@ async fn a_node_entering_force_between_the_two_reads_is_answered_once() {
         let env = race_estate().await;
         let v = env.viewer.clone();
         let pause = new_pause();
-        env.store.pause_after_served_set(pause.clone());
+        env.store.pause_after_published_read(pause.clone());
         let raced = entering_at(&env, pause, call(&env, &v, method, params.clone())).await;
         let after = answer(call(&env, &v, method, params.clone()).await);
         assert_eq!(answer(raced), after, "{method} {params}");
@@ -222,6 +223,46 @@ async fn a_node_entering_force_during_a_blob_download_refuses_its_working_blob()
     let may = crate::review::published::reader_may_fetch_blob;
     let got = while_entering_force(&env, may(&env.store, KB, caller, &sha)).await;
     assert!(!got, "only the working copy of a node now in force");
+}
+
+/// A revision read by its id while its node enters into force: `n2`'s open
+/// revision is then the one in force, and one withdrawn before it is a served
+/// node's draft, which a draft reader does not read.
+#[tokio::test]
+async fn a_node_entering_force_during_a_revision_read_is_answered_as_served() {
+    let env = race_estate().await;
+    let v = env.viewer.clone();
+    let revision = |id: &str| json!({"kb_id": KB, "revision": id});
+    let of_n2 = call(&env, &v, "kb/query.revisions", n("n2")).await.unwrap();
+    let open = of_n2["revisions"][0]["revision_id"].as_str().unwrap();
+    let read = call(&env, &v, "kb/query.get", revision(open));
+    let got = while_entering_force(&env, read).await.unwrap();
+    assert_eq!(
+        (&got["served"], &got["revision"]["state"]),
+        (&json!("published"), &json!("in_force")),
+        "{got}"
+    );
+
+    let env = race_estate().await;
+    let v = env.viewer.clone();
+    let of_n2 = call(&env, &v, "kb/query.revisions", n("n2")).await.unwrap();
+    let old = of_n2["revisions"][0]["revision_id"].as_str().unwrap();
+    let pending = call(&env, &env.editor, "kb/review.pending", json!({"kb_id": KB}))
+        .await
+        .unwrap();
+    let open = pending["requests"].as_array().unwrap();
+    let open = open
+        .iter()
+        .find(|q| q["revisions"][0]["node_id"] == "n2")
+        .unwrap();
+    let p = json!({"kb_id": KB, "request_id": open["request_id"], "reason": "again"});
+    as_(&env, &person(&env.editor), "kb/review.withdraw", p)
+        .await
+        .unwrap();
+    request(&env, &env.editor, &["n2"]).await.unwrap();
+    let read = call(&env, &v, "kb/query.get", revision(old));
+    let got = while_entering_force(&env, read).await;
+    assert_eq!(err_kind(got), "unknown_revision");
 }
 
 /// Asked for the published view, a draft reader is answered exactly as a

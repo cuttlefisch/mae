@@ -1753,9 +1753,11 @@ circulated in draft only while there is no issue to use instead.
 
   A reply that carries working content for a draft reader decides the node after its last read of
   working content, and everything in the reply, counts included, follows that decision: a node
-  that enters into force during the request is answered as served. Asked for
-  `view: "published"`, a draft reader is answered exactly as any reader, and a link target on a
-  page is decided by the target's own node.
+  that enters into force during the request is answered as served. Should nodes enter into force
+  throughout a list or a search, its reply is the published view's alone and says
+  `view: "published"`. Asked for `view: "published"`, `get`, `resolve`, `list` and `search` answer
+  a draft reader exactly as any reader, and a link target on a page is decided by the target's own
+  node.
 - **D5. What a draft reader is never sent.** Any CRDT: the collection document lists every node's
   working title, and a node document is the working copy of a node that may enter into force at any
   time. The join, `sync/*` and deliveries treat a draft reader as a reader (P4). The derived reads

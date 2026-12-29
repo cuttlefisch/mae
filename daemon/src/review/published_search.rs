@@ -136,7 +136,8 @@ impl Scan {
 /// `drafts`: the caller is a draft reader, also searched over the working
 /// copies of the KB's unserved nodes (Amendment 9 D4). A node that entered
 /// into force while they were searched has the search run again; should that
-/// happen twice, only the published revisions are searched.
+/// happen twice, only the published revisions are searched, as
+/// `view: "published"`.
 pub async fn search(
     store: &DocStore,
     kb_id: &str,
@@ -144,7 +145,7 @@ pub async fn search(
     bounds: Bounds,
     (principal, drafts): (Option<&str>, bool),
 ) -> Result<Option<Value>, McpError> {
-    let asked = (query, bounds, principal, drafts);
+    let asked = (query, bounds, principal);
     for _ in 0..2 {
         if let Decided::Stands(out) = search_once(store, kb_id, asked, drafts).await? {
             return Ok(out);
@@ -160,7 +161,7 @@ pub async fn search(
 async fn search_once(
     store: &DocStore,
     kb_id: &str,
-    (query, bounds, principal, drafts): (&str, Bounds, Option<&str>, bool),
+    (query, bounds, principal): (&str, Bounds, Option<&str>),
     merge: bool,
 ) -> Result<Decided<Option<Value>>, McpError> {
     let Some(g) = published_gate(store, kb_id, principal).await? else {
@@ -187,8 +188,6 @@ async fn search_once(
         true => super::served::served_set(store, kb_id).await,
         false => None,
     };
-    #[cfg(test)]
-    store.after_served_set().await;
     // At least one chunk, so `total` is read even under a scan cap of 0,
     // which then reports `truncated` as the working search does.
     loop {
@@ -197,7 +196,13 @@ async fn search_once(
             break;
         }
     }
-    // With the served set unreadable, the search stays the published view's.
+    #[cfg(test)]
+    if merge {
+        store.after_published_read().await;
+    }
+    // Without the served set, the search stays the published view's, and is
+    // named so.
+    let merged = served.is_some();
     if let Some(served) = served {
         scan = unserved(store, kb_id, (&g.coll, &served), scan).await;
     }
@@ -217,7 +222,7 @@ async fn search_once(
     }
     Ok(Decided::Stands(Some(json!({
         "kb_id": kb_id,
-        "view": if drafts { "drafts" } else { "published" },
+        "view": if merged { "drafts" } else { "published" },
         "results": results,
         "matched": ranked.matched,
         "next_offset": ranked.next_offset,

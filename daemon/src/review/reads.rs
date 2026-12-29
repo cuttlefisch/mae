@@ -664,9 +664,16 @@ pub(super) async fn get_revision(
     let g = gate(store, kb_id, principal, false).await?;
     let revision_id = required_str(params, "revision")?;
     let named_node = optional_str(params, "node_id")?;
-    if g.reader(caller) && !g.lists_performer(caller) {
-        // ADR-113 Amendment 5: a draft's revision answers as an unknown one,
-        // except to a draft reader, for a node that is unserved (Amendment 9).
+    let unknown = || McpError::unknown_revision("no such revision in this KB".into());
+    let reply = || revision_reply(store, &g, kb_id, revision_id, named_node, max_body_bytes);
+    if !g.reader(caller) || g.lists_performer(caller) {
+        return reply().await;
+    }
+    // ADR-113 Amendment 5: a draft's revision answers as an unknown one,
+    // except to a draft reader, for a node that is unserved (Amendment 9),
+    // decided again after the read: should the node have entered into force,
+    // the revision is answered as a served node's.
+    for _ in 0..2 {
         let (kb, id) = (kb_id.to_string(), revision_id.to_string());
         let found = store
             .review_read(move |c| {
@@ -674,20 +681,23 @@ pub(super) async fn get_revision(
                     return Ok(None);
                 };
                 let served = store::node_served(c, &kb, &r.node_id)?;
-                Ok(Some((r.state, served)))
+                Ok(Some((r.state, r.node_id, served)))
             })
             .await
             .map_err(storage_fault)?;
-        let shown = found.is_some_and(|(state, served)| {
-            super::PUBLISHED_STATES.contains(&state.as_str()) || g.reads_drafts_of(caller, served)
-        });
-        if !shown {
-            return Err(McpError::unknown_revision(
-                "no such revision in this KB".into(),
-            ));
+        let (state, node, served) = found.ok_or_else(unknown)?;
+        if super::PUBLISHED_STATES.contains(&state.as_str()) {
+            return reply().await;
+        }
+        if !g.reads_drafts_of(caller, served) {
+            return Err(unknown());
+        }
+        let read = reply().await;
+        if super::served::stays_unserved(store, kb_id, &node).await {
+            return read;
         }
     }
-    revision_reply(store, &g, kb_id, revision_id, named_node, max_body_bytes).await
+    Err(unknown())
 }
 
 /// A revision's frozen content and record, as `kb/query.get` returns it, for
