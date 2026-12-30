@@ -15,6 +15,10 @@ names on a KB's `draft_readers` list who reads drafts without the editor role: d
 from the caller's sign-in, and on an organisation's KB groups only, on every list. Amendment 7 (2026-12-22): a
 classification value per node, a property the KB names, checked at request and at approval against
 an ordered list in the KB's approved vocabulary node; lowering it can require extra acts.
+Amendment 10 (2026-12-30, proposed): personhood for a person-gated act may be proven by an ADR-124
+attestation (a local WebAuthn gesture), not only by an IdP sign-in, so review works on a `key`-mode
+daemon with no identity provider (local-first, principle #12); an off-by-default operator config of
+local person fingerprints is the interim. (Amendments 8 and 9 are tracked separately.)
 **Relates to:** ADR-106 (node version history is a local audit trail — revisions follow the same
 placement), ADR-101 / ADR-103 (agent-made links held for human review — becomes a case of this
 ADR), ADR-098 (durable identity; its service-account binding is where an agent principal is
@@ -1786,6 +1790,80 @@ node never approved, and a node never requested:
   working copy (`review::tests::draft_reader_race_tests`).
 
 Each guard has a declared mutant (`mutants/daemon-review-draft-readers.toml`).
+
+## Amendment 10 (2026-12-30, proposed): personhood without an identity provider
+
+**The problem.** D3 requires `PrincipalKind::Person` for every act, and for enabling review itself
+(`set_policy` calls `person(who)?`). Today a principal is a `Person` in exactly one way: an
+IdP-bound token whose sign-in groups contain a configured person-group (`person_by_groups`,
+ADR-117 D8). A self-issued / mTLS `key`-mode token is always `Agent` and is *never resolved through
+the binding table*. So on a daemon running in `key` mode with no identity provider — a personal,
+local-first deployment — review is entirely unreachable: the owner cannot even turn the switch on.
+That contradicts principle #12 (local-first): versioning and reviewing your own documents must not
+require standing up an external IdP. (Surfaced 2026-12-30 while onboarding a local browser user
+against a `key`-mode demo daemon; Floors failed the same way and was gated client-side, but review
+is a daemon-auth question, recorded here per principle #17.)
+
+**Why it is not simply "self-issued = person".** The classification is deliberate (ADR-124's
+premise): a device signing key is a software seed any process on the account can read, so it cannot
+by itself prove that a *person* — rather than an agent on the same account — performed an act.
+Reclassifying self-issued tokens as persons would hand `agent_forbidden`'s guarantee to any agent
+holding the key (principle #16). The fix must supply a proof of *personhood* that does not depend on
+an IdP and that an agent cannot forge.
+
+### L1. Target: an ADR-124 attestation is a personhood proof for review, IdP or not
+
+A person-gated act (including `set_policy` enabling review) is performed by a person if **either**
+the caller is an IdP-bound principal resolved to `Person` (today's path, unchanged) **or** the act
+carries an ADR-124 `attested` proof — a WebAuthn assertion (user-present + user-verified) over the
+act's attestation payload, from an authenticator the KB owner registered.
+
+- This decouples personhood from any IdP: a local Touch ID / security-key gesture proves a person
+  acted on a `key`-mode daemon with no OIDC. An agent cannot produce the gesture, so
+  `agent_forbidden`, the author rule and `forbid_self_approval` (ADR-124) stand unchanged.
+- The payload binds the act (the KB, the revision(s), the predecessor state, the act kind), reusing
+  ADR-124's `maeattest/v1`, so an attested approval proves "this person confirmed exactly this
+  revision, present," and cannot be replayed onto another act.
+- E8's second-factor/step-up freshness is a property of an IdP sign-in; an attested act satisfies
+  "a person acted, deliberately, now" by construction (UV + a fresh challenge), so it needs no
+  separate IdP second factor.
+- **Open to pin at build:** an act whose transport principal is an ADR-098 agent binding stays
+  `agent_forbidden` even when an attestation is presented — the attestation is a person's, but the
+  acting principal must itself be a person (or an attested person), never an agent acting "on behalf."
+
+### L2. Interim: operator-declared local persons (off by default, single-operator only)
+
+Until L1 is built, an operator running a single-operator local daemon may declare in `daemon.toml`
+the member fingerprints that count as persons on this deployment (shape TBD, e.g.
+`[oauth] local_person_fingerprints`). A self-issued or mTLS principal whose fingerprint is listed
+resolves to `Person` for D3.
+
+- This is a deliberate trust assertion, safe **only** where the operator controls every process
+  that can read those keys — a personal box with no autonomous agent holding a listed key. It is
+  **off by default**; empty, behaviour is exactly as today (self-issued = `Agent`). The daemon logs
+  at startup that local-person trust is on, and the count, so it is never silently assumed.
+- It does not touch the hub / multi-tenant case: an organisation's daemon leaves it empty and keeps
+  IdP-group personhood. `forbid_self_approval` and `agent_forbidden` for ADR-098 service-account
+  bindings are unchanged; the interim only reclassifies listed *unbound* self-issued/mTLS identities.
+
+### L3. What this is not
+
+- **Not #727.** Member-signed, peer-verifiable ops are a separate axis — key-based *authentication*
+  and replication — and do not by themselves prove personhood. L1 is orthogonal and does not wait on
+  #727.
+- **Not a change to D3's who-may-act or to D7's record.** Only the *proof that the caller is a
+  person* gains a second, IdP-free source.
+
+### L4. Tests this amendment adds
+
+- On a `key`-mode daemon with no IdP: enabling review and approving a revision with a valid
+  `attested` proof succeeds; the same act with neither an attestation nor an IdP person →
+  `agent_forbidden` (or a new `attestation_required`), never a silent pass.
+- An ADR-098 agent-bound principal presenting an attestation still → `agent_forbidden` (L1's open
+  point, pinned here as a must-fail test).
+- Interim L2: a listed fingerprint resolves to `Person`; an unlisted one stays `Agent`; an empty
+  list reproduces today's behaviour exactly; `forbid_self_approval` and the agent-bound guarantees
+  hold regardless of the list.
 
 ## Build sequence (2026-11-16)
 
